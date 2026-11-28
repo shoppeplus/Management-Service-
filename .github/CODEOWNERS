@@ -1,0 +1,10 @@
+# Core App Shell & Infrastructure (Zero-Touch files per AGENTS.md)
+/AGENTS.md @shoppeplus/core-maintainers
+/src/App.tsx @shoppeplus/core-maintainers
+/server/index.mjs @shoppeplus/core-maintainers
+/server/http.mjs @shoppeplus/core-maintainers
+/server/route-loader.mjs @shoppeplus/core-maintainers
+/server/database.mjs @shoppeplus/core-maintainers
+/server/access-control.mjs @shoppeplus/core-maintainers
+/server/migrations/ @shoppeplus/core-maintainers
+/.github/ @shoppeplus/core-maintainers
