@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DomainError, openDatabase } from './database.mjs'
-import { createMarketIntelligence } from './market-intelligence.mjs'
+import { createMarketIntelligence } from './modules/market-intelligence/service.mjs'
 
 const createdAt = '2026-11-18T12:00:00.000Z'
 const admin = { userId: 'owner-a', tenantId: 'tenant-a', role: 'owner' }

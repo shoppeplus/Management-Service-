@@ -62,21 +62,53 @@ const businessActions = [
   'care.manage',
 ]
 const accountingActions = ['accounting.read', 'accounting.post']
+export const TEAM_JOB_ACTIONS = [
+  'team.read',
+  'team.manage',
+  'jobs.read',
+  'jobs.assign',
+  'jobs.assign_team',
+  'jobs.execute',
+]
+
+export const ROLE_HIERARCHY_TIER = {
+  owner: 'F0',
+  admin: 'F0',
+  manager: 'F1',
+  accountant: 'F2',
+  staff: 'F2',
+  receiver: 'F2',
+  issuer: 'F2',
+  counter: 'F2',
+  approver: 'F2',
+  viewer: 'F2',
+}
+
+export function hierarchyTierForRole(role) {
+  return ROLE_HIERARCHY_TIER[role] ?? null
+}
 
 export const ALL_PERMISSIONS = [
   ...inventoryActions,
   ...SALES_ACTIONS,
   ...businessActions,
   ...accountingActions,
+  ...TEAM_JOB_ACTIONS,
 ]
 export const DEFAULT_ROLE_PERMISSIONS = {
   owner: ALL_PERMISSIONS,
-  admin: ['operations.read', 'inbox.read', 'accounting.read'],
+  admin: ['operations.read', 'inbox.read', 'accounting.read', ...TEAM_JOB_ACTIONS],
   manager: ALL_PERMISSIONS.filter(
     (permission) =>
-      !['config.update', 'accounting.post', 'purchaseOrder.approve'].includes(permission),
+      ![
+        'config.update',
+        'accounting.post',
+        'purchaseOrder.approve',
+        'team.manage',
+        'jobs.assign',
+      ].includes(permission),
   ),
-  accountant: ['purchaseOrder.approve', 'accounting.read'],
+  accountant: ['purchaseOrder.approve', 'accounting.read', 'jobs.read', 'jobs.execute'],
   receiver: [
     'sku.create',
     'sku.update',
@@ -84,16 +116,20 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     'document.transfer_receive',
     'warranty.create',
     'warranty.transition',
+    'jobs.read',
+    'jobs.execute',
   ],
-  staff: basicActions,
-  issuer: salesOperationalActions,
-  counter: ['count.create', 'count.record'],
+  staff: [...basicActions, 'jobs.read', 'jobs.execute'],
+  issuer: [...salesOperationalActions, 'jobs.read', 'jobs.execute'],
+  counter: ['count.create', 'count.record', 'jobs.read', 'jobs.execute'],
   approver: [
     'document.approve',
     'document.post',
     'document.cancel',
     'document.transfer_receive',
     'count.approve',
+    'jobs.read',
+    'jobs.execute',
   ],
   viewer: [],
 }
@@ -137,4 +173,45 @@ export function permissionsForUser(db, tenantId, userId, role) {
 
 export function hasPermission(db, tenantId, userId, role, permission) {
   return permissionsForUser(db, tenantId, userId, role).includes(permission)
+}
+
+export function getUserDataScope(db, tenantId, userId, role) {
+  const tier = hierarchyTierForRole(role)
+  if (tier === 'F0') {
+    return { tier, isTenantWide: true, teamMemberIds: [], categories: [] }
+  }
+  const categories = db
+    .prepare(
+      'SELECT category FROM user_product_scopes WHERE tenant_id=? AND user_id=? ORDER BY category COLLATE NOCASE',
+    )
+    .all(tenantId, userId)
+    .map((row) => row.category)
+  if (tier === 'F1') {
+    const teamMemberIds = db
+      .prepare(
+        'SELECT user_id AS userId FROM user_assignments WHERE tenant_id=? AND leader_id=? ORDER BY user_id',
+      )
+      .all(tenantId, userId)
+      .map((row) => row.userId)
+    return { tier, isTenantWide: false, teamMemberIds, categories }
+  }
+  return {
+    tier: tier ?? 'F2',
+    isTenantWide: false,
+    teamMemberIds: [userId],
+    categories,
+  }
+}
+
+export function canAccessUserScope(scope, actorUserId, targetUserId) {
+  if (scope.isTenantWide) return true
+  if (targetUserId === actorUserId) return true
+  return scope.tier === 'F1' && scope.teamMemberIds.includes(targetUserId)
+}
+
+export function canAccessCategoryScope(scope, category) {
+  if (scope.isTenantWide) return true
+  if (typeof category !== 'string' || !category.trim()) return false
+  const normalized = category.trim().toLowerCase()
+  return scope.categories.some((item) => item.trim().toLowerCase() === normalized)
 }

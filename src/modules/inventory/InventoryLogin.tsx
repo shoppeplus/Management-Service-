@@ -93,8 +93,8 @@ export default function InventoryLogin({
                 'Create the business owner account. You can add employee accounts and assign roles after signing in.',
               )
             : t(
-                'Đăng nhập bằng tài khoản nhân viên do doanh nghiệp tạo. Quyền kho được áp dụng theo vai trò.',
-                'Sign in with an employee account created by your business. Inventory access follows the assigned role.',
+                'Đăng nhập bằng tài khoản nhân viên do doanh nghiệp tạo. Quyền truy cập các phân hệ được áp dụng theo vai trò.',
+                'Sign in with an employee account created by your business. Workspace access follows your assigned role.',
               )}
         </p>
       </div>

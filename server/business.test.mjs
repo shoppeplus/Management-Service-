@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createBusiness } from './business.mjs'
+import { createBusiness } from './modules/business/service.mjs'
 import { openDatabase } from './database.mjs'
-import { createInventory } from './inventory.mjs'
+import { createInventory } from './modules/inventory/service.mjs'
 
 const fixtures = []
 function fixture() {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDatabase } from './database.mjs'
-import { createIntegrationSettings } from './integration-settings.mjs'
+import { createIntegrationSettings } from './modules/integrations/service.mjs'
 
 const timestamp = '2026-11-18T12:00:00.000Z'
 const encryptionKey = Buffer.alloc(32, 7).toString('base64')

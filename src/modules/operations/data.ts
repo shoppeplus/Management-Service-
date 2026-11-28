@@ -9,7 +9,7 @@ import type {
   Ticket,
   TicketStatus,
 } from './types'
-import { trackingDescription } from './carriers'
+import { trackingDescription } from '../logistics/service'
 
 type ProductMetadata = Required<Pick<Product, 'imageUrl' | 'description' | 'unit' | 'category'>>
 

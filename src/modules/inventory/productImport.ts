@@ -1,4 +1,4 @@
-import { normalizeSearch } from '../operations/domain'
+import { normalizeSearch } from '../../lib/operationDomain'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 
 export interface ProductImportRow {

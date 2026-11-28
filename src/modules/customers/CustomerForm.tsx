@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Modal } from '../../components/shared'
 import { translateMessage, useI18n } from '../../i18n'
 import type { Customer, CustomerInput } from '../../types/inbox'
-import { useOperations } from '../operations/context'
+import { useOperations } from '../../lib/operationsContext'
 
 export default function CustomerForm({
   customer,

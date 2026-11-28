@@ -1,11 +1,13 @@
-import { AlertTriangle, Clock3, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Clock3, RefreshCw } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useI18n } from '../../i18n'
-import { buildDashboard } from '../dashboard/metrics'
-import type { DashboardPeriod } from '../dashboard/metrics'
-import { useOperations } from '../operations/context'
+import { canAccessModule, useAppAccess } from '../../lib/access'
+import { buildDashboard } from '../../lib/dashboardMetrics'
+import type { DashboardPeriod } from '../../lib/dashboardMetrics'
+import { useOperations } from '../../lib/operationsContext'
 import { operationsErrorMessage } from '../operations/service'
-import { SalesReport } from '../admin/AdminReports'
+import { SalesReport } from '../../components/AdminReports'
 import AccountingLedger from './AccountingLedger'
 import '../dashboard/dashboard.css'
 import '../admin/admin.css'
@@ -14,6 +16,9 @@ import './reports.css'
 export default function ReportsPage() {
   const { inbox, data, refresh, busy } = useOperations()
   const { t, locale } = useI18n()
+  const access = useAppAccess()
+  const canReadAccounting = access.permissions.includes('accounting.read')
+  const canOpenAccountingWorkspace = canAccessModule('Accounting', access)
   const [days, setDays] = useState<DashboardPeriod>(30)
   const [now, setNow] = useState(() => new Date())
   const [updatedAt, setUpdatedAt] = useState(() => new Date())
@@ -157,21 +162,42 @@ export default function ReportsPage() {
         >
           {t('Báo cáo bán hàng', 'Sales reports')}
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'accounting'}
-          onClick={() => setSection('accounting')}
-        >
-          {t('Sổ kế toán', 'Accounting ledger')}
-        </button>
+        {canReadAccounting && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === 'accounting'}
+            onClick={() => setSection('accounting')}
+          >
+            {t('Sổ kế toán', 'Accounting ledger')}
+          </button>
+        )}
       </div>
 
       <div className="reports-content">
-        {section === 'sales' ? (
+        {section === 'sales' || !canReadAccounting ? (
           <SalesReport inbox={inbox} data={data} overview={overview} now={now} />
         ) : (
-          <AccountingLedger />
+          <>
+            {canOpenAccountingWorkspace && (
+              <div className="ops-inline-notice" style={{ marginBottom: '12px' }}>
+                <span>
+                  {t(
+                    'Để duyệt đơn mua hàng (PO) và làm việc đầy đủ với sổ sách kế toán, hãy mở không gian Kế toán chuyên biệt.',
+                    'For purchase order approvals and full bookkeeping workflows, open the dedicated Accounting workspace.',
+                  )}
+                </span>{' '}
+                <Link
+                  to="/accounting"
+                  className="inline-flex items-center gap-1 font-medium underline"
+                >
+                  {t('Mở Không gian Kế toán', 'Open Accounting workspace')}
+                  <ArrowUpRight size={14} />
+                </Link>
+              </div>
+            )}
+            <AccountingLedger />
+          </>
         )}
       </div>
     </main>

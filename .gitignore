@@ -8,8 +8,7 @@ test-results/
 playwright-report/
 tmp/
 output/
-var/*
-!var/.gitkeep
+var/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm

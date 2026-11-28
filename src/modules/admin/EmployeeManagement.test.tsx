@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { I18nContext } from '../../i18n/context'
 import { inventoryService } from '../inventory/service'
-import EmployeeManagement from '../inventory/EmployeeManagement'
+import EmployeeManagement from './ui/EmployeeManagement'
 
 const userFixture = [
   {

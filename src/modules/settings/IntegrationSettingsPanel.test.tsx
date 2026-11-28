@@ -5,10 +5,10 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nContext } from '../../i18n/context'
-import { AppAccessContext, DEMO_ACCESS } from '../operations/access'
+import { AppAccessContext, DEMO_ACCESS } from '../../lib/access'
 import { inboxService } from '../../services/inboxService'
 import { integrationSettingsService } from './service'
-import IntegrationSettingsPanel from './IntegrationSettingsPanel'
+import IntegrationSettingsPanel from '../../components/IntegrationSettingsPanel'
 
 vi.mock('../../services/inboxService', () => ({
   APP_MODE: 'live',

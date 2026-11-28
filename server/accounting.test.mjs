@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDatabase } from './database.mjs'
-import { createAccounting } from './accounting.mjs'
+import { createAccounting } from './modules/accounting/service.mjs'
 
 const timestamp = '2026-01-15T10:00:00.000Z'
 const ownerA = { userId: 'owner-a', tenantId: 'tenant-a', role: 'owner' }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Conversation, InboxData, Message } from '../../types/inbox'
 import type { OperationsData, Order, Shipment, Ticket } from '../operations/types'
-import { buildDashboard } from './metrics'
+import { buildDashboard } from '../../lib/dashboardMetrics'
 
 const now = new Date(2026, 10, 17, 12, 0, 0)
 const at = (day: number, hour = 10) => new Date(2026, 10, day, hour).toISOString()

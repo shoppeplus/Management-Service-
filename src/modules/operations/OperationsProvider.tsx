@@ -6,7 +6,7 @@ import { useI18n, translateMessage } from '../../i18n'
 import type { CustomerInput, InboxData } from '../../types/inbox'
 import type { OperationsData } from './types'
 import { operationsService, operationsErrorMessage } from './service'
-import { OperationsContext } from './context'
+import { OperationsContext } from '../../lib/operationsContext'
 import { Modal } from '../../components/shared'
 
 export default function OperationsProvider({ children }: { children: ReactNode }) {

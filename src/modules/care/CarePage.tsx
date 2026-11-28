@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { BadgeCheck, Clock3, Headphones, Plus, UserRoundCheck } from 'lucide-react'
 import { useI18n } from '../../i18n'
-import { useOperations } from '../operations/context'
-import { dateTime, normalizeSearch, TICKET_TRANSITIONS } from '../operations/domain'
-import { operationLabel } from '../operations/labels'
-import { operationsErrorMessage } from '../operations/errors'
+import { useOperations } from '../../lib/operationsContext'
+import { dateTime, normalizeSearch, TICKET_TRANSITIONS } from '../../lib/operationDomain'
+import { operationLabel } from '../../lib/operationLabels'
+import { operationsErrorMessage } from '../../lib/operationErrors'
 import type { Ticket, TicketPatch, TicketStatus } from '../operations/types'
 import {
   ActivityTimeline,
@@ -17,7 +17,7 @@ import {
   RecordLink,
   SearchToolbar,
   StatusBadge,
-} from '../operations/ui'
+} from '../../components/OperationsUI'
 import TicketForm from './TicketForm'
 
 export default function CarePage() {

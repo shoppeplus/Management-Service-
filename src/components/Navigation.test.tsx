@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { I18nContext } from '../i18n/context'
-import { AppAccessContext, DEMO_ACCESS } from '../modules/operations/access'
+import { AppAccessContext, DEMO_ACCESS } from '../lib/access'
 import OperationsLayout from '../modules/operations/OperationsLayout'
 import { MainSidebar } from './Navigation'
 

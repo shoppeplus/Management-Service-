@@ -1,4 +1,4 @@
-import { normalizeSearch } from '../modules/operations/domain'
+import { normalizeSearch } from './operationDomain'
 import type { QuotationInput, QuotationTotals } from '../types/quotation'
 
 export function filterQuotationProducts<

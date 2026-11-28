@@ -1,9 +1,10 @@
 import { ArrowDownWideNarrow, Check, Filter, Inbox, Menu, Search, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Conversation, InboxData } from '../types/inbox'
 import { CHANNELS, STATUS_LABELS, VIEW_LABELS, formatTime } from '../lib/inbox'
 import type { InboxFilters } from '../lib/inbox'
 import { listPublicTikTokShops, loadActiveTikTokShops } from '../lib/tiktokShops'
+import { isConversationInCategoryScope, useUserCategoryScope } from '../lib/useUserCategoryScope'
 import { ConversationCategoryBadge, InboxCategoryDrawer } from './InboxCategoryDrawer'
 import { Avatar } from './shared'
 import { useI18n } from '../i18n'
@@ -26,6 +27,15 @@ export function ConversationList({
   onClear: () => void
 }) {
   const { t, label } = useI18n()
+  const categoryScope = useUserCategoryScope()
+  const scopedConversations = useMemo(
+    () => conversations.filter((conv) => isConversationInCategoryScope(conv, categoryScope)),
+    [categoryScope, conversations],
+  )
+  const scopedAllConversations = useMemo(
+    () => data.conversations.filter((conv) => isConversationInCategoryScope(conv, categoryScope)),
+    [categoryScope, data.conversations],
+  )
   const [showFilters, setShowFilters] = useState(false)
   const [categoryDrawerOpen, setCategoryDrawerOpen] = useState(false)
   const currentCategory = filters.category ?? 'all'
@@ -82,7 +92,10 @@ export function ConversationList({
           <div>
             <h2>{label(VIEW_LABELS[filters.view])}</h2>
             <span className="conversation-count">
-              {t(`${conversations.length} hội thoại`, `${conversations.length} conversations`)}
+              {t(
+                `${scopedConversations.length} hội thoại`,
+                `${scopedConversations.length} conversations`,
+              )}
               {currentCategory !== 'all' ? ` · ${currentCategory}` : ''}
             </span>
           </div>
@@ -99,10 +112,11 @@ export function ConversationList({
       </div>
       <InboxCategoryDrawer
         isOpen={categoryDrawerOpen}
-        conversations={data.conversations}
+        conversations={scopedAllConversations}
         selectedCategory={currentCategory}
         onSelectCategory={(category) => onFilters({ category })}
         onClose={() => setCategoryDrawerOpen(false)}
+        allowedCategories={categoryScope.isTenantWide ? null : categoryScope.categories}
       />
       <div className="conversation-search">
         <Search size={16} />
@@ -220,7 +234,7 @@ export function ConversationList({
         </span>
       </div>
       <div className="conversation-items">
-        {conversations.map((c) => (
+        {scopedConversations.map((c) => (
           <ConversationItem
             key={c.id}
             conversation={c}
@@ -229,7 +243,7 @@ export function ConversationList({
             onClick={() => onSelect(c.id)}
           />
         ))}
-        {conversations.length === 0 && (
+        {scopedConversations.length === 0 && (
           <div className="empty-state">
             <div className="empty-icon">
               <Inbox size={28} />

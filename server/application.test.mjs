@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { openDatabase } from './database.mjs'
-import { createInventory } from './inventory.mjs'
+import { createInventory } from './modules/inventory/service.mjs'
 
 describe('composed inventory and sales application', () => {
   it('reserves and fulfills a sales order through audited, idempotent stock commands', () => {

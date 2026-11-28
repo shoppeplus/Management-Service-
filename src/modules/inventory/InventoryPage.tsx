@@ -17,8 +17,8 @@ import {
 } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { Modal } from '../../components/shared'
-import { Metrics, ModulePageHeader } from '../operations/ui'
-import { dateTime, money, normalizeSearch } from '../operations/domain'
+import { Metrics, ModulePageHeader } from '../../components/OperationsUI'
+import { dateTime, money, normalizeSearch } from '../../lib/operationDomain'
 import {
   CountRecordForm,
   DocumentForm,
@@ -55,61 +55,7 @@ type Tab =
   | 'serials'
   | 'history'
 
-function Panel({
-  title,
-  children,
-  action,
-}: {
-  title: string
-  children: ReactNode
-  action?: ReactNode
-}) {
-  return (
-    <section className="inv-panel">
-      <header>
-        <h2>{title}</h2>
-        {action}
-      </header>
-      {children}
-    </section>
-  )
-}
-function Table({
-  columns,
-  children,
-  empty,
-}: {
-  columns: string[]
-  children: ReactNode
-  empty?: string
-}) {
-  return (
-    <div className="inv-table-scroll">
-      <table className="inv-table">
-        <thead>
-          <tr>
-            {columns.map((column, index) => (
-              <th key={`${index}-${column}`} scope="col">
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {empty ? (
-            <tr>
-              <td className="inv-empty" colSpan={columns.length}>
-                {empty}
-              </td>
-            </tr>
-          ) : (
-            children
-          )}
-        </tbody>
-      </table>
-    </div>
-  )
-}
+import { Panel, Table } from './ui/InventoryPrimitives'
 
 export default function InventoryPage({ catalogOnly = false }: { catalogOnly?: boolean }) {
   const { t, locale } = useI18n()

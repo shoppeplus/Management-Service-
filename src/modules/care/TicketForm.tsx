@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Modal } from '../../components/shared'
 import { useI18n } from '../../i18n'
-import { useOperations } from '../operations/context'
-import { operationLabel } from '../operations/labels'
-import { operationsErrorMessage } from '../operations/errors'
+import { useOperations } from '../../lib/operationsContext'
+import { operationLabel } from '../../lib/operationLabels'
+import { operationsErrorMessage } from '../../lib/operationErrors'
 import type { CreateTicketInput } from '../operations/types'
 
 export default function TicketForm({

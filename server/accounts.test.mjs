@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDatabase } from './database.mjs'
-import { createInventory } from './inventory.mjs'
+import { createInventory } from './modules/inventory/service.mjs'
 import { createInventoryServer, hashToken } from './http.mjs'
 
 const origin = 'http://127.0.0.1:5173'

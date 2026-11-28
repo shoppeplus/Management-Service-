@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { openDatabase } from './database.mjs'
-import { createInventory } from './inventory.mjs'
+import { createInventory } from './modules/inventory/service.mjs'
 
 const test = (name, work) =>
   vitestTest(name, async () => {
@@ -72,7 +72,7 @@ const errorCode = (code) => (error) => error.code === code
 
 async function postInSeparateProcesses(path, actor, documentIds) {
   const databaseUrl = new URL('./database.mjs', import.meta.url).href
-  const inventoryUrl = new URL('./inventory.mjs', import.meta.url).href
+  const inventoryUrl = new URL('./modules/inventory/service.mjs', import.meta.url).href
   const workerCode = `import {openDatabase} from ${JSON.stringify(databaseUrl)}; import {createInventory} from ${JSON.stringify(inventoryUrl)};
     const [path,actor,document,key]=process.argv.slice(1); const db=openDatabase(path); const engine=createInventory(db);
     process.on('message',()=>{let result;try {engine.command(JSON.parse(actor),'document.post',{id:document},key);result={ok:true}}catch(error){result={ok:false,code:error.code,message:error.message}}finally{db.close()};process.send(result,()=>process.exit(0))});process.send({ready:true});`
@@ -1318,7 +1318,7 @@ test('actual independent processes cannot oversell the same file-backed balance'
     return document
   })
   const databaseUrl = new URL('./database.mjs', import.meta.url).href
-  const inventoryUrl = new URL('./inventory.mjs', import.meta.url).href
+  const inventoryUrl = new URL('./modules/inventory/service.mjs', import.meta.url).href
   const workerCode = `import {openDatabase} from ${JSON.stringify(databaseUrl)}; import {createInventory} from ${JSON.stringify(inventoryUrl)};
     const [path,actor,document,key]=process.argv.slice(1); const db=openDatabase(path); const engine=createInventory(db);
     process.on('message',()=>{let result;try {engine.command(JSON.parse(actor),'document.post',{id:document},key);result={ok:true}}catch(error){result={ok:false,code:error.code,message:error.message}}finally{db.close()};process.send(result,()=>process.exit(0))});process.send({ready:true});`

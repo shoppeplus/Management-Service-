@@ -3,6 +3,7 @@ import {
   AtSign,
   BarChart3,
   Bot,
+  Briefcase,
   ClipboardList,
   ChevronRight,
   CircleHelp,
@@ -38,7 +39,7 @@ import AccountMenu from './AccountMenu'
 import type { Channel } from '../types/inbox'
 import { useI18n } from '../i18n'
 import { APP_MODE } from '../services/inboxService'
-import { canAccessModule, getDefaultRoute, useAppAccess } from '../modules/operations/access'
+import { canAccessModule, getDefaultRoute, useAppAccess } from '../lib/access'
 
 const moduleLinks: { name: string; path: string; icon: LucideIcon }[] = [
   { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
@@ -52,10 +53,11 @@ const moduleLinks: { name: string; path: string; icon: LucideIcon }[] = [
   { name: 'Market Intelligence', path: '/market-intelligence', icon: TrendingUp },
   { name: 'Reports', path: '/reports', icon: BarChart3 },
   { name: 'Accounting', path: '/accounting', icon: Calculator },
+  { name: 'Team & Jobs', path: '/team-jobs', icon: Briefcase },
   { name: 'Admin', path: '/admin', icon: ShieldCheck },
 ]
 
-const adminLinks: { path: string; label: [string, string]; icon: LucideIcon }[] = [
+export const ADMIN_NAV_LINKS: { path: string; label: [string, string]; icon: LucideIcon }[] = [
   { path: '/admin', label: ['Tổng quan quản trị', 'Admin overview'], icon: BarChart3 },
   { path: '/admin/sales', label: ['Báo cáo bán hàng', 'Sales reports'], icon: ShoppingBag },
   {
@@ -145,6 +147,18 @@ const MODULE_MANAGED_ITEMS: Record<string, [string[], string[]]> = {
     ['Sổ cái kế toán nội bộ', 'Duyệt chi đơn nhập hàng', 'Đối soát công nợ'],
     ['Internal accounting ledger', 'Purchase order approval', 'Balance reconciliation'],
   ],
+  'Team & Jobs': [
+    [
+      'Phân nhóm Leader (F1) – Member (F2)',
+      'Phạm vi danh mục sản phẩm',
+      'Giao & báo cáo tiến độ công việc',
+    ],
+    [
+      'Leader (F1) – Member (F2) hierarchy',
+      'Product category scopes',
+      'Job assignment & reporting',
+    ],
+  ],
   Admin: [
     [
       'Quản lý tài khoản F0 / F1 / F2',
@@ -158,8 +172,6 @@ const MODULE_MANAGED_ITEMS: Record<string, [string[], string[]]> = {
     ],
   ],
 }
-
-const VER1_CORE_MODULES = new Set(['Dashboard', 'Inbox', 'Orders', 'CRM', 'Customer Care'])
 
 export function MainSidebar({
   onModule,
@@ -180,10 +192,8 @@ export function MainSidebar({
   const { pathname } = useLocation()
   const [expanded, setExpanded] = useState(false)
   const [hoveredItem, setHoveredItem] = useState<string | null>(null)
-  const isTestEnv = import.meta.env.MODE === 'test' || import.meta.env.VITEST === true
   const visibleModules = moduleLinks.filter(
     ({ name }) =>
-      (isTestEnv || VER1_CORE_MODULES.has(name)) &&
       canAccessModule(name, access) &&
       (!adminMode || name === 'Admin') &&
       (!topbarNavigation || adminMode || !['Admin', 'Reports'].includes(name)),
@@ -227,7 +237,7 @@ export function MainSidebar({
       </div>
       <div className="module-navigation">
         {adminMode
-          ? adminLinks.map(({ path, label: names, icon: Icon }) => (
+          ? ADMIN_NAV_LINKS.map(({ path, label: names, icon: Icon }) => (
               <NavLink
                 key={path}
                 to={path}
@@ -303,7 +313,7 @@ export function MainSidebar({
           <CircleHelp size={18} />
           <span>{t('Trợ giúp', 'Help')}</span>
         </button>
-        {isTestEnv && canAccessModule('Admin', access) && (
+        {canAccessModule('Admin', access) && (
           <button
             className="module-link nav-action"
             aria-label={label('Settings')}
@@ -314,37 +324,7 @@ export function MainSidebar({
             <span>{label('Settings')}</span>
           </button>
         )}
-        {isTestEnv ? (
-          <AccountMenu />
-        ) : (
-          <div
-            className="sidebar-profile-card"
-            title={t(
-              'Chủ tài khoản: Linh Nguyễn · Quản trị viên (F0)',
-              'Account owner: Linh Nguyen · Administrator (F0)',
-            )}
-          >
-            <div
-              className="user-avatar"
-              aria-label={t('Chủ tài khoản Linh Nguyễn', 'Account owner Linh Nguyen')}
-            >
-              LN
-              <span />
-            </div>
-            <div className="sidebar-profile-meta">
-              <div className="sidebar-profile-name-row">
-                <strong>Linh Nguyễn</strong>
-                <span className="sidebar-role-badge">F0</span>
-              </div>
-              <span className="sidebar-profile-role">
-                {t('Quản trị viên · Trực tuyến', 'Administrator · Online')}
-              </span>
-              <small className="sidebar-profile-scope">
-                {t('Phụ trách: Tất cả danh mục & 3 Shop', 'Scope: All categories & 3 Shops')}
-              </small>
-            </div>
-          </div>
-        )}
+        <AccountMenu />
       </div>
     </nav>
   )

@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import {
   ArrowUpRight,
   BarChart3,
+  Briefcase,
   Calculator,
-  ClipboardList,
   Headphones,
   HelpCircle,
   LayoutDashboard,
@@ -21,15 +21,15 @@ import {
   Warehouse,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { MainSidebar } from '../../components/Navigation'
+import { ADMIN_NAV_LINKS, MainSidebar } from '../../components/Navigation'
 import { useI18n } from '../../i18n'
 import { APP_MODE } from '../../services/inboxService'
 import OperationsProvider from './OperationsProvider'
-import { MODULE_ROUTES, OPERATIONS_MODULES } from './registry'
+import { MODULE_ROUTES, OPERATIONS_MODULES } from '../../lib/routes'
 import { Modal } from '../../components/shared'
-import IntegrationSettingsPanel from '../settings/IntegrationSettingsPanel'
-import { useOperations } from './context'
-import { canAccessModule, getDefaultRoute, isAdministrator, useAppAccess } from './access'
+import IntegrationSettingsPanel from '../../components/IntegrationSettingsPanel'
+import { useOperations } from '../../lib/operationsContext'
+import { canAccessModule, getDefaultRoute, isAdministrator, useAppAccess } from '../../lib/access'
 
 const icons = {
   Admin: ShieldCheck,
@@ -43,6 +43,7 @@ const icons = {
   'Market Intelligence': TrendingUp,
   Reports: BarChart3,
   Accounting: Calculator,
+  'Team & Jobs': Briefcase,
 }
 export default function OperationsLayout() {
   const { t, label, locale, setLocale } = useI18n()
@@ -56,11 +57,11 @@ export default function OperationsLayout() {
     OPERATIONS_MODULES[0]
   const currentName = current.name
   const allowed = canAccessModule(currentName, access)
-  const inventoryRoute = currentName === 'Inventory'
+  const inventoryRoute = currentName === 'Inventory' || currentName === 'Products'
   const marketRoute = currentName === 'Market Intelligence'
   const accountingRoute = currentName === 'Accounting'
+  const teamJobsRoute = currentName === 'Team & Jobs'
   const adminWorkspace = ['Admin', 'Market Intelligence'].includes(currentName)
-  const plannedRoute = currentName === 'Products'
   useEffect(() => {
     document.title = `${label(currentName)} · SmartSales Suite`
   }, [currentName, label])
@@ -71,7 +72,6 @@ export default function OperationsLayout() {
     document.addEventListener('keydown', closeMenu)
     return () => document.removeEventListener('keydown', closeMenu)
   }, [])
-  const isTestEnv = import.meta.env.MODE === 'test' || import.meta.env.VITEST === true
   const navigateModule = (name: string) => {
     const path = MODULE_ROUTES[name]
     if (path) navigate(path)
@@ -112,7 +112,24 @@ export default function OperationsLayout() {
                   ? t('Trung tâm kế toán', 'Accounting workspace')
                   : t('Trung tâm vận hành', 'Operations workspace')}
             </span>
-            {isTestEnv && !adminWorkspace && (
+            {adminWorkspace && (
+              <nav
+                className="ops-top-module-links"
+                aria-label={t('Điều hướng nhanh', 'Quick navigation')}
+              >
+                <NavLink to="/dashboard" end>
+                  <LayoutDashboard size={16} />
+                  {t('Vận hành', 'Operations')}
+                </NavLink>
+                {canAccessModule('Team & Jobs', access) && (
+                  <NavLink to="/team-jobs" end>
+                    <Briefcase size={16} />
+                    {t('Nhóm & Công việc', 'Team & Jobs')}
+                  </NavLink>
+                )}
+              </nav>
+            )}
+            {!adminWorkspace && (
               <nav
                 className="ops-top-module-links"
                 aria-label={t('Điều hướng nhanh', 'Quick navigation')}
@@ -142,11 +159,9 @@ export default function OperationsLayout() {
                     ? t('AI thị trường · Gemini Search', 'Market AI · Gemini Search')
                     : accountingRoute
                       ? t('Kế toán · sổ sách & duyệt mua', 'Accounting · books & purchase review')
-                      : plannedRoute
-                        ? t('Đang chờ triển khai', 'Awaiting implementation')
-                        : APP_MODE === 'demo'
-                          ? t('Demo · dữ liệu cục bộ', 'Demo · local data')
-                          : t('Trực tiếp · qua API', 'Live · API adapter')
+                      : APP_MODE === 'demo'
+                        ? t('Demo · dữ liệu cục bộ', 'Demo · local data')
+                        : t('Trực tiếp · qua API', 'Live · API adapter')
               }
             >
               <span aria-hidden="true" />
@@ -157,11 +172,9 @@ export default function OperationsLayout() {
                     ? t('AI thị trường · Gemini Search', 'Market AI · Gemini Search')
                     : accountingRoute
                       ? t('Kế toán · sổ sách & duyệt mua', 'Accounting · books & purchase review')
-                      : plannedRoute
-                        ? t('Đang chờ triển khai', 'Awaiting implementation')
-                        : APP_MODE === 'demo'
-                          ? t('Demo · dữ liệu cục bộ', 'Demo · local data')
-                          : t('Trực tiếp · qua API', 'Live · API adapter')}
+                      : APP_MODE === 'demo'
+                        ? t('Demo · dữ liệu cục bộ', 'Demo · local data')
+                        : t('Trực tiếp · qua API', 'Live · API adapter')}
               </span>
               <span className="ops-mode-short">
                 {inventoryRoute
@@ -170,11 +183,9 @@ export default function OperationsLayout() {
                     ? 'AI'
                     : accountingRoute
                       ? t('KT', 'Acct')
-                      : plannedRoute
-                        ? t('Kế hoạch', 'Planned')
-                        : APP_MODE === 'demo'
-                          ? 'Demo'
-                          : 'Live'}
+                      : APP_MODE === 'demo'
+                        ? 'Demo'
+                        : 'Live'}
               </span>
             </span>
             <div
@@ -199,7 +210,7 @@ export default function OperationsLayout() {
                 EN
               </button>
             </div>
-            {currentName !== 'Admin' && canAccessModule('Inbox', access) && (
+            {canAccessModule('Inbox', access) && (
               <Link to="/inbox" className="ops-open-inbox">
                 <MessageSquare size={14} />
                 {t('Hộp thư', 'Inbox')}
@@ -227,40 +238,10 @@ export default function OperationsLayout() {
                 )
               })}
               {currentName === 'Admin' &&
-                [
-                  {
-                    path: '/admin',
-                    label: t('Tổng quan quản trị', 'Admin overview'),
-                    icon: BarChart3,
-                  },
-                  {
-                    path: '/admin/sales',
-                    label: t('Báo cáo bán hàng', 'Sales reports'),
-                    icon: ShoppingBag,
-                  },
-                  {
-                    path: '/admin/care',
-                    label: t('Tin nhắn & chăm sóc', 'Messages & care'),
-                    icon: Headphones,
-                  },
-                  {
-                    path: '/admin/work',
-                    label: t('Công việc & nhân sự', 'Work & staffing'),
-                    icon: ClipboardList,
-                  },
-                  ...(APP_MODE === 'live'
-                    ? [
-                        {
-                          path: '/admin/team',
-                          label: t('Tài khoản & phân quyền', 'Accounts & permissions'),
-                          icon: Users,
-                        },
-                      ]
-                    : []),
-                ].map(({ path, label: itemLabel, icon: Icon }) => (
+                ADMIN_NAV_LINKS.map(({ path, label: names, icon: Icon }) => (
                   <NavLink key={path} to={path} end onClick={() => setMenu(false)}>
                     <Icon size={16} />
-                    {itemLabel}
+                    {t(names[0], names[1])}
                   </NavLink>
                 ))}
               {currentName !== 'Admin' && canAccessModule('Inbox', access) && (
@@ -302,7 +283,7 @@ export default function OperationsLayout() {
           </nav>
         )}
         <div className="ops-content">
-          {inventoryRoute || plannedRoute || marketRoute || accountingRoute ? (
+          {inventoryRoute || marketRoute || accountingRoute || teamJobsRoute ? (
             <>
               <Outlet />
               {dialog && (
@@ -314,9 +295,7 @@ export default function OperationsLayout() {
                         ? t('Các phân hệ SmartSales', 'SmartSales modules')
                         : marketRoute
                           ? t('Phân tích thị trường bằng AI', 'AI market intelligence')
-                          : plannedRoute
-                            ? t('Lộ trình triển khai', 'Implementation roadmap')
-                            : t('Quản lý kho', 'Inventory management')
+                          : t('Quản lý kho', 'Inventory management')
                   }
                   wide={dialog === 'Settings'}
                   onClose={() => setDialog(null)}
@@ -342,15 +321,10 @@ export default function OperationsLayout() {
                                   'Phân tích thị trường cần API ở chế độ Live, phiên owner/admin và GEMINI_API_KEY được cấu hình trên máy chủ. Gemini tự tìm thông tin công khai trên web và trả về bản phân tích ngắn.',
                                   'Market intelligence requires the Live API, an owner/admin session, and GEMINI_API_KEY configured on the server. Gemini searches public web information and returns a concise analysis.',
                                 )
-                              : plannedRoute
-                                ? t(
-                                    'Hoàn thiện và nghiệm thu kho trước, sau đó triển khai phân tích thị trường, sản phẩm và tích hợp toàn hệ thống theo thứ tự. Báo cáo đã hoạt động và cập nhật theo dữ liệu vận hành.',
-                                    'Complete and accept inventory first, then implement market intelligence, products and system integration in order. Reports are available and use current operations data.',
-                                  )
-                                : t(
-                                    'Kho sử dụng API và phiên đăng nhập riêng. Tạo doanh nghiệp và quyền truy cập bằng công cụ quản trị server; mọi thay đổi tồn phải qua chứng từ. Xem docs/inventory-api.md để cấu hình.',
-                                    'Inventory uses its own API and login session. Provision a tenant and access through the server administration tool; all stock changes require documents. See docs/inventory-api.md for setup.',
-                                  )}
+                              : t(
+                                  'Kho sử dụng API và phiên đăng nhập riêng. Tạo doanh nghiệp và quyền truy cập bằng công cụ quản trị server; mọi thay đổi tồn phải qua chứng từ. Xem docs/inventory-api.md để cấu hình.',
+                                  'Inventory uses its own API and login session. Provision a tenant and access through the server administration tool; all stock changes require documents. See docs/inventory-api.md for setup.',
+                                )}
                         </p>
                         <button className="button button-primary" onClick={() => setDialog(null)}>
                           {t('Đóng', 'Close')}

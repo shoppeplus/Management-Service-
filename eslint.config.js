@@ -21,4 +21,37 @@ export default tseslint.config(
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
     },
   },
+  {
+    files: ['src/modules/**/*.{ts,tsx}'],
+    ignores: ['src/modules/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '../*/ui/*',
+                '../*/ui',
+                '../*/context',
+                '../*/domain',
+                '../*/labels',
+                '../*/errors',
+                '../*/access',
+                '../*/metrics',
+                '../*/carriers',
+                '../*/*Page',
+                '../*/*Panel',
+                '../*/*Form',
+                '../*/*Reports',
+                '../*/*Management',
+              ],
+              message:
+                'Quy tắc 1 (AGENTS.md): Cấm import ngang file/component nội bộ giữa các module. Chỉ được import types.ts, service.ts hoặc dùng shared components/lib.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 )

@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nContext } from '../../i18n/context'
 import type { InboxData } from '../../types/inbox'
 import type { OperationsData, Order, Ticket } from '../operations/types'
-import { buildDashboard } from '../dashboard/metrics'
-import { CustomerCareReport, SalesReport, WorkReport } from './AdminReports'
+import { buildDashboard } from '../../lib/dashboardMetrics'
+import { CustomerCareReport, SalesReport, WorkReport } from '../../components/AdminReports'
 
 const now = new Date('2026-11-18T12:00:00.000Z')
 const at = (hour: number) => `2026-11-18T${String(hour).padStart(2, '0')}:00:00.000Z`

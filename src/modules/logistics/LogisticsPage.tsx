@@ -5,11 +5,11 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/shared'
 import { useI18n } from '../../i18n'
 import { APP_MODE } from '../../services/inboxService'
-import { CARRIERS, getCarrier } from '../operations/carriers'
+import { CARRIERS, getCarrier } from '../logistics/service'
 import { operationsErrorMessage } from '../operations/service'
-import { useOperations } from '../operations/context'
-import { dateTime, money, normalizeSearch, SHIPMENT_TRANSITIONS } from '../operations/domain'
-import { operationLabel } from '../operations/labels'
+import { useOperations } from '../../lib/operationsContext'
+import { dateTime, money, normalizeSearch, SHIPMENT_TRANSITIONS } from '../../lib/operationDomain'
+import { operationLabel } from '../../lib/operationLabels'
 import type { CarrierId, Shipment, ShipmentStatus } from '../operations/types'
 import {
   ActivityTimeline,
@@ -20,7 +20,7 @@ import {
   RecordLink,
   SearchToolbar,
   StatusBadge,
-} from '../operations/ui'
+} from '../../components/OperationsUI'
 
 const carrierNames = Object.fromEntries(
   CARRIERS.map((carrier) => [carrier.id, carrier.name]),

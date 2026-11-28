@@ -1,8 +1,8 @@
 import { resolve } from 'node:path'
 import { openDatabase } from './database.mjs'
-import { createInventory } from './inventory.mjs'
-import { createBusiness } from './business.mjs'
-import { createIntegrationSettings } from './integration-settings.mjs'
+import { createInventory } from './modules/inventory/service.mjs'
+import { createBusiness } from './modules/business/service.mjs'
+import { createIntegrationSettings } from './modules/integrations/service.mjs'
 import { createInventoryServer } from './http.mjs'
 
 const db = openDatabase(resolve(process.env.INVENTORY_DB_PATH || 'var/inventory.sqlite'))

@@ -3,10 +3,10 @@ import { notifyAuthenticationExpired } from '../../services/authSession'
 import type { InboxData, InboxService } from '../../types/inbox'
 import { CURRENT_AGENT_ID } from '../../lib/inbox'
 import { createOperationsDemoData, demoProductMetadata } from './data'
-import { getCarrier, trackingDescription } from './carriers'
-import { ORDER_TRANSITIONS, SHIPMENT_TRANSITIONS, TICKET_TRANSITIONS } from './domain'
+import { getCarrier, trackingDescription } from '../logistics/service'
+import { ORDER_TRANSITIONS, SHIPMENT_TRANSITIONS, TICKET_TRANSITIONS } from '../../lib/operationDomain'
 import { assertKeys, assertOperationsData, cleanText, nonNegativeInteger } from './validation'
-import { reject } from './errors'
+import { reject } from '../../lib/operationErrors'
 import type {
   AuditEvent,
   CustomerProfile,
@@ -16,7 +16,7 @@ import type {
   ShipmentStatus,
   Ticket,
 } from './types'
-export { OperationsError, operationsErrorMessage } from './errors'
+export { OperationsError, operationsErrorMessage } from '../../lib/operationErrors'
 
 export const OPERATIONS_STORAGE_KEY = 'smartsales.operations.demo.v1'
 type OperationsStorage = Pick<Storage, 'getItem' | 'setItem'>

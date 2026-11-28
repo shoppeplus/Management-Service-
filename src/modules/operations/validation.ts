@@ -1,6 +1,6 @@
 import type { InboxData } from '../../types/inbox'
 import type { OperationsData } from './types'
-import { reject } from './errors'
+import { reject } from '../../lib/operationErrors'
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)

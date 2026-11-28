@@ -105,7 +105,7 @@ describe('Inventory schema upgrades', () => {
         { id: 'priced-sku', price: 150000, price_known: 1 },
         { id: 'sku', price: 0, price_known: 0 },
       ])
-      expect(db.prepare('SELECT COUNT(*) AS total FROM schema_migrations').get().total).toBe(20)
+      expect(db.prepare('SELECT COUNT(*) AS total FROM schema_migrations').get().total).toBe(21)
       expect(
         db
           .prepare('SELECT version FROM schema_migrations ORDER BY version')
@@ -132,11 +132,12 @@ describe('Inventory schema upgrades', () => {
         '018_stock_restock_requests.sql',
         '019_accountant_role.sql',
         '020_tiktok_oauth.sql',
+        '021_team_hierarchy_and_scopes.sql',
       ])
       expect(
         db
           .prepare(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('purchase_orders','purchase_order_lines','reservation_allocations','sales_orders','sales_order_lines','stock_restock_requests','stock_restock_request_lines') ORDER BY name",
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('purchase_orders','purchase_order_lines','reservation_allocations','sales_orders','sales_order_lines','stock_restock_requests','stock_restock_request_lines','user_assignments','user_product_scopes','work_jobs') ORDER BY name",
           )
           .all()
           .map((row) => row.name),
@@ -148,6 +149,9 @@ describe('Inventory schema upgrades', () => {
         'sales_orders',
         'stock_restock_request_lines',
         'stock_restock_requests',
+        'user_assignments',
+        'user_product_scopes',
+        'work_jobs',
       ])
       expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
       expect(() =>

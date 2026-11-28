@@ -2,9 +2,9 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createInventory } from './inventory.mjs'
+import { createInventory } from './modules/inventory/service.mjs'
 import { openDatabase, transaction } from './database.mjs'
-import { createSales, salesPermissions } from './sales.mjs'
+import { createSales, salesPermissions } from './modules/sales/service.mjs'
 
 function fixture({ stock = 5, secondStock = 0, serialTracked = false } = {}) {
   const db = openDatabase()

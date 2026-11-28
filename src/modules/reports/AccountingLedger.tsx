@@ -2,7 +2,7 @@ import { Download, MoreHorizontal, Plus, RefreshCw, RotateCcw } from 'lucide-rea
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useI18n } from '../../i18n'
-import { useAppAccess } from '../operations/access'
+import { useAppAccess } from '../../lib/access'
 import { accountingService, AccountingApiError } from './accountingService'
 import type {
   AccountingAccount,

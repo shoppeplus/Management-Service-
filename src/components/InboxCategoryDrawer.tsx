@@ -16,6 +16,7 @@ interface InboxCategoryDrawerProps {
   selectedCategory: string
   onSelectCategory: (category: string) => void
   onClose: () => void
+  allowedCategories?: string[] | null
 }
 
 export function InboxCategoryDrawer({
@@ -24,6 +25,7 @@ export function InboxCategoryDrawer({
   selectedCategory,
   onSelectCategory,
   onClose,
+  allowedCategories = null,
 }: InboxCategoryDrawerProps) {
   const { t, locale } = useI18n()
   const [search, setSearch] = useState('')
@@ -32,7 +34,11 @@ export function InboxCategoryDrawer({
     'cat-cosmetics': true,
   })
 
-  const visibleTree = useMemo(() => filterCategoryTree(PRODUCT_CATEGORY_TREE, search), [search])
+  const isRestricted = Array.isArray(allowedCategories)
+  const visibleTree = useMemo(() => {
+    if (isRestricted && allowedCategories.length === 0) return []
+    return filterCategoryTree(PRODUCT_CATEGORY_TREE, search, allowedCategories)
+  }, [allowedCategories, isRestricted, search])
 
   const countForCategory = (categoryName: string) =>
     conversations.filter((conv) => matchesCategoryFilter(conv, categoryName)).length
@@ -104,11 +110,31 @@ export function InboxCategoryDrawer({
             }}
           >
             <span className="category-node-label">
-              <strong>{t('Tất cả danh mục', 'All categories')}</strong>
-              <small>{t('Hiển thị toàn bộ hội thoại', 'Show all conversations')}</small>
+              <strong>
+                {isRestricted
+                  ? t('Tất cả ngành hàng được giao', 'All assigned categories')
+                  : t('Tất cả danh mục', 'All categories')}
+              </strong>
+              <small>
+                {isRestricted
+                  ? t(
+                      'Chỉ hiển thị hội thoại thuộc phạm vi của bạn',
+                      'Only conversations in your scope',
+                    )
+                  : t('Hiển thị toàn bộ hội thoại', 'Show all conversations')}
+              </small>
             </span>
             <span className="category-node-badge">{conversations.length}</span>
           </button>
+
+          {isRestricted && visibleTree.length === 0 && (
+            <p className="p-4 text-sm text-slate-500">
+              {t(
+                'Tài khoản chưa được phân công ngành hàng nào. Liên hệ Admin (F0) để gán danh mục sản phẩm.',
+                'No product categories assigned yet. Contact Admin (F0) to assign your scope.',
+              )}
+            </p>
+          )}
 
           {visibleTree.map((category) => {
             const isExpanded = Boolean(expandedIds[category.id]) || search.trim().length > 0

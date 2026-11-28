@@ -12,10 +12,10 @@ import {
 } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { initials } from '../../lib/inbox'
-import { useOperations } from '../operations/context'
-import { dateTime, money, normalizeSearch } from '../operations/domain'
-import { operationLabel } from '../operations/labels'
-import { operationsErrorMessage } from '../operations/errors'
+import { useOperations } from '../../lib/operationsContext'
+import { dateTime, money, normalizeSearch } from '../../lib/operationDomain'
+import { operationLabel } from '../../lib/operationLabels'
+import { operationsErrorMessage } from '../../lib/operationErrors'
 import type { CustomerLifecycle, CustomerProfile } from '../operations/types'
 import {
   ActivityTimeline,
@@ -26,7 +26,7 @@ import {
   RecordLink,
   SearchToolbar,
   StatusBadge,
-} from '../operations/ui'
+} from '../../components/OperationsUI'
 import CustomerForm from './CustomerForm'
 import type { Customer } from '../../types/inbox'
 

@@ -4,7 +4,7 @@ import { I18nContext } from './context'
 import { LANGUAGE_STORAGE_KEY, labels } from './messages'
 import type { Locale } from './messages'
 import { useLocation } from 'react-router-dom'
-import { OPERATIONS_MODULES } from '../modules/operations/registry'
+import { OPERATIONS_MODULES } from '../lib/routes'
 
 export default function I18nProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()

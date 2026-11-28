@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { APP_MODE } from '../../services/inboxService'
-import { ModulePageHeader } from '../operations/ui'
+import { ModulePageHeader } from '../../components/OperationsUI'
 import { marketIntelligenceService } from './service'
 import type { MarketProviderStatus, MarketResearchRun } from './service'
 import './market-intelligence.css'

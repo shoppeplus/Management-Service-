@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAccessModule, getDefaultRoute } from './access'
+import { canAccessModule, getDefaultRoute } from '../../lib/access'
 
 describe('role-based module access', () => {
   it('limits warehouse roles to inventory and product functions', () => {

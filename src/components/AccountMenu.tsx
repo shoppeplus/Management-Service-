@@ -8,15 +8,16 @@ import type { InventoryAccountSession } from '../modules/inventory/service'
 
 const roleLabel = (role: string, t: (vi: string, en: string) => string) =>
   ({
-    owner: t('Chủ doanh nghiệp', 'Owner'),
-    admin: t('Quản trị viên', 'Administrator'),
-    manager: t('Quản lý', 'Manager'),
-    receiver: t('Nhân viên kho', 'Stock operator'),
-    issuer: t('Nhân viên xuất hàng', 'Stock issuer'),
-    counter: t('Nhân viên kiểm kê', 'Stock counter'),
-    approver: t('Người duyệt chứng từ', 'Approver'),
-    staff: t('Nhân viên', 'Staff'),
-    viewer: t('Chỉ xem', 'Read only'),
+    owner: t('F0 · Chủ doanh nghiệp', 'F0 · Owner'),
+    admin: t('F0 · Quản trị viên', 'F0 · Administrator'),
+    manager: t('F1 · Quản lý (Leader)', 'F1 · Manager (Leader)'),
+    accountant: t('F2 · Kế toán', 'F2 · Accountant'),
+    receiver: t('F2 · Nhân viên kho', 'F2 · Stock operator'),
+    issuer: t('F2 · Nhân viên xuất hàng', 'F2 · Stock issuer'),
+    counter: t('F2 · Nhân viên kiểm kê', 'F2 · Stock counter'),
+    approver: t('F2 · Người duyệt chứng từ', 'F2 · Approver'),
+    staff: t('F2 · Nhân viên (Member)', 'F2 · Staff (Member)'),
+    viewer: t('F2 · Chỉ xem', 'F2 · Read only'),
   })[role] ?? role
 
 const permissionLabel = (permission: string, t: (vi: string, en: string) => string) => {
@@ -53,6 +54,12 @@ const permissionLabel = (permission: string, t: (vi: string, en: string) => stri
     'salesOrder.cancel': ['Hủy đơn bán', 'Cancel sales orders'],
     'salesOrder.fulfill': ['Xuất hàng bán', 'Fulfill sales orders'],
     'salesOrder.return': ['Nhận hàng bán trả', 'Process sales returns'],
+    'team.read': ['Xem danh sách nhóm', 'View team assignments'],
+    'team.manage': ['Quản lý phân nhóm & phạm vi', 'Manage team & product scopes'],
+    'jobs.read': ['Xem công việc', 'View work jobs'],
+    'jobs.assign': ['Giao việc toàn doanh nghiệp', 'Assign tenant jobs'],
+    'jobs.assign_team': ['Giao việc trong nhóm', 'Assign team jobs'],
+    'jobs.execute': ['Cập nhật & báo cáo công việc', 'Execute & report jobs'],
   }
   const value = labels[permission]
   return value ? t(value[0], value[1]) : permission

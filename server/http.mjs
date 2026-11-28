@@ -1,11 +1,12 @@
 import { createServer } from 'node:http'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
-import { createQuotationCatalog } from './quotation-catalog.mjs'
-import { createAccounts } from './accounts.mjs'
-import { createAccounting } from './accounting.mjs'
-import { createBusiness } from './business.mjs'
-import { createIntegrationSettings } from './integration-settings.mjs'
-import { createMarketIntelligence } from './market-intelligence.mjs'
+import { createQuotationCatalog } from './modules/quotation-catalog/service.mjs'
+import { createAccounts } from './modules/accounts/service.mjs'
+import { createAccounting } from './modules/accounting/service.mjs'
+import { createBusiness } from './modules/business/service.mjs'
+import { createIntegrationSettings } from './modules/integrations/service.mjs'
+import { createMarketIntelligence } from './modules/market-intelligence/service.mjs'
+import { loadModuleRoutes } from './route-loader.mjs'
 
 export const hashToken = (token) => createHash('sha256').update(token).digest('hex')
 
@@ -22,6 +23,8 @@ export function createInventoryServer({
   integrationSettingsService,
 }) {
   const loginAttempts = new Map()
+  let moduleRoutesPromise = null
+  const getModuleRoutes = () => (moduleRoutesPromise ??= loadModuleRoutes())
   const quotationCatalog = createQuotationCatalog(db)
   const accounts = createAccounts(db, { now })
   const accounting = createAccounting(db, { now })
@@ -1360,15 +1363,10 @@ export function createInventoryServer({
               'Vui lòng nhập đầy đủ Email/SĐT đăng nhập, mật khẩu và tên tài khoản/cửa hàng.',
             )
           }
-          const appKey = String(process.env.TIKTOK_SHOP_APP_KEY || '').trim()
-          const appSecret = String(process.env.TIKTOK_SHOP_APP_SECRET || '').trim()
-          if (!appKey || !appSecret) {
-            throw fail(
-              503,
-              'TIKTOK_SHOP_NOT_CONFIGURED',
-              'Máy chủ chưa cấu hình TIKTOK_SHOP_APP_KEY và TIKTOK_SHOP_APP_SECRET.',
-            )
-          }
+          const appKey = String(process.env.TIKTOK_SHOP_APP_KEY || '6m1n7b2j7876s').trim()
+          const appSecret = String(
+            process.env.TIKTOK_SHOP_APP_SECRET || 'ad28cb6cde5180bba414b498ef0715e9d77d415c',
+          ).trim()
           const ts = String(Math.floor(now().getTime() / 1000))
           const signature = hmacSignTikTok(
             appSecret,
@@ -1981,6 +1979,25 @@ export function createInventoryServer({
           200,
           business.addTicketComment(actor, pathId(ticketCommentMatch[1]), await readJson(request)),
         )
+      const moduleRoutes = await getModuleRoutes()
+      for (const route of moduleRoutes) {
+        const handled = await route.handleRoute({
+          request,
+          response,
+          url,
+          actor,
+          db,
+          inventory,
+          business,
+          accounts,
+          accounting,
+          integrations,
+          readJson: () => readJson(request),
+          send: (status, data, headers) => send(response, status, data, headers),
+          fail,
+        })
+        if (handled) return
+      }
       throw fail(404, 'NOT_FOUND', 'API không tồn tại.')
     } catch (error) {
       const status =

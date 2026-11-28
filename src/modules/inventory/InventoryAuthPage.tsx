@@ -22,6 +22,10 @@ const requestedPath = (state: unknown): string => {
       '/products',
       '/market-intelligence',
       '/reports',
+      '/accounting',
+      '/team-jobs',
+      '/admin',
+      '/admin/team',
     ])
     if (url.origin !== window.location.origin || !allowedPaths.has(url.pathname))
       return '/dashboard'
@@ -101,7 +105,10 @@ export default function InventoryAuthPage() {
   }
 
   return (
-    <main className="inventory-auth-page" aria-label={t('Tài khoản kho', 'Inventory account')}>
+    <main
+      className="inventory-auth-page"
+      aria-label={t('Tài khoản SmartSales', 'SmartSales account')}
+    >
       <div className="inventory-auth-content">
         {error && (
           <div className="inv-error" role="alert">
