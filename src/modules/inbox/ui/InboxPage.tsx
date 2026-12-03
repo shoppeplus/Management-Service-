@@ -22,19 +22,34 @@ import type {
 } from '../../../types/inbox'
 import { APP_MODE, inboxService } from '../../../services/inboxService'
 import { operationsService } from '../../operations/service'
+import type { OperationsData } from '../../operations/types'
 import { filterConversations } from '../../../lib/inbox'
 import type { InboxFilters } from '../../../lib/inbox'
+import {
+  PRODUCT_CATEGORY_TREE,
+  productCategoryTreeFromProducts,
+} from '../../../lib/productCategories'
 import { clearDrafts, draftNamespace } from '../../../lib/drafts'
-import { ChannelBar, InboxSidebar, MainSidebar } from '../../../components/Navigation'
+import { ChannelBar, MainSidebar } from '../../../components/Navigation'
 import { ConversationList } from '../../../components/ConversationList'
 import { ConversationWorkspace } from '../../../components/ConversationWorkspace'
+import ConversationSales from '../../../components/ConversationSales'
 import CustomerDetails from '../../../components/CustomerDetails'
 import { Modal } from '../../../components/shared'
 import IntegrationSettingsPanel from '../../../components/IntegrationSettingsPanel'
 import { LoadingSkeleton } from '../../../components/LoadingSkeleton'
 import { useI18n, translateMessage } from '../../../i18n'
 import { MODULE_ROUTES } from '../../../lib/routes'
+import { AI_ASSISTANT_ENABLED } from '../../../lib/featureFlags'
 import { canAccessModule, isAdministrator, useAppAccess } from '../../../lib/access'
+import { inboxAssistantService } from '../service'
+import type {
+  AssistantControls,
+  AssistantEscalation,
+  AssistantSuggestion,
+  ConversationAssistantSettings,
+  AssistantSettings,
+} from '../types'
 
 const ChannelConnections = lazy(() => import('../../../components/ChannelConnections'))
 const QuotationBuilder = lazy(() => import('../../../components/QuotationBuilder'))
@@ -59,20 +74,37 @@ export default function InboxPage() {
   const canEditCustomer = access.permissions.includes('customers.manage')
   const canCreateOrder = access.permissions.includes('salesOrder.create')
   const canCreateQuote = canAccessModule('Products', access)
+  const canTagQuickTags = access.permissions.includes('inbox.read')
   const [data, setData] = useState<InboxData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [categoryProducts, setCategoryProducts] = useState<OperationsData['products']>([])
+  const [categoryCatalogLoading, setCategoryCatalogLoading] = useState(APP_MODE === 'live')
+  const [categoryCatalogError, setCategoryCatalogError] = useState('')
+  const categoryTree = useMemo(
+    () =>
+      APP_MODE === 'live'
+        ? productCategoryTreeFromProducts(categoryProducts)
+        : PRODUCT_CATEGORY_TREE,
+    [categoryProducts],
+  )
   const [filters, setFilters] = useState<InboxFilters>(initialFilters)
   const [params, setParams] = useSearchParams()
   const [selectedId, setSelectedId] = useState<string | null>(
     () => params.get('conversation') || 'conv-001',
   )
-  const [collapsed, setCollapsed] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(() => window.innerWidth >= 1280)
-  const [mobileNavigation, setMobileNavigation] = useState(false)
   const [mobileChat, setMobileChat] = useState(() => Boolean(params.get('conversation')))
+  const [salesConversationId, setSalesConversationId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0)
+  const [assistantSettings, setAssistantSettings] = useState<AssistantSettings | null>(null)
+  const [assistantConversationSettings, setAssistantConversationSettings] =
+    useState<ConversationAssistantSettings | null>(null)
+  const [assistantEscalations, setAssistantEscalations] = useState<AssistantEscalation[]>([])
+  const [assistantSettingsLoading, setAssistantSettingsLoading] = useState(true)
+  const [assistantConversationLoading, setAssistantConversationLoading] = useState(false)
+  const [salesSuggestion, setSalesSuggestion] = useState<AssistantSuggestion | null>(null)
   const [modal, setModal] = useState<string | null>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
   const toastCounter = useRef(0)
@@ -103,6 +135,49 @@ export default function InboxPage() {
     void load()
   }, [load])
   useEffect(() => {
+    if (!AI_ASSISTANT_ENABLED) {
+      setAssistantSettingsLoading(false)
+      return
+    }
+    let active = true
+    void inboxAssistantService
+      .getSettings()
+      .then((settings) => {
+        if (active) setAssistantSettings(settings)
+      })
+      .catch((cause: unknown) => {
+        if (active) notify(errorText(cause), 'error')
+      })
+      .finally(() => {
+        if (active) setAssistantSettingsLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [notify])
+  useEffect(() => {
+    if (APP_MODE !== 'live') return
+    let active = true
+    void operationsService
+      .load()
+      .then(({ products }) => {
+        if (!active) return
+        setCategoryProducts(products)
+        setCategoryCatalogError('')
+      })
+      .catch((cause: unknown) => {
+        if (!active) return
+        setCategoryProducts([])
+        setCategoryCatalogError(errorText(cause))
+      })
+      .finally(() => {
+        if (active) setCategoryCatalogLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+  useEffect(() => {
     const listener = (event: KeyboardEvent) => {
       if (document.querySelector('[aria-modal="true"]')) return
       if (
@@ -115,7 +190,6 @@ export default function InboxPage() {
         document.querySelector<HTMLInputElement>('[data-conversation-search]')?.focus()
       }
       if (event.key === 'Escape') {
-        setMobileNavigation(false)
         if (window.innerWidth < 1280) setDetailsOpen(false)
       }
     }
@@ -129,12 +203,99 @@ export default function InboxPage() {
       setMobileChat(true)
     }
   }, [params])
+  useEffect(() => {
+    setSalesConversationId(null)
+    setSalesSuggestion(null)
+  }, [selectedId])
   const conversations = useMemo(
-    () => (data ? filterConversations(data, filters) : []),
-    [data, filters],
+    () => (data ? filterConversations(data, filters, categoryTree) : []),
+    [categoryTree, data, filters],
   )
   const selected = data?.conversations.find((c) => c.id === selectedId)
   const customer = data?.customers.find((c) => c.id === selected?.customerId)
+  useEffect(() => {
+    if (!AI_ASSISTANT_ENABLED || !selected) {
+      setAssistantConversationSettings(null)
+      return
+    }
+    let active = true
+    setAssistantConversationLoading(true)
+    void inboxAssistantService
+      .getConversationSettings(selected)
+      .then((settings) => {
+        if (active) setAssistantConversationSettings(settings)
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setAssistantConversationSettings(null)
+          notify(errorText(cause), 'error')
+        }
+      })
+      .finally(() => {
+        if (active) setAssistantConversationLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [selected, assistantSettings?.mode, notify])
+  useEffect(() => {
+    if (!AI_ASSISTANT_ENABLED || APP_MODE !== 'live' || assistantSettings?.mode !== 'auto_reply')
+      return
+    let active = true
+    const processJobs = async () => {
+      if (pendingMutation.current) return
+      try {
+        const result = await inboxAssistantService.processDueJobs()
+        if (!active) return
+        if (result.escalatedCount > 0) {
+          setAssistantEscalations(await inboxAssistantService.listEscalations())
+          notify(
+            t(
+              'Hội thoại đã được chuyển cho Leader tiếp nhận.',
+              'A conversation was escalated to its team leader.',
+            ),
+          )
+        }
+        if (result.failures.length > 0)
+          notify(
+            t(
+              `Trả lời tự động chưa gửi được (${result.failures[0].code}).`,
+              `An automatic reply failed (${result.failures[0].code}).`,
+            ),
+            'error',
+          )
+        if (result.sentCount > 0) {
+          const refreshed = await inboxService.load()
+          if (active) setData(refreshed)
+        }
+      } catch (cause) {
+        if (active) notify(errorText(cause), 'error')
+      }
+    }
+    const interval = setInterval(() => void processJobs(), 5000)
+    return () => {
+      active = false
+      clearInterval(interval)
+    }
+  }, [assistantSettings?.mode, notify, t])
+  useEffect(() => {
+    if (!AI_ASSISTANT_ENABLED || APP_MODE !== 'live') return
+    let active = true
+    const refreshEscalations = async () => {
+      try {
+        const escalations = await inboxAssistantService.listEscalations()
+        if (active) setAssistantEscalations(escalations)
+      } catch (cause) {
+        if (active) notify(errorText(cause), 'error')
+      }
+    }
+    void refreshEscalations()
+    const interval = setInterval(() => void refreshEscalations(), 30000)
+    return () => {
+      active = false
+      clearInterval(interval)
+    }
+  }, [notify])
   const replaceConversation = (updated: Conversation) =>
     setData((old) =>
       old
@@ -203,7 +364,40 @@ export default function InboxPage() {
             : 'API đã tiếp nhận tin nhắn.',
     )
   }
+  const updateAssistantSettings = async (
+    mode: AssistantSettings['mode'],
+    knowledgeBase: string,
+  ) => {
+    const updated = await inboxAssistantService.updateSettings(mode, knowledgeBase)
+    setAssistantSettings(updated)
+    notify(t('Đã lưu cài đặt Trợ lý AI.', 'AI assistant settings saved.'))
+  }
+  const setAssistantEnabled = async (enabled: boolean) => {
+    if (!selected) throw new Error(t('Chưa chọn hội thoại.', 'No conversation is selected.'))
+    const updated = await inboxAssistantService.setConversationEnabled(selected, enabled)
+    setAssistantConversationSettings(updated)
+    notify(
+      enabled
+        ? t('Đã bật Trợ lý AI cho hội thoại.', 'AI assistant enabled for this conversation.')
+        : t('Đã tắt Trợ lý AI cho hội thoại.', 'AI assistant disabled for this conversation.'),
+    )
+  }
+  const generateAssistantSuggestion = async () => {
+    if (!selected) throw new Error(t('Chưa chọn hội thoại.', 'No conversation is selected.'))
+    return inboxAssistantService.generateSuggestion(selected)
+  }
+  const assistantControls: AssistantControls = {
+    settings: assistantSettings,
+    conversationSettings: assistantConversationSettings,
+    escalations: assistantEscalations,
+    loading: assistantSettingsLoading || assistantConversationLoading,
+    canConfigure: isAdministrator(access),
+    onUpdateSettings: updateAssistantSettings,
+    onSetEnabled: setAssistantEnabled,
+    onGenerate: generateAssistantSuggestion,
+  }
   const selectConversation = (id: string) => {
+    setSalesConversationId(null)
     setSelectedId(id)
     setMobileChat(true)
     setParams({ conversation: id }, { replace: true })
@@ -230,7 +424,6 @@ export default function InboxPage() {
   }
   const setView = (view: InboxView) => {
     setFilters({ ...initialFilters, view })
-    setMobileNavigation(false)
     setMobileChat(false)
   }
   const reset = async () => {
@@ -249,6 +442,7 @@ export default function InboxPage() {
       setError('')
       setFilters(initialFilters)
       setSelectedId('conv-001')
+      setSalesConversationId(null)
       clearDrafts(draftNamespace(mode, import.meta.env.VITE_API_BASE_URL))
       setWorkspaceEpoch((epoch) => epoch + 1)
       setParams({}, { replace: true })
@@ -263,13 +457,13 @@ export default function InboxPage() {
       return
     }
     if (name === 'Inbox') {
-      setView('all')
+      setView('mine')
       setModal(null)
     } else setModal(name)
   }
   return (
     <div
-      className={`app-shell ${isAdministrator(access) ? 'admin-navigation' : ''} ${collapsed ? 'sidebar-collapsed' : ''} ${detailsOpen ? 'details-visible' : ''} ${mobileChat ? 'show-mobile-chat' : ''}`}
+      className={`app-shell ${isAdministrator(access) ? 'admin-navigation' : ''} ${detailsOpen ? 'details-visible' : ''} ${mobileChat ? 'show-mobile-chat' : ''}`}
     >
       <MainSidebar onModule={moduleClick} onHelp={() => setModal('help')} mode={mode} />
       <div className="main-area">
@@ -279,7 +473,6 @@ export default function InboxPage() {
             setFilters((old) => ({ ...old, channel }))
             setMobileChat(false)
           }}
-          onMenu={() => setMobileNavigation(true)}
           mode={mode}
           canManageConnections={canManageInbox}
           onConnections={() => {
@@ -287,7 +480,7 @@ export default function InboxPage() {
           }}
         />
         {loading ? (
-          <LoadingSkeleton />
+          <LoadingSkeleton showInboxNavigation={false} />
         ) : error || !data ? (
           <div className="page-error">
             <div className="empty-icon">
@@ -312,25 +505,18 @@ export default function InboxPage() {
           </div>
         ) : (
           <div className="inbox-layout">
-            <InboxSidebar
-              data={data}
-              view={filters.view}
-              onView={setView}
-              collapsed={collapsed}
-              onCollapse={() => setCollapsed(!collapsed)}
-              mobileOpen={mobileNavigation}
-              onMobileClose={() => setMobileNavigation(false)}
-              onHelp={() => setModal('help')}
-              mode={mode}
-            />
             <ConversationList
               data={data}
               conversations={conversations}
               filters={filters}
               onFilters={(patch) => setFilters((old) => ({ ...old, ...patch }))}
+              onView={setView}
               selectedId={selectedId}
               onSelect={selectConversation}
               onClear={() => setFilters({ ...initialFilters, view: filters.view })}
+              categoryTree={categoryTree}
+              categoryCatalogLoading={categoryCatalogLoading}
+              categoryCatalogError={categoryCatalogError}
             />
             {selected && customer ? (
               <>
@@ -343,14 +529,23 @@ export default function InboxPage() {
                   mode={mode}
                   canManage={canManageInbox}
                   canMessage={canMessage}
-                  canCreateOrder={canCreateOrder}
+                  canTagQuickTags={canTagQuickTags}
                   canCreateQuote={canCreateQuote}
+                  assistant={assistantControls}
                   onToggleDetails={() => setDetailsOpen(!detailsOpen)}
                   onBack={() => setMobileChat(false)}
+                  onSelectConversation={(id) => {
+                    setFilters({ ...initialFilters, view: 'all' })
+                    selectConversation(id)
+                  }}
                   onUpdate={updateConversation}
                   onSend={send}
                   onNotify={notify}
                   onCreateQuote={() => setModal(`quotation:${selected.id}`)}
+                  onCreateDraft={(suggestion) => {
+                    setSalesSuggestion(suggestion)
+                    setSalesConversationId(selected.id)
+                  }}
                 />
                 {detailsOpen && (
                   <>
@@ -361,14 +556,31 @@ export default function InboxPage() {
                       conversation={selected}
                       onUpdateConversation={updateConversation}
                       onUpdateCustomer={updateCustomer}
+                      onOpenSales={() => {
+                        setSalesSuggestion(null)
+                        setSalesConversationId(selected.id)
+                      }}
                       onClose={() => setDetailsOpen(false)}
                       onNotify={notify}
                       busy={busy}
                       mode={mode}
                       canManageConversation={canManageInbox}
                       canEditCustomer={canEditCustomer}
+                      canCreateOrder={canCreateOrder}
                     />
                   </>
+                )}
+                {salesConversationId === selected.id && (
+                  <ConversationSales
+                    conversation={selected}
+                    customer={customer}
+                    suggestion={salesSuggestion}
+                    onNotify={notify}
+                    onClose={() => {
+                      setSalesSuggestion(null)
+                      setSalesConversationId(null)
+                    }}
+                  />
                 )}
               </>
             ) : (
@@ -422,7 +634,7 @@ export default function InboxPage() {
       )}
       {modal &&
         (modal === `quotation:${selected?.id}` && selected && customer ? (
-          <Suspense fallback={<LoadingSkeleton />}>
+          <Suspense fallback={<LoadingSkeleton showInboxNavigation={false} />}>
             <QuotationBuilder
               key={selected.id}
               customer={customer}
@@ -432,10 +644,13 @@ export default function InboxPage() {
             />
           </Suspense>
         ) : modal === 'connections' ? (
-          <Suspense fallback={<LoadingSkeleton />}>
+          <Suspense fallback={<LoadingSkeleton showInboxNavigation={false} />}>
             <ChannelConnections
               mode={mode}
               onClose={() => setModal(null)}
+              onOpenIntegrations={
+                canAccessModule('Admin', access) ? () => setModal('Settings') : undefined
+              }
               onSynced={setData}
               onNotify={notify}
             />
@@ -452,6 +667,7 @@ export default function InboxPage() {
                     : `${label(modal)} · SmartSales Suite`
             }
             wide={modal === 'Settings'}
+            className={modal === 'Settings' ? 'integration-settings-modal' : ''}
             onClose={() => {
               if (!busy) setModal(null)
             }}

@@ -133,6 +133,7 @@ function isConversation(value: unknown): value is Conversation {
       (typeof value.connectionId === 'string' && Boolean(value.connectionId))) &&
     (value.externalId === undefined ||
       (typeof value.externalId === 'string' && Boolean(value.externalId))) &&
+    (value.shopId === undefined || (typeof value.shopId === 'string' && Boolean(value.shopId))) &&
     typeof value.mentioned === 'boolean' &&
     typeof value.bot === 'boolean' &&
     Array.isArray(value.tags) &&
@@ -149,6 +150,7 @@ function isConversation(value: unknown): value is Conversation {
         ['incoming', 'outgoing', 'note'].includes(message.type as string) &&
         ['sent', 'delivered', 'read'].includes(message.delivery as string) &&
         dateString(message.sentAt) &&
+        (message.origin === undefined || ['human', 'ai'].includes(message.origin as string)) &&
         (message.authorName === undefined || typeof message.authorName === 'string') &&
         (message.attachments === undefined ||
           (Array.isArray(message.attachments) &&
@@ -159,7 +161,7 @@ function isConversation(value: unknown): value is Conversation {
   )
 }
 
-function assertSnapshot(
+export function assertInboxSnapshot(
   value: unknown,
   source: 'demo' | 'api' = 'demo',
 ): asserts value is InboxData {
@@ -246,7 +248,7 @@ export function createDemoInboxService(
       } catch {
         throw new Error('Dữ liệu Demo đã lưu bị lỗi. Hãy đặt lại dữ liệu Demo để tiếp tục.')
       }
-      assertSnapshot(parsed)
+      assertInboxSnapshot(parsed)
       data = clone(parsed)
     } else data = createDemoData()
     return data
@@ -297,7 +299,7 @@ export function createDemoInboxService(
           ? updated
           : (next.connections?.find((saved) => saved.id === item.id) ?? item),
       )
-      assertSnapshot(next)
+      assertInboxSnapshot(next)
       commit(next)
       return clone({ connection: updated, inbox: next, importedMessages })
     },
@@ -445,7 +447,7 @@ export function createDemoInboxService(
           ...clone(current.conversations.filter((conversation) => !seedIds.has(conversation.id))),
         ],
       }
-      assertSnapshot(next)
+      assertInboxSnapshot(next)
       commit(next)
       return clone(next)
     },
@@ -465,7 +467,14 @@ export function createApiInboxService(baseUrl: string): InboxService {
       return false
     }
   })()
-  let references: { customers: Set<string>; agents: Set<string>; teams: Set<string> } | undefined
+  let references:
+    | {
+        customers: Set<string>
+        agents: Set<string>
+        teams: Set<string>
+        channels: Map<string, string>
+      }
+    | undefined
   const validateConversation = (result: unknown, id: string): Conversation => {
     if (
       !isConversation(result) ||
@@ -526,11 +535,12 @@ export function createApiInboxService(baseUrl: string): InboxService {
   return {
     async load() {
       const result = await request<unknown>('/inbox')
-      assertSnapshot(result, 'api')
+      assertInboxSnapshot(result, 'api')
       references = {
         customers: new Set(result.customers.map((item) => item.id)),
         agents: new Set(result.agents.map((item) => item.id)),
         teams: new Set(result.teams.map((item) => item.id)),
+        channels: new Map(result.conversations.map((item) => [item.id, item.channel])),
       }
       return result
     },
@@ -553,11 +563,12 @@ export function createApiInboxService(baseUrl: string): InboxService {
         result.importedMessages < 0
       )
         throw new Error('Kết quả đồng bộ không hợp lệ. / Invalid sync response.')
-      assertSnapshot(result.inbox, 'api')
+      assertInboxSnapshot(result.inbox, 'api')
       references = {
         customers: new Set(result.inbox.customers.map((item) => item.id)),
         agents: new Set(result.inbox.agents.map((item) => item.id)),
         teams: new Set(result.inbox.teams.map((item) => item.id)),
+        channels: new Map(result.inbox.conversations.map((item) => [item.id, item.channel])),
       }
       return result
     },
@@ -596,10 +607,12 @@ export function createApiInboxService(baseUrl: string): InboxService {
       return result
     },
     async sendMessage(id, input) {
+      const isTikTokShopReply =
+        input.type === 'outgoing' && references?.channels.get(id) === 'tiktok'
       const result = await request<unknown>(
-        `/conversations/${encodeURIComponent(id)}/messages`,
+        `/conversations/${encodeURIComponent(id)}${isTikTokShopReply ? '/tiktokshop-messages' : '/messages'}`,
         'POST',
-        input,
+        isTikTokShopReply ? { text: input.text } : input,
       )
       return validateConversation(result, id)
     },
@@ -621,7 +634,8 @@ const configuredMode =
 export const APP_MODE: 'demo' | 'live' = configuredMode === 'live' ? 'live' : 'demo'
 let storage: DemoStorage | undefined
 try {
-  if (typeof window !== 'undefined') storage = window.localStorage
+  if (typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function')
+    storage = window.localStorage
 } catch {
   storage = {
     getItem() {

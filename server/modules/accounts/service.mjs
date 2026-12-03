@@ -297,19 +297,26 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
       if (!target) fail(404, 'NOT_FOUND', 'Không tìm thấy nhân viên trong doanh nghiệp.')
       const events = db
         .prepare(
-          `SELECT id,kind,action,entity_id AS entityId,details_json AS detailsJson,succeeded,created_at AS createdAt
+          `SELECT id,kind,action,entity_id AS entityId,details_json AS detailsJson,
+            succeeded,created_at AS createdAt,actor_name AS actorName,
+            performed_by_target AS performedByTarget
           FROM (
-            SELECT id,'login' AS kind,
+            SELECT l.id,'login' AS kind,
               CASE WHEN succeeded=1 THEN 'login.success' ELSE 'login.failure' END AS action,
-              NULL AS entity_id,NULL AS details_json,succeeded,created_at
-            FROM login_events WHERE tenant_id=? AND user_id=?
+              NULL AS entity_id,NULL AS details_json,l.succeeded,l.created_at,
+              u.name AS actor_name,1 AS performed_by_target
+            FROM login_events l LEFT JOIN users u ON u.id=l.user_id AND u.tenant_id=l.tenant_id
+            WHERE l.tenant_id=? AND l.user_id=?
             UNION ALL
-            SELECT id,'action' AS kind,action,entity_id,details_json,NULL AS succeeded,created_at
-            FROM audit_events WHERE tenant_id=? AND actor_id=?
+            SELECT e.id,'action' AS kind,e.action,e.entity_id,e.details_json,
+              NULL AS succeeded,e.created_at,u.name AS actor_name,
+              CASE WHEN e.actor_id=? THEN 1 ELSE 0 END AS performed_by_target
+            FROM audit_events e LEFT JOIN users u ON u.id=e.actor_id AND u.tenant_id=e.tenant_id
+            WHERE e.tenant_id=? AND (e.actor_id=? OR e.entity_id=?)
           )
           ORDER BY createdAt DESC,id DESC LIMIT 100`,
         )
-        .all(current.tenant.id, userId, current.tenant.id, userId)
+        .all(current.tenant.id, userId, userId, current.tenant.id, userId, userId)
         .map((row) => {
           const details = row.detailsJson ? JSON.parse(row.detailsJson) : null
           return {
@@ -321,6 +328,8 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
               details && typeof details.description === 'string' ? details.description : null,
             succeeded: row.succeeded === null ? null : Boolean(row.succeeded),
             createdAt: row.createdAt,
+            actorName: row.actorName ?? null,
+            performedByTarget: Boolean(row.performedByTarget),
           }
         })
       return { events }
@@ -423,9 +432,11 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
       })
     },
     updateUser(actor, userId, input) {
-      fields(input, ['role', 'active'])
+      fields(input, ['name', 'email', 'role', 'active'])
       if (!Object.keys(input).length)
-        fail(422, 'INVALID_INPUT', 'Chọn vai trò hoặc trạng thái cần cập nhật.')
+        fail(422, 'INVALID_INPUT', 'Chọn thông tin, vai trò hoặc trạng thái cần cập nhật.')
+      const name = input.name === undefined ? undefined : text(input.name, 'Tên người dùng')
+      const email = input.email === undefined ? undefined : emailAddress(input.email)
       if (input.role !== undefined && !roles.includes(input.role))
         fail(422, 'INVALID_INPUT', 'Vai trò không hợp lệ.')
       if (input.active !== undefined && typeof input.active !== 'boolean')
@@ -433,7 +444,11 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
       return transaction(db, () => {
         const current = requireManager(actor)
         const target = db
-          .prepare('SELECT id,role FROM users WHERE id=? AND tenant_id=?')
+          .prepare(
+            `SELECT u.id,u.role,c.email FROM users u
+            LEFT JOIN account_credentials c ON c.user_id=u.id AND c.tenant_id=u.tenant_id
+            WHERE u.id=? AND u.tenant_id=?`,
+          )
           .get(userId, current.tenant.id)
         if (!target) fail(404, 'NOT_FOUND', 'Không tìm thấy nhân viên trong doanh nghiệp.')
         if (
@@ -442,14 +457,24 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
           (current.user.role === 'admin' && (target.role === 'admin' || input.role === 'admin'))
         )
           fail(403, 'FORBIDDEN', 'Không được thay đổi tài khoản hoặc vai trò này.')
+        if (email !== undefined && email !== target.email) {
+          const existing = db
+            .prepare('SELECT user_id FROM account_credentials WHERE email=?')
+            .get(email)
+          if (existing && existing.user_id !== target.id)
+            fail(409, 'EMAIL_IN_USE', 'Email này đã được đăng ký. Hãy dùng email khác.')
+          if (!target.email)
+            fail(409, 'CREDENTIALS_NOT_FOUND', 'Tài khoản này chưa có thông tin đăng nhập.')
+        }
         db.prepare(
-          `UPDATE users SET role=COALESCE(?,role),active=COALESCE(?,active),
+          `UPDATE users SET name=COALESCE(?,name),role=COALESCE(?,role),active=COALESCE(?,active),
             status=CASE WHEN ?=1 THEN 'active' WHEN ?=0 THEN 'inactive' ELSE status END,
             failed_login_count=CASE WHEN ?=1 THEN 0 ELSE failed_login_count END,
             locked_until=CASE WHEN ?=1 THEN NULL ELSE locked_until END,
             updated_at=?
           WHERE id=? AND tenant_id=?`,
         ).run(
+          name ?? null,
           input.role ?? null,
           input.active === undefined ? null : Number(input.active),
           input.active === undefined ? null : Number(input.active),
@@ -460,16 +485,27 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
           userId,
           current.tenant.id,
         )
+        if (email !== undefined && email !== target.email)
+          db.prepare(
+            'UPDATE account_credentials SET email=?,updated_at=? WHERE user_id=? AND tenant_id=?',
+          ).run(email, now().toISOString(), userId, current.tenant.id)
         if (input.role !== undefined && input.role !== target.role)
           db.prepare('DELETE FROM user_permission_overrides WHERE tenant_id=? AND user_id=?').run(
             current.tenant.id,
             userId,
           )
-        db.prepare('DELETE FROM access_tokens WHERE user_id=? AND tenant_id=?').run(
-          userId,
-          current.tenant.id,
+        if (
+          input.role !== undefined ||
+          input.active !== undefined ||
+          (email !== undefined && email !== target.email)
         )
-        audit(current.actor, 'account.user.update', userId, input)
+          db.prepare('DELETE FROM access_tokens WHERE user_id=? AND tenant_id=?').run(
+            userId,
+            current.tenant.id,
+          )
+        audit(current.actor, 'account.user.update', userId, {
+          changedFields: Object.keys(input),
+        })
         return { updated: true }
       })
     },

@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, CircleHelp, LoaderCircle, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, CircleHelp } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { APP_MODE } from '../../services/inboxService'
 import type { Channel, ChannelConnection } from '../../types/inbox'
@@ -88,6 +88,7 @@ export function MarketplaceCredentialForm({
   busy,
   canSave,
   canAuthorize,
+  oauthOnly = false,
   ready,
   onChange,
   onTest,
@@ -103,12 +104,13 @@ export function MarketplaceCredentialForm({
   busy: IntegrationProvider | null
   canSave: boolean
   canAuthorize?: boolean
+  oauthOnly?: boolean
   ready: boolean
   onChange: (name: string, value: string) => void
   onTest: () => void
   onSave: () => void
   onAuthorize?: () => void
-  onRemove: () => void
+  onRemove?: () => void
 }) {
   const { t } = useI18n()
   return (
@@ -171,27 +173,31 @@ export function MarketplaceCredentialForm({
             {t('Ủy quyền qua TikTok', 'Authorize with TikTok')}
           </button>
         )}
-        <button
-          className="button button-secondary"
-          type="button"
-          aria-label={t(`Kiểm tra kết nối ${title}`, `Test ${title} connection`)}
-          disabled={busy !== null || !ready}
-          onClick={onTest}
-        >
-          {busy === provider
-            ? t('Đang kiểm tra…', 'Testing…')
-            : t('Kiểm tra kết nối', 'Test connection')}
-        </button>
-        <button
-          className="button button-primary"
-          type="button"
-          aria-label={t(`Lưu kết nối ${title}`, `Save ${title} connection`)}
-          disabled={busy !== null || !canSave || !ready}
-          onClick={onSave}
-        >
-          {t('Kiểm tra và lưu', 'Verify and save')}
-        </button>
-        {status?.source === 'workspace' && (
+        {!oauthOnly && (
+          <>
+            <button
+              className="button button-secondary"
+              type="button"
+              aria-label={t(`Kiểm tra kết nối ${title}`, `Test ${title} connection`)}
+              disabled={busy !== null || !ready}
+              onClick={onTest}
+            >
+              {busy === provider
+                ? t('Đang kiểm tra…', 'Testing…')
+                : t('Kiểm tra kết nối', 'Test connection')}
+            </button>
+            <button
+              className="button button-primary"
+              type="button"
+              aria-label={t(`Lưu kết nối ${title}`, `Save ${title} connection`)}
+              disabled={busy !== null || !canSave || !ready}
+              onClick={onSave}
+            >
+              {t('Kiểm tra và lưu', 'Verify and save')}
+            </button>
+          </>
+        )}
+        {status?.source === 'workspace' && onRemove && (
           <button
             className="button button-secondary"
             type="button"

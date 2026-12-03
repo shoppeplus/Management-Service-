@@ -42,7 +42,46 @@ export function createTeamJobs(db, { now = () => new Date() } = {}) {
 
   return {
     getMyScope(actor) {
-      return getUserDataScope(db, actor.tenantId, actor.userId, actor.role)
+      const scope = getUserDataScope(db, actor.tenantId, actor.userId, actor.role)
+      const userIds = [...new Set([actor.userId, ...scope.teamMemberIds])]
+      const categories = scope.isTenantWide
+        ? []
+        : [
+            ...new Set(
+              repo
+                .listProductScopes(db, actor.tenantId)
+                .filter((item) => userIds.includes(item.userId))
+                .map((item) => item.category),
+            ),
+          ]
+      const shopIds = scope.isTenantWide
+        ? []
+        : [
+            ...new Set(
+              db
+                .prepare(
+                  `SELECT DISTINCT shop_id FROM tiktokshop_user_assignments
+                  WHERE tenant_id=? AND user_id IN (${userIds.map(() => '?').join(',')})`,
+                )
+                .all(actor.tenantId, ...userIds)
+                .map((row) => row.shop_id),
+            ),
+          ].sort()
+      if (shopIds.length > 0) {
+        categories.push(
+          ...db
+           .prepare(
+             `SELECT DISTINCT category FROM tiktokshop_account_categories
+              WHERE tenant_id=? AND shop_id IN (${shopIds.map(() => '?').join(',')})`,
+           )
+           .all(actor.tenantId, ...shopIds)
+           .map((row) => row.category),
+        )
+      }
+      const uniqueCategories = [...new Set(categories)].sort((left, right) =>
+        left.localeCompare(right),
+      )
+      return { ...scope, categories: uniqueCategories, userIds, shopIds }
     },
 
     listTeamAssignments(actor) {
@@ -212,7 +251,10 @@ export function createTeamJobs(db, { now = () => new Date() } = {}) {
           assignedBy: actor.userId,
           status: 'pending',
           reportNote: '',
-          metadata: payload.metadata,
+          metadata: {
+            ...payload.metadata,
+            ...(payload.priority ? { priority: payload.priority } : {}),
+          },
           createdAt: stamp,
           updatedAt: stamp,
         }
@@ -234,6 +276,13 @@ export function createTeamJobs(db, { now = () => new Date() } = {}) {
         const scope = getUserDataScope(db, actor.tenantId, actor.userId, actor.role)
         if (!canAccessUserScope(scope, actor.userId, existing.assigneeId)) {
           fail(403, 'FORBIDDEN', 'Bạn không có quyền cập nhật công việc ngoài phạm vi được giao.')
+        }
+        const planLeaderId = repo.findLinkedPlanLeader(db, actor.tenantId, jobId)
+        if (
+          planLeaderId &&
+          (scope.isTenantWide || (scope.tier === 'F1' && planLeaderId !== actor.userId))
+        ) {
+          fail(403, 'FORBIDDEN', 'Chỉ Leader phụ trách mới được quản lý công việc trong kế hoạch.')
         }
         if (existing.status === 'completed' && status !== 'completed' && !scope.isTenantWide) {
           fail(409, 'JOB_ALREADY_COMPLETED', 'Công việc đã hoàn thành không thể đổi trạng thái.')

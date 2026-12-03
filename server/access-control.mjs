@@ -97,10 +97,11 @@ export const ALL_PERMISSIONS = [
 ]
 export const DEFAULT_ROLE_PERMISSIONS = {
   owner: ALL_PERMISSIONS,
-  admin: ['operations.read', 'inbox.read', 'accounting.read', ...TEAM_JOB_ACTIONS],
+  admin: ['operations.read', 'inbox.read', 'inbox.message', 'accounting.read', ...TEAM_JOB_ACTIONS],
   manager: ALL_PERMISSIONS.filter(
     (permission) =>
       ![
+        'inbox.manage',
         'config.update',
         'accounting.post',
         'purchaseOrder.approve',
@@ -134,7 +135,10 @@ export const DEFAULT_ROLE_PERMISSIONS = {
   viewer: [],
 }
 DEFAULT_ROLE_PERMISSIONS.owner = [...DEFAULT_ROLE_PERMISSIONS.owner, ...businessActions]
-DEFAULT_ROLE_PERMISSIONS.manager = [...DEFAULT_ROLE_PERMISSIONS.manager, ...businessActions]
+DEFAULT_ROLE_PERMISSIONS.manager = [
+  ...DEFAULT_ROLE_PERMISSIONS.manager,
+  ...businessActions.filter((permission) => permission !== 'inbox.manage'),
+]
 DEFAULT_ROLE_PERMISSIONS.staff = [
   ...DEFAULT_ROLE_PERMISSIONS.staff,
   'operations.read',

@@ -14,11 +14,11 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { CHANNELS } from '../../lib/inbox'
 import { useI18n } from '../../i18n'
-import { dateTime, money } from '../operations/domain'
-import { operationLabel } from '../operations/labels'
+import { dateTime, money } from '../../lib/operationDomain'
+import { operationLabel } from '../../lib/operationLabels'
 import type { OperationsData, OrderStatus } from '../operations/types'
 import type { InboxData } from '../../types/inbox'
-import type { DashboardData } from '../dashboard/metrics'
+import type { DashboardData } from '../../lib/dashboardMetrics'
 
 interface AdminReportProps {
   inbox: InboxData

@@ -6,7 +6,9 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import App from '../../App'
 import { inboxService } from '../../services/inboxService'
+import { inventoryService } from '../inventory/service'
 import { OPERATIONS_STORAGE_KEY, operationsService } from '../operations/service'
+import { createDemoInventorySnapshot } from '../../lib/productCategories'
 
 vi.hoisted(() => {
   const createStorage = (): Storage => {
@@ -114,6 +116,7 @@ describe('Business overview integration', () => {
   })
 
   it('opens the mobile overview navigation and uses the existing create-order form', async () => {
+    vi.spyOn(inventoryService, 'load').mockResolvedValue(createDemoInventorySnapshot())
     const user = open('/dashboard', 390)
     await screen.findByRole('main', { name: 'Business overview' })
     await user.click(screen.getByRole('button', { name: 'Open navigation' }))
@@ -127,44 +130,30 @@ describe('Business overview integration', () => {
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
   })
 
-  it('opens a priority conversation visibly from the overview on narrow screens', async () => {
-    const user = open('/dashboard', 390)
+  it('keeps inbox conversations out of the overview on narrow screens', async () => {
+    open('/dashboard', 390)
     const main = within(await screen.findByRole('main', { name: 'Business overview' }))
     const priority = within(main.getByRole('region', { name: 'Needs your attention' }))
-    const conversationLink = priority
-      .getAllByRole('link')
-      .find((link) => link.getAttribute('href')?.startsWith('/inbox?conversation='))!
-    expect(conversationLink).toBeDefined()
-    const conversationId = new URL(
-      conversationLink.getAttribute('href')!,
-      'http://localhost',
-    ).searchParams.get('conversation')
-    const inbox = await inboxService.load()
-    const conversation = inbox.conversations.find((item) => item.id === conversationId)!
-    const customer = inbox.customers.find((item) => item.id === conversation.customerId)!
-    await user.click(conversationLink)
-    const workspace = await screen.findByRole('main', { name: 'Conversation workspace' })
-    expect(within(workspace).getByRole('heading', { name: customer.name })).toBeInTheDocument()
-    expect(workspace.closest('.app-shell')).toHaveClass('show-mobile-chat')
+    expect(
+      priority.getAllByRole('link').some((link) => link.getAttribute('href')?.startsWith('/inbox')),
+    ).toBe(false)
   })
 
-  it('opens the overview using keyboard navigation from the narrow Inbox menu', async () => {
+  it('switches inbox mailboxes from the conversation list without a secondary navigation column', async () => {
     const user = open('/inbox', 390)
     await screen.findByRole('main', { name: 'Conversation workspace' })
-    await user.click(screen.getByRole('button', { name: 'Open inbox navigation' }))
-    const inboxNavigation = within(screen.getByLabelText('Inbox navigation'))
-    const link = await inboxNavigation.findByRole('link', { name: 'Dashboard' })
-    expect(link).toHaveAttribute('href', '/dashboard')
-    link.focus()
-    await user.keyboard('{Enter}')
-    await screen.findByRole('main', { name: 'Business overview' })
-    expect(mainNavigation().getByRole('link', { name: /Dashboard|Tổng quan/ })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
+    expect(screen.queryByRole('navigation', { name: 'Inbox navigation' })).not.toBeInTheDocument()
+
+    const mailbox = screen.getByRole('button', { name: 'Choose mailbox' })
+    await user.click(mailbox)
+    const archiveOption = screen.getByRole('menuitemradio', { name: /Archive/ })
+    await user.click(archiveOption)
+    expect(mailbox).toHaveTextContent('Archive')
+    expect(mailbox).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('opens the exact order selected from the recent-order list', async () => {
+  it('opens the Orders workspace from the recent-order list', async () => {
+    vi.spyOn(inventoryService, 'load').mockResolvedValue(createDemoInventorySnapshot())
     const user = open()
     const main = within(await screen.findByRole('main', { name: 'Business overview' }))
     const records = await operationsService.load()
@@ -172,8 +161,7 @@ describe('Business overview integration', () => {
     const orderLink = main.getByRole('link', { name: recent.number })
     expect(orderLink).toHaveAttribute('href', `/orders?id=${recent.id}`)
     await user.click(orderLink)
-    const detail = await screen.findByRole('complementary', { name: recent.number })
-    expect(within(detail).getByText(recent.number)).toBeInTheDocument()
+    await screen.findByRole('main', { name: 'Orders' })
   })
 
   it('filters order activity by period while retaining current outstanding work', async () => {

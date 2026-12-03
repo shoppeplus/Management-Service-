@@ -41,6 +41,8 @@ export interface InventoryAccountActivity {
   description: string | null
   succeeded: boolean | null
   createdAt: string
+  actorName?: string | null
+  performedByTarget?: boolean
 }
 
 export interface InventoryAccountSession {
@@ -102,6 +104,10 @@ const isAccountActivity = (value: unknown): value is InventoryAccountActivity =>
   (typeof value.entityId === 'string' || value.entityId === null) &&
   (typeof value.description === 'string' || value.description === null) &&
   (typeof value.succeeded === 'boolean' || value.succeeded === null) &&
+  (value.actorName === undefined ||
+    typeof value.actorName === 'string' ||
+    value.actorName === null) &&
+  (value.performedByTarget === undefined || typeof value.performedByTarget === 'boolean') &&
   typeof value.createdAt === 'string'
 const isAccountSession = (value: unknown): value is InventoryAccountSession =>
   isRecord(value) &&
@@ -556,7 +562,10 @@ export function createInventoryService(baseUrl = '') {
     ) {
       return request(`/auth/users/${encodeURIComponent(id)}/permissions`, 'PATCH', { overrides })
     },
-    async updateUser(id: string, input: { role?: string; active?: boolean }) {
+    async updateUser(
+      id: string,
+      input: { name?: string; email?: string; role?: string; active?: boolean },
+    ) {
       return request(`/auth/users/${encodeURIComponent(id)}`, 'PATCH', input)
     },
     async logout() {

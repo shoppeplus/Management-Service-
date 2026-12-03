@@ -93,11 +93,11 @@ const inventoryPermissions = [
 const moduleRules: Record<string, { all?: string[]; any?: string[]; admin?: boolean }> = {
   Admin: { all: ['operations.read', 'inbox.read'], admin: true },
   Inbox: { all: ['inbox.read'] },
-  Dashboard: { all: ['operations.read', 'inbox.read'] },
-  CRM: { all: ['operations.read', 'inbox.read', 'customers.manage', 'crm.manage'] },
-  'Customer Care': { all: ['operations.read', 'inbox.read', 'care.manage'] },
-  Orders: { all: ['operations.read', 'inbox.read', 'orders.manage'] },
-  Logistics: { all: ['operations.read', 'inbox.read', 'logistics.manage'] },
+  Dashboard: { all: ['operations.read'] },
+  CRM: { all: ['operations.read', 'customers.manage', 'crm.manage'] },
+  'Customer Care': { all: ['operations.read', 'care.manage'] },
+  Orders: { all: ['operations.read', 'orders.manage'] },
+  Logistics: { all: ['operations.read', 'logistics.manage'] },
   Inventory: { any: inventoryPermissions },
   Products: {
     any: [
@@ -114,8 +114,8 @@ const moduleRules: Record<string, { all?: string[]; any?: string[]; admin?: bool
       'salesOrder.return',
     ],
   },
-  'Market Intelligence': { all: ['operations.read', 'inbox.read'], admin: true },
-  Reports: { all: ['operations.read', 'inbox.read', 'accounting.read'] },
+  'Market Intelligence': { all: ['operations.read'], admin: true },
+  Reports: { all: ['operations.read', 'accounting.read'] },
   Accounting: { any: ['accounting.read', 'purchaseOrder.approve'] },
 }
 

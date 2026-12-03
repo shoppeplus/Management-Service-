@@ -25,7 +25,6 @@ import {
   formatTime,
 } from '../lib/inbox'
 import {
-  DEFAULT_TIKTOK_SHOPS,
   connectTikTokShopAccount,
   listPublicTikTokShops,
   loadActiveTikTokShops,
@@ -47,11 +46,18 @@ import {
 interface Props {
   mode: 'demo' | 'live'
   onClose: () => void
+  onOpenIntegrations?: () => void
   onSynced: (inbox: InboxData) => void
   onNotify: (text: string, kind?: 'success' | 'error') => void
 }
 
-export default function ChannelConnections({ mode, onClose, onSynced, onNotify }: Props) {
+export default function ChannelConnections({
+  mode,
+  onClose,
+  onOpenIntegrations,
+  onSynced,
+  onNotify,
+}: Props) {
   const { t, locale } = useI18n()
   const [connections, setConnections] = useState<ChannelConnection[]>([])
   const [loading, setLoading] = useState(true)
@@ -60,9 +66,13 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
   const lock = useRef(false)
   const requests = useRef(new Map<string, string>())
   const isTestEnv = import.meta.env.MODE === 'test' || import.meta.env.VITEST === true
-  const [tiktokTab, setTiktokTab] = useState<'business' | 'shop'>('business')
+  const tiktokBusinessEnabled = import.meta.env.VITE_TIKTOK_BUSINESS_ENABLED === 'true'
+  const telegramConnections = connections.filter((connection) => connection.channel === 'telegram')
+  const [tiktokTab, setTiktokTab] = useState<'business' | 'shop'>(() =>
+    tiktokBusinessEnabled ? 'business' : 'shop',
+  )
   const [embeddedShops, setEmbeddedShops] = useState(() =>
-    listPublicTikTokShops(loadActiveTikTokShops()),
+    mode === 'demo' ? listPublicTikTokShops(loadActiveTikTokShops()) : [],
   )
 
   // Real OAuth Credentials State (loaded from backend / Integration Settings — never hardcoded)
@@ -110,13 +120,13 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
     setError('')
     try {
       setConnections(await inboxService.listConnections())
-      if (!isTestEnv) {
+      if (!isTestEnv && mode === 'demo') {
         try {
-          const stRes = await fetch('/api/v1/tiktokshop/live/status', {
+          const response = await fetch('/api/v1/tiktokshop/live/status', {
             headers: { Accept: 'application/json' },
           })
-          if (stRes.ok) {
-            const stJson = (await stRes.json()) as {
+          if (response.ok) {
+            const result = (await response.json()) as {
               envConfig?: {
                 tiktokClientKey?: string
                 tiktokRedirectUri?: string
@@ -125,21 +135,21 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
                 tiktokShopRedirectUri?: string
               }
             }
-            if (stJson.envConfig) {
-              if (stJson.envConfig.tiktokClientKey)
-                setBizClientKey(stJson.envConfig.tiktokClientKey)
-              if (stJson.envConfig.tiktokRedirectUri)
-                setBizRedirectUri(stJson.envConfig.tiktokRedirectUri)
-              if (stJson.envConfig.tiktokShopServiceId)
-                setShopServiceId(stJson.envConfig.tiktokShopServiceId)
-              if (stJson.envConfig.tiktokShopAppKey)
-                setShopAppKey(stJson.envConfig.tiktokShopAppKey)
-              if (stJson.envConfig.tiktokShopRedirectUri)
-                setShopRedirectUri(stJson.envConfig.tiktokShopRedirectUri)
+            if (result.envConfig) {
+              if (result.envConfig.tiktokClientKey)
+                setBizClientKey(result.envConfig.tiktokClientKey)
+              if (result.envConfig.tiktokRedirectUri)
+                setBizRedirectUri(result.envConfig.tiktokRedirectUri)
+              if (result.envConfig.tiktokShopServiceId)
+                setShopServiceId(result.envConfig.tiktokShopServiceId)
+              if (result.envConfig.tiktokShopAppKey)
+                setShopAppKey(result.envConfig.tiktokShopAppKey)
+              if (result.envConfig.tiktokShopRedirectUri)
+                setShopRedirectUri(result.envConfig.tiktokShopRedirectUri)
             }
           }
         } catch {
-          // ignore if backend 3002 is starting
+          // Public OAuth configuration is optional in Demo mode.
         }
       }
     } catch (cause) {
@@ -165,6 +175,7 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
     warehouseName?: string
     linkedAdAccounts?: string[]
   }) => {
+    if (mode !== 'demo') return
     const { shops, added } = connectTikTokShopAccount({
       shopId: acc.shopId,
       accountName: acc.accountName,
@@ -247,6 +258,10 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
         error?: string
       } | null
       if (!payload || payload.type !== 'SMARTSALES_REAL_TIKTOK_OAUTH_CALLBACK') return
+      if (payload.provider === 'tiktok' && !tiktokBusinessEnabled) {
+        onNotify(t('Tích hợp TikTok Business đang tạm ngưng.', 'TikTok Business is currently disabled.'), 'error')
+        return
+      }
 
       if (!payload.ok) {
         onNotify(payload.error || 'Kết nối OAuth thất bại.', 'error')
@@ -622,130 +637,6 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
     }
   }
 
-  const handlePullTunnelWebhooks = async () => {
-    setBusy('tiktok-sync')
-    try {
-      const res = await fetch('/api/v1/tiktokshop/live/pull-messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: '{}',
-      })
-      if (!res.ok) {
-        throw new Error(
-          t(
-            'Hãy bật "npm run server:inventory" ở cổng 3002 để đồng bộ tin nhắn từ TikTok Open API & Webhook.',
-            'Please start "npm run server:inventory" on port 3002 to sync TikTok Open API & Webhook messages.',
-          ),
-        )
-      }
-      const body = (await res.json()) as {
-        apiMessages?: {
-          id: string
-          receivedAt: string
-          shopId: string
-          customerName: string
-          text: string
-        }[]
-        webhookEvents?: {
-          id: string
-          receivedAt: string
-          type: string
-          shopId: string
-          customerName: string
-          text: string
-        }[]
-        apiError?: string | null
-      }
-      const events = [
-        ...(Array.isArray(body.apiMessages) ? body.apiMessages : []),
-        ...(Array.isArray(body.webhookEvents) ? body.webhookEvents : []),
-      ]
-      if (events.length === 0) {
-        onNotify(
-          body.apiError
-            ? `${body.apiError}`
-            : t(
-                'Đã kiểm tra đồng bộ, hiện chưa có tin nhắn mới từ TikTok Shop.',
-                'Sync checked; no new messages from TikTok Shop yet.',
-              ),
-          body.apiError ? 'error' : 'success',
-        )
-        return
-      }
-      const currentInbox = await inboxService.load()
-      let addedCount = 0
-      const newConvs: InboxData['conversations'] = []
-      for (const ev of events) {
-        const convId = `conv-${ev.id}`
-        if (currentInbox.conversations.some((c) => c.id === convId)) continue
-        const targetShop =
-          embeddedShops.find((s) => s.shopId === ev.shopId) ??
-          embeddedShops[0] ??
-          listPublicTikTokShops(DEFAULT_TIKTOK_SHOPS)[0]
-        const shopCategory = targetShop.categoryName ?? 'Mỹ phẩm'
-        newConvs.push({
-          id: convId,
-          customerId: currentInbox.customers[0]?.id ?? 'CUS-001',
-          channel: 'tiktok',
-          shopId: targetShop.shopId,
-          category: shopCategory,
-          status: 'open',
-          priority: 'high',
-          assigneeId: 'agent-linh',
-          teamId: 'team-sales',
-          subject: `[${targetShop.accountName.replace('TikTok ', '')}] ${ev.customerName}`,
-          unread: 1,
-          lastMessageAt: ev.receivedAt,
-          dueAt: ev.receivedAt,
-          sourceUrl: null,
-          tags: [shopCategory, targetShop.shopId],
-          mentioned: false,
-          bot: false,
-          messages: [
-            {
-              id: `${convId}-m1`,
-              type: 'incoming',
-              text: ev.text,
-              sentAt: ev.receivedAt,
-              delivery: 'delivered',
-              attachments: [],
-            },
-          ],
-        })
-        addedCount++
-      }
-      if (addedCount > 0) {
-        const updatedInbox: InboxData = {
-          ...currentInbox,
-          conversations: [...newConvs, ...currentInbox.conversations],
-        }
-        try {
-          window.localStorage.setItem(
-            'smartsales.inbox.demo.tiktok.v4',
-            JSON.stringify(updatedInbox),
-          )
-        } catch {
-          // ignore
-        }
-        onSynced(updatedInbox)
-      }
-      onNotify(
-        t(
-          `Đã đồng bộ ${addedCount} tin nhắn mới từ TikTok Shop vào Hộp thư!`,
-          `Synced ${addedCount} new messages from TikTok Shop into Inbox!`,
-        ),
-      )
-    } catch (cause) {
-      const msg =
-        cause instanceof Error
-          ? cause.message
-          : t('Không thể đồng bộ tin nhắn.', 'Unable to sync messages.')
-      onNotify(msg, 'error')
-    } finally {
-      setBusy(null)
-    }
-  }
-
   const handleRemoveTikTokShop = (shopId: string) => {
     const updated = removeTikTokShopAccount(shopId)
     setEmbeddedShops(listPublicTikTokShops(updated))
@@ -798,7 +689,101 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
       }}
     >
       <div className="modal-body channel-connections">
-        {!isTestEnv ? (
+        {mode === 'live' ? (
+          <>
+            <div className="connection-mode" role="note">
+              <ShieldCheck size={17} />
+              <span>
+                {t(
+                  'Kết nối TikTok Shop thật nằm trong Cài đặt không gian làm việc → Sàn thương mại điện tử → TikTok Shop. Chỉ F0 (Owner/Admin) mới có quyền cấu hình.',
+                  'Live TikTok Shop accounts are in Workspace Settings → Marketplaces → TikTok Shop. Only F0 (Owner/Admin) can configure them.',
+                )}
+              </span>
+            </div>
+            <section className="connection-group">
+              <h3>
+                <ChannelIcon channel="telegram" size={16} />
+                Telegram Bot
+              </h3>
+              <div className="connection-mode" role="note">
+                <CircleAlert size={17} />
+                <span>
+                  {t(
+                    'Nhập và kiểm tra token trong Cài đặt tích hợp trước. Sau khi liên kết bot, mở chat riêng, bấm Start rồi quay lại đây để đồng bộ tin nhắn.',
+                    'Enter and test the token in Integration Settings first. After connecting the bot, open its private chat, press Start, then return here to sync messages.',
+                  )}
+                </span>
+              </div>
+              {loading ? (
+                <p role="status">
+                  {t('Đang tải trạng thái Telegram…', 'Loading Telegram status…')}
+                </p>
+              ) : telegramConnections.length > 0 ? (
+                telegramConnections.map((connection) => (
+                  <div className="connection-account" key={connection.id}>
+                    <div>
+                      <strong>{connection.accountName}</strong>
+                      <span className={`connection-state state-${connection.status}`}>
+                        {statuses[connection.status]}
+                      </span>
+                      {connection.detail && <small>{connection.detail}</small>}
+                      <small>
+                        {connection.lastSyncedAt
+                          ? `${t('Lần đồng bộ cuối', 'Last sync')}: ${formatDate(connection.lastSyncedAt, locale)} ${formatTime(connection.lastSyncedAt, locale)}`
+                          : t('Chưa đồng bộ tin nhắn', 'No messages synced yet')}
+                      </small>
+                    </div>
+                    <div className="connection-actions">
+                      {connection.status === 'connected' ? (
+                        <button
+                          className="button button-secondary"
+                          disabled={busy !== null}
+                          onClick={() => void sync(connection)}
+                        >
+                          <RefreshCw size={13} className={busy === connection.id ? 'spin' : ''} />
+                          {busy === connection.id
+                            ? t('Đang đồng bộ…', 'Syncing…')
+                            : t('Đồng bộ', 'Sync')}
+                        </button>
+                      ) : (
+                        <button
+                          className="button button-primary"
+                          disabled={busy !== null}
+                          onClick={() => void connect('telegram')}
+                        >
+                          <Link2 size={13} />
+                          {busy === 'telegram'
+                            ? t('Đang liên kết…', 'Connecting…')
+                            : t('Liên kết bot Telegram', 'Connect Telegram bot')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="connection-account">
+                  <div>
+                    <strong>
+                      {t('Chưa có bot Telegram được liên kết.', 'No Telegram bot connected.')}
+                    </strong>
+                  </div>
+                  <div className="connection-actions">
+                    <button
+                      className="button button-primary"
+                      disabled={busy !== null}
+                      onClick={() => void connect('telegram')}
+                    >
+                      <Link2 size={13} />
+                      {busy === 'telegram'
+                        ? t('Đang liên kết…', 'Connecting…')
+                        : t('Liên kết bot Telegram', 'Connect Telegram bot')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </>
+        ) : !isTestEnv ? (
           <>
             <div
               style={{
@@ -829,8 +814,10 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
                 }}
               >
                 {[
-                  { id: 'business', label: 'TikTok Business Messaging' },
-                  { id: 'shop', label: 'TikTok Shop', badge: 'New' },
+                  ...(tiktokBusinessEnabled
+                    ? [{ id: 'business' as const, label: 'TikTok Business Messaging' }]
+                    : []),
+                  { id: 'shop' as const, label: 'TikTok Shop', badge: 'New' },
                 ].map((tabItem) => {
                   const active = tiktokTab === tabItem.id
                   return (
@@ -874,7 +861,7 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
               </div>
 
               {/* TAB 1: TIKTOK BUSINESS MESSAGING — REAL OAUTH (tiktok.com/v2/auth/authorize or business-api.tiktok.com/portal/auth) */}
-              {tiktokTab === 'business' && (
+              {tiktokBusinessEnabled && tiktokTab === 'business' && (
                 <div
                   style={{
                     textAlign: 'center',
@@ -2231,15 +2218,6 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
                     `Dashboard · Connected TikTok accounts (${embeddedShops.length})`,
                   )}
                 </h3>
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  disabled={busy !== null}
-                  onClick={() => void handlePullTunnelWebhooks()}
-                >
-                  <RefreshCw size={13} className={busy === 'tiktok-sync' ? 'spin' : ''} />
-                  {t('Đồng bộ tin nhắn', 'Sync messages')}
-                </button>
               </div>
               <div className="connection-platform">
                 {embeddedShops.map((s) => (
@@ -2373,24 +2351,9 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
                                     />
                                     {busy === connection.id
                                       ? t('Đang đồng bộ…', 'Syncing…')
-                                      : mode === 'demo'
-                                        ? t('Nhập tin mẫu', 'Import samples')
-                                        : t('Đồng bộ', 'Sync')}
+                                      : t('Nhập tin mẫu', 'Import samples')}
                                   </button>
                                 )}
-                                {mode === 'live' &&
-                                  ['disconnected', 'expired', 'error'].includes(
-                                    connection.status,
-                                  ) && (
-                                    <button
-                                      className="button button-primary"
-                                      disabled={busy !== null}
-                                      onClick={() => void connect(channel)}
-                                    >
-                                      <Link2 size={13} />
-                                      {t('Liên kết tài khoản', 'Connect account')}
-                                    </button>
-                                  )}
                               </div>
                             </div>
                           ))
@@ -2401,26 +2364,6 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
                               'No account has been configured.',
                             )}
                           </p>
-                        )}
-                        {mode === 'live' && !loading && !accounts.length && (
-                          <button
-                            className="button button-secondary"
-                            disabled={busy !== null}
-                            onClick={() => void connect(channel)}
-                          >
-                            <Link2 size={13} />
-                            {t('Liên kết tài khoản', 'Connect account')}
-                          </button>
-                        )}
-                        {mode === 'live' && accounts.length > 0 && (
-                          <button
-                            className="button button-secondary connection-add"
-                            disabled={busy !== null}
-                            onClick={() => void connect(channel)}
-                          >
-                            <Link2 size={13} />
-                            {t('Liên kết thêm tài khoản', 'Connect another account')}
-                          </button>
                         )}
                       </div>
                     )
@@ -2444,6 +2387,16 @@ export default function ChannelConnections({ mode, onClose, onSynced, onNotify }
         )}
       </div>
       <div className="modal-actions">
+        {onOpenIntegrations && (
+          <button
+            className="button button-secondary"
+            disabled={busy !== null}
+            onClick={onOpenIntegrations}
+          >
+            <Settings2 size={14} />
+            {t('Mở cài đặt tích hợp', 'Open integration settings')}
+          </button>
+        )}
         <button className="button button-primary" disabled={busy !== null} onClick={onClose}>
           {t('Về hộp thư', 'Back to inbox')}
         </button>

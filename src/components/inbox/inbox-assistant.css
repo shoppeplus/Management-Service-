@@ -1,0 +1,274 @@
+.ai-copilot-button {
+  gap: 6px;
+  min-width: max-content;
+  color: #6841c6;
+}
+
+.ai-copilot-button:hover {
+  color: #4b2da0;
+  background: #f2edff;
+}
+
+.ai-escalation-count {
+  display: inline-grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  border-radius: 999px;
+  padding: 0 4px;
+  color: #fff;
+  background: #bd3946;
+  font-size: 10px;
+}
+
+.ai-escalations {
+  display: grid;
+  gap: 8px;
+}
+
+.ai-escalations h3 {
+  margin: 0;
+  color: #34394a;
+  font-size: 13px;
+}
+
+.ai-escalation-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid #f0d7d9;
+  border-radius: 8px;
+  padding: 9px 10px;
+  color: #34394a;
+  background: #fffafa;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ai-escalation-item > span:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.ai-escalation-item small,
+.ai-escalation-status {
+  color: #73798a;
+  font-size: 11px;
+}
+
+.quick-tag-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.quick-tag-label,
+.quick-tag {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  color: #687087;
+  font-size: 11px;
+}
+
+.quick-tag {
+  border: 1px solid #e1e4eb;
+  border-radius: 999px;
+  padding: 4px 9px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.quick-tag:hover,
+.quick-tag.is-active {
+  border-color: #9c83df;
+  color: #5939ae;
+  background: #f4f0ff;
+}
+
+.quick-tag:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.composer-input-area {
+  position: relative;
+}
+
+.slash-reply-menu {
+  position: absolute;
+  z-index: 20;
+  right: 0;
+  bottom: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid #e3e5ec;
+  border-radius: 10px;
+  padding: 5px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgb(34 40 56 / 14%);
+}
+
+.slash-reply-menu button {
+  display: grid;
+  gap: 4px;
+  border: 0;
+  border-radius: 7px;
+  padding: 9px 10px;
+  color: #34394a;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.slash-reply-menu button:hover,
+.slash-reply-menu button:focus-visible {
+  outline: 0;
+  background: #f3f0fb;
+}
+
+.slash-reply-menu button span {
+  overflow: hidden;
+  color: #73798a;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-assistant-modal {
+  width: min(620px, calc(100vw - 32px));
+}
+
+.ai-assistant-content {
+  display: grid;
+  gap: 16px;
+  padding: 18px 22px 22px;
+}
+
+.ai-demo-note {
+  margin: 0;
+  color: #7b6a9f;
+  font-size: 12px;
+}
+
+.ai-assistant-context,
+.ai-assistant-warning,
+.ai-assistant-error,
+.ai-suggestion-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ai-assistant-context {
+  color: #656b7c;
+  font-size: 12px;
+}
+
+.ai-global-settings,
+.ai-suggestion,
+.ai-conversation-controls {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #e8e9ef;
+  border-radius: 10px;
+  padding: 13px;
+}
+
+.ai-global-settings h3,
+.ai-suggestion p {
+  margin: 0;
+}
+
+.ai-global-settings label {
+  display: grid;
+  gap: 5px;
+  color: #596073;
+  font-size: 12px;
+}
+
+.ai-global-settings select,
+.ai-global-settings textarea {
+  width: 100%;
+  border: 1px solid #dfe2e9;
+  border-radius: 7px;
+  padding: 8px 10px;
+  color: #303547;
+  background: #fff;
+  font: inherit;
+}
+
+.ai-conversation-controls {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  background: #faf9fd;
+}
+
+.ai-conversation-controls > div {
+  display: grid;
+  gap: 4px;
+}
+
+.ai-conversation-controls span,
+.ai-assistant-warning,
+.ai-assistant-error {
+  color: #73798a;
+  font-size: 12px;
+}
+
+.ai-assistant-warning {
+  margin: 0;
+  color: #9a6715;
+}
+
+.ai-assistant-error {
+  margin: 0;
+  color: #b3323b;
+}
+
+.ai-suggestion-heading {
+  color: #5939ae;
+}
+
+.ai-suggestion > p {
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.ai-extraction,
+.ai-grounded-products {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  color: #606779;
+  font-size: 12px;
+}
+
+.ai-grounded-products {
+  padding-left: 18px;
+}
+
+.ai-assistant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .ai-assistant-content {
+    padding: 14px;
+  }
+
+  .ai-conversation-controls {
+    grid-template-columns: 1fr;
+  }
+}

@@ -436,6 +436,37 @@ describe('Live inbox adapter', () => {
     )
   })
 
+  it('sends live TikTok Shop replies through the scoped messaging endpoint', async () => {
+    const seed = createDemoData()
+    const conversation = {
+      ...seed.conversations[0],
+      channel: 'tiktok' as const,
+      shopId: 'shop-1',
+    }
+    const inbox = {
+      ...seed,
+      conversations: [conversation, ...seed.conversations.slice(1)],
+    }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(inbox), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(conversation), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const service = createApiInboxService('https://api.example.com/api')
+    await service.load()
+
+    await service.sendMessage(conversation.id, { type: 'outgoing', text: 'Xin chào' })
+
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `https://api.example.com/api/conversations/${encodeURIComponent(conversation.id)}/tiktokshop-messages`,
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        body: JSON.stringify({ text: 'Xin chào' }),
+      }),
+    )
+  })
+
   it('reports API failures and never falls back to demo data', async () => {
     const fetchMock = vi
       .fn()

@@ -13,13 +13,19 @@ describe('role-based module access', () => {
   })
 
   it('keeps administration exclusive to owners and administrators with read access', () => {
-    const manager = { role: 'manager', permissions: ['operations.read', 'inbox.read'] }
+    const manager = {
+      role: 'manager',
+      permissions: ['operations.read', 'jobs.read', 'jobs.assign_team'],
+    }
     const administrator = {
       role: 'admin',
       permissions: ['operations.read', 'inbox.read'],
     }
 
     expect(canAccessModule('Admin', manager)).toBe(false)
+    expect(canAccessModule('Inbox', manager)).toBe(false)
+    expect(canAccessModule('Dashboard', manager)).toBe(true)
+    expect(canAccessModule('Team & Jobs', manager)).toBe(true)
     expect(canAccessModule('Admin', administrator)).toBe(true)
     expect(canAccessModule('Admin', { ...administrator, permissions: ['operations.read'] })).toBe(
       false,
@@ -30,23 +36,45 @@ describe('role-based module access', () => {
   it('requires module responsibilities in addition to shared read access', () => {
     const staff = {
       role: 'staff',
-      permissions: ['operations.read', 'inbox.read', 'orders.manage'],
+      permissions: [
+        'operations.read',
+        'inbox.read',
+        'orders.manage',
+        'customers.manage',
+        'crm.manage',
+      ],
     }
 
     expect(canAccessModule('Orders', staff)).toBe(true)
     expect(canAccessModule('Logistics', staff)).toBe(false)
+    expect(canAccessModule('Dashboard', staff)).toBe(false)
+    expect(getDefaultRoute(staff)).toBe('/inbox')
+  })
+
+  it('limits Leader Plans to manager permissions and keeps reports in Admin access', () => {
+    const manager = {
+      role: 'manager',
+      permissions: ['jobs.read', 'jobs.assign_team'],
+    }
+    const administrator = {
+      role: 'admin',
+      permissions: ['operations.read', 'inbox.read', 'jobs.read'],
+    }
+    const staff = { role: 'staff', permissions: ['jobs.read'] }
+
+    expect(canAccessModule('Leader Plans', manager)).toBe(true)
+    expect(canAccessModule('Leader Plans', administrator)).toBe(false)
+    expect(canAccessModule('Leader Plans', staff)).toBe(false)
   })
 
   it('grants accounting reports through explicit read permission, not admin status', () => {
     const manager = {
       role: 'manager',
-      permissions: ['operations.read', 'inbox.read', 'accounting.read'],
+      permissions: ['operations.read', 'accounting.read'],
     }
 
     expect(canAccessModule('Reports', manager)).toBe(true)
-    expect(
-      canAccessModule('Reports', { ...manager, permissions: ['operations.read', 'inbox.read'] }),
-    ).toBe(false)
+    expect(canAccessModule('Reports', { ...manager, permissions: ['operations.read'] })).toBe(false)
   })
 
   it('routes accountants to a separate accounting workspace, not inventory', () => {

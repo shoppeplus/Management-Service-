@@ -261,6 +261,61 @@ describe('Global business accounts and tenant permissions', () => {
     expect((await login('staff@example.com')).status).toBe(401)
   })
 
+  it('updates employee profile details with tenant-safe email uniqueness and audit history', async () => {
+    const owner = await register()
+    const employee = await request('/auth/users', {
+      method: 'POST',
+      cookie: owner.cookie,
+      body: {
+        name: 'Nhân viên ban đầu',
+        email: 'staff@example.com',
+        password: registration().password,
+        role: 'staff',
+      },
+    })
+
+    const updated = await request(`/auth/users/${employee.body.user.id}`, {
+      method: 'PATCH',
+      cookie: owner.cookie,
+      body: { name: 'Lan Nguyen', email: 'LAN.UPDATED@example.com' },
+    })
+    expect(updated).toMatchObject({ status: 200, body: { updated: true } })
+    expect((await request('/auth/users', { cookie: owner.cookie })).body.users).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: employee.body.user.id,
+          name: 'Lan Nguyen',
+          email: 'lan.updated@example.com',
+        }),
+      ]),
+    )
+    expect((await login('lan.updated@example.com')).status).toBe(200)
+    expect(
+      await request(`/auth/users/${employee.body.user.id}`, {
+        method: 'PATCH',
+        cookie: owner.cookie,
+        body: { email: 'owner-a@example.com' },
+      }),
+    ).toMatchObject({ status: 409, body: { error: { code: 'EMAIL_IN_USE' } } })
+
+    const activity = await request(`/auth/users/${employee.body.user.id}/activity`, {
+      cookie: owner.cookie,
+    })
+    expect(activity.body.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'account.user.update',
+          actorName: 'Người quản lý',
+          performedByTarget: false,
+        }),
+        expect.objectContaining({
+          action: 'login.success',
+          performedByTarget: true,
+        }),
+      ]),
+    )
+  })
+
   it('creates receiving accounts with product and receipt permissions', async () => {
     const owner = await register()
     const created = await request('/auth/users', {

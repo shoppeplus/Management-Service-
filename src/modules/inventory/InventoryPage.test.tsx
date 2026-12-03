@@ -389,6 +389,7 @@ describe('Inventory workspace', () => {
 
   it('shows serial coverage and the coverage recorded when warranty was received', async () => {
     const value = snapshot()
+    value.permissions.push('warranty.create')
     value.serials = [
       {
         id: 'serial-a',

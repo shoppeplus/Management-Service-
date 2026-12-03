@@ -18,7 +18,7 @@ import { Link } from 'react-router-dom'
 import { CHANNELS, SOCIAL_CHANNELS } from '../../lib/inbox'
 import type { Channel, ChannelConnection } from '../../types/inbox'
 import { APP_MODE, inboxService } from '../../services/inboxService'
-import { canAccessModule, useAppAccess } from '../operations/access'
+import { canAccessModule, useAppAccess } from '../../lib/access'
 import { useI18n } from '../../i18n'
 import {
   integrationSettingsService,
@@ -852,43 +852,6 @@ export default function IntegrationSettingsPanel({ onManageChannels }: Props) {
         )}
         {APP_MODE === 'live' && canManageIntegrations && (
           <>
-            <div className="integration-credential-card">
-              <div className="integration-marketplace-heading">
-                <div>
-                  <strong>TikTok cá nhân · Login Kit</strong>
-                  <small>{settingsStatus?.providers.tiktok.accountName || 'Chưa kết nối'}</small>
-                </div>
-                <ProviderState configured={settingsStatus?.providers.tiktok.configured ?? null} />
-              </div>
-              <p className="integration-capability-note">
-                {t(
-                  'Login Kit chỉ cấp quyền hồ sơ cơ bản theo quyền TikTok duyệt; không cấp quyền đọc tin nhắn DM.',
-                  'Login Kit only grants approved basic profile access; it does not grant TikTok DM access.',
-                )}
-              </p>
-              <div className="integration-credential-actions">
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  disabled={credentialBusy !== null || !canSaveCredentials}
-                  onClick={() => void startOAuth('tiktok')}
-                >
-                  {credentialBusy === 'tiktok'
-                    ? t('Đang chuyển đến TikTok…', 'Redirecting to TikTok…')
-                    : t('Kết nối tài khoản cá nhân', 'Connect personal account')}
-                </button>
-                {settingsStatus?.providers.tiktok.source === 'workspace' && (
-                  <button
-                    className="button button-secondary"
-                    type="button"
-                    disabled={credentialBusy !== null}
-                    onClick={() => void removeCredentials('tiktok')}
-                  >
-                    {t('Ngắt kết nối', 'Disconnect')}
-                  </button>
-                )}
-              </div>
-            </div>
             <div className="integration-credential-card integration-telegram-card">
               <div>
                 <strong>Telegram Bot API</strong>
@@ -952,8 +915,8 @@ export default function IntegrationSettingsPanel({ onManageChannels }: Props) {
         <div className="integration-actions">
           <p>
             {t(
-              'Telegram đồng bộ tin nhắn khi bấm thủ công. TikTok Login Kit chỉ xác thực hồ sơ cá nhân, không đọc DM; các kênh còn lại cần API hộp thư chính thức.',
-              'Telegram syncs messages on demand. TikTok Login Kit only authenticates a personal profile and cannot read DMs; other channels need official inbox APIs.',
+              'Telegram đồng bộ tin nhắn khi bấm thủ công; các kênh còn lại cần API hộp thư chính thức.',
+              'Telegram syncs messages on demand; other channels require official inbox APIs.',
             )}
           </p>
           {onManageChannels ? (

@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { I18nContext } from '../i18n/context'
 import { AppAccessContext, DEMO_ACCESS } from '../lib/access'
@@ -46,15 +47,54 @@ function renderSidebar(
 }
 
 describe('MainSidebar', () => {
+  it('expands and collapses the taskbar from its toggle button', async () => {
+    const user = userEvent.setup()
+    renderSidebar()
+    const navigation = screen.getByRole('navigation', { name: 'Main navigation' })
+
+    expect(navigation).not.toHaveClass('main-sidebar-expanded')
+    expect(screen.getByRole('button', { name: 'Expand taskbar' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Expand taskbar' }))
+    expect(navigation).toHaveClass('main-sidebar-expanded')
+    expect(screen.getByRole('button', { name: 'Collapse taskbar' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Collapse taskbar' }))
+    expect(navigation).not.toHaveClass('main-sidebar-expanded')
+    expect(screen.getByRole('button', { name: 'Expand taskbar' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+  })
+
   it('shows each authorized workspace as a separate link', () => {
     renderSidebar()
 
     const navigation = within(screen.getByRole('navigation', { name: 'Main navigation' }))
     expect(navigation.getByRole('link', { name: 'Inbox' })).toHaveAttribute('title', 'Inbox')
     expect(navigation.getByRole('link', { name: 'Inbox' })).toHaveAttribute('href', '/inbox')
-    expect(navigation.getByRole('link', { name: 'CRM' })).toHaveAttribute('title', 'CRM')
-    expect(navigation.getByRole('link', { name: 'CRM' })).toHaveAttribute('href', '/customers')
-    expect(navigation.getByRole('link', { name: 'Customer Care' })).toHaveAttribute('href', '/care')
+    expect(navigation.getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
+      'href',
+      '/dashboard',
+    )
+    expect(navigation.getByRole('link', { name: 'Products' })).toHaveAttribute('href', '/products')
+    expect(navigation.getByRole('link', { name: 'Team & Jobs' })).toHaveAttribute(
+      'href',
+      '/team-jobs',
+    )
+    expect(navigation.queryByRole('link', { name: 'CRM' })).not.toBeInTheDocument()
+    expect(navigation.queryByRole('link', { name: 'Customer Care' })).not.toBeInTheDocument()
+    expect(navigation.queryByRole('link', { name: 'Orders' })).not.toBeInTheDocument()
+    expect(navigation.queryByRole('link', { name: 'Logistics' })).not.toBeInTheDocument()
+    expect(navigation.queryByRole('link', { name: 'Inventory' })).not.toBeInTheDocument()
+    expect(navigation.queryByRole('link', { name: 'Reports' })).not.toBeInTheDocument()
+    expect(navigation.queryByRole('link', { name: 'Accounting' })).not.toBeInTheDocument()
     expect(navigation.queryByRole('group')).not.toBeInTheDocument()
   })
 
@@ -74,28 +114,47 @@ describe('MainSidebar', () => {
     expect(navigation.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument()
     expect(navigation.getByRole('link', { name: 'Inbox' })).toBeInTheDocument()
     expect(navigation.getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin')
-    expect(navigation.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports')
+    expect(navigation.queryByRole('link', { name: 'Reports' })).not.toBeInTheDocument()
     expect(navigation.queryByRole('link', { name: 'Orders' })).not.toBeInTheDocument()
     expect(navigation.queryByRole('link', { name: 'Inventory' })).not.toBeInTheDocument()
   })
 
-  it('shows individual administration pages in the admin sidebar', () => {
+  it('shows only task-related administration pages in the admin sidebar', () => {
     renderSidebar(vi.fn(), 'Admin', DEMO_ACCESS, true, '/admin/sales')
 
     const navigation = within(screen.getByRole('navigation', { name: 'Main navigation' }))
-    expect(navigation.getByRole('link', { name: 'Admin overview' })).toHaveAttribute(
+    expect(navigation.getByRole('link', { name: 'Work & staffing' })).toHaveAttribute(
       'href',
-      '/admin',
+      '/admin/work',
     )
-    expect(navigation.getByRole('link', { name: 'Sales reports' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
-    expect(navigation.getByRole('link', { name: 'Messages & care' })).toHaveAttribute(
+    const employeeOverviewLink = navigation.getByRole('link', { name: 'Employee overview' })
+    expect(employeeOverviewLink).toHaveAttribute('href', '/admin/employees')
+    expect(employeeOverviewLink.querySelector('svg')).toHaveClass('lucide-chart-column')
+    expect(navigation.getByRole('link', { name: 'Leader plan reports' })).toHaveAttribute(
       'href',
-      '/admin/care',
+      '/admin/leader-plans',
     )
+    expect(navigation.queryByRole('link', { name: 'Admin overview' })).not.toBeInTheDocument()
+    expect(navigation.queryByRole('link', { name: 'Sales reports' })).not.toBeInTheDocument()
+    expect(navigation.queryByRole('link', { name: 'Messages & care' })).not.toBeInTheDocument()
+    expect(navigation.queryByRole('link', { name: 'Market intelligence' })).not.toBeInTheDocument()
     expect(navigation.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument()
+  })
+
+  it('shows Leader Plans only for a manager in the primary navigation', () => {
+    renderSidebar(
+      vi.fn(),
+      'Leader Plans',
+      { role: 'manager', permissions: ['jobs.read', 'jobs.assign_team'] },
+      false,
+      '/leader-plans',
+    )
+
+    const navigation = within(screen.getByRole('navigation', { name: 'Main navigation' }))
+    expect(navigation.getByRole('link', { name: 'Leader Plans' })).toHaveAttribute(
+      'href',
+      '/leader-plans',
+    )
   })
 
   it('moves Reports and Admin out of the sidebar when topbar navigation is enabled', () => {
@@ -117,7 +176,7 @@ describe('MainSidebar', () => {
     expect(navigation.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument()
     expect(navigation.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
     expect(navigation.getByRole('link', { name: 'Products' })).toBeInTheDocument()
-    expect(navigation.getByRole('link', { name: 'Inventory' })).toBeInTheDocument()
+    expect(navigation.queryByRole('link', { name: 'Inventory' })).not.toBeInTheDocument()
     expect(navigation.queryByRole('link', { name: 'Orders' })).not.toBeInTheDocument()
   })
 
@@ -134,10 +193,7 @@ describe('MainSidebar', () => {
     )
 
     const navigation = within(screen.getByRole('navigation', { name: 'Main navigation' }))
-    expect(navigation.getByRole('link', { name: 'Accounting' })).toHaveAttribute(
-      'href',
-      '/accounting',
-    )
+    expect(navigation.queryByRole('link', { name: 'Accounting' })).not.toBeInTheDocument()
     expect(navigation.queryByRole('link', { name: 'Inventory' })).not.toBeInTheDocument()
     expect(navigation.queryByRole('link', { name: 'Reports' })).not.toBeInTheDocument()
     expect(navigation.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument()

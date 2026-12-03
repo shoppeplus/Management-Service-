@@ -44,7 +44,9 @@ export interface Order {
   id: string
   number: string
   customerId: string
+  createdBy?: string
   conversationId?: string
+  sourceShopId?: string
   clientRequestId?: string
   clientRequestHash?: string
   items: OrderLine[]

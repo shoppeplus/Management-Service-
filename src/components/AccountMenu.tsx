@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { KeyRound, LogOut } from 'lucide-react'
+import { ChevronDown, KeyRound, LogOut } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useI18n } from '../i18n'
 import { InventoryApiError, inventoryService } from '../modules/inventory/service'
@@ -74,7 +74,10 @@ const initials = (name: string) =>
     .join('')
     .toLocaleUpperCase()
 
-export default function AccountMenu() {
+const roleTier = (role: string) =>
+  role === 'owner' || role === 'admin' ? 'F0' : role === 'manager' ? 'F1' : 'F2'
+
+export default function AccountMenu({ expanded = false }: { expanded?: boolean }) {
   const { t } = useI18n()
   const navigate = useNavigate()
   const root = useRef<HTMLDivElement>(null)
@@ -184,22 +187,33 @@ export default function AccountMenu() {
 
   if (!checked || !session)
     return (
-      <Link
-        to="/login"
-        className="user-avatar"
-        aria-label={t('Đăng nhập hoặc đăng ký tài khoản', 'Sign in or create an account')}
-        title={sessionError || t('Tài khoản kho', 'Inventory account')}
-      >
-        LN
-        <span />
-      </Link>
+      <div className="account-menu">
+        <Link
+          to="/login"
+          className={`sidebar-account-trigger ${expanded ? 'sidebar-profile-card' : ''}`}
+          aria-label={t('Đăng nhập hoặc đăng ký tài khoản', 'Sign in or create an account')}
+          title={sessionError || t('Tài khoản kho', 'Inventory account')}
+        >
+          <span className="user-avatar" aria-hidden="true">
+            ?
+          </span>
+          {expanded && (
+            <span className="sidebar-profile-meta">
+              <strong>{t('Tài khoản', 'Account')}</strong>
+              <span className="sidebar-profile-role">
+                {t('Đăng nhập để tiếp tục', 'Sign in to continue')}
+              </span>
+            </span>
+          )}
+        </Link>
+      </div>
     )
 
   return (
     <div className="account-menu" ref={root}>
       <button
         type="button"
-        className="user-avatar"
+        className={`sidebar-account-trigger ${expanded ? 'sidebar-profile-card' : ''}`}
         aria-label={t(`Tài khoản ${session.user.name}`, `Account for ${session.user.name}`)}
         aria-expanded={open}
         aria-controls="signed-in-account"
@@ -209,8 +223,27 @@ export default function AccountMenu() {
           setOpen((value) => !value)
         }}
       >
-        {initials(session.user.name)}
-        <span />
+        <span className="user-avatar" aria-hidden="true">
+          {initials(session.user.name)}
+          <span className="user-avatar-status" />
+        </span>
+        {expanded && (
+          <span className="sidebar-profile-meta">
+            <span className="sidebar-profile-name-row">
+              <strong>{session.user.name}</strong>
+              <span className="sidebar-role-badge">{roleTier(session.user.role)}</span>
+            </span>
+            <span className="sidebar-profile-role">{roleLabel(session.user.role, t)}</span>
+            <small className="sidebar-profile-scope">{session.tenant.name}</small>
+          </span>
+        )}
+        {expanded && (
+          <ChevronDown
+            className={`sidebar-profile-chevron ${open ? 'is-open' : ''}`}
+            size={15}
+            aria-hidden="true"
+          />
+        )}
       </button>
       {open && (
         <section

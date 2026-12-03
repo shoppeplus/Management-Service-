@@ -48,6 +48,7 @@ export const createJobSchema = z
     category: safeText('Danh mục sản phẩm', 0, 120).optional().default(''),
     assigneeId: safeId('ID người nhận việc'),
     metadata: z.record(z.unknown()).optional().default({}),
+    priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
   })
   .strict()
 

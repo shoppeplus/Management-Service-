@@ -1,0 +1,339 @@
+import { hierarchyTierForRole } from '../../access-control.mjs'
+import { DomainError } from '../../database.mjs'
+import { normalize, requestGeminiSuggestion } from './gemini.mjs'
+import { createInboxAssistantRepository } from './repository.mjs'
+
+const fail = (status, code, message) => {
+  throw new DomainError(status, code, message)
+}
+
+const isAdmin = (actor) => ['owner', 'admin'].includes(actor.role)
+
+export function createInboxAssistant(
+  db,
+  { business, integrations, fetchImpl = globalThis.fetch, now = () => new Date() },
+) {
+  const repository = createInboxAssistantRepository(db)
+  const timestamp = () => now().toISOString()
+  const globalSettings = (tenantId) => repository.getGlobalSettings(tenantId)
+
+  const requireConversation = (actor, conversationId) => {
+    const snapshot = business.inbox(actor)
+    const conversation = snapshot.conversations.find((item) => item.id === conversationId)
+    if (!conversation) fail(404, 'NOT_FOUND', 'Không tìm thấy hội thoại.')
+    return conversation
+  }
+
+  const requireGeminiCredentials = (actor) => {
+    if (!repository.hasSavedGeminiCredential(actor.tenantId))
+      fail(503, 'GEMINI_CREDENTIAL_NOT_CONFIGURED', 'Admin cần lưu Gemini API key trong Cài đặt.')
+    const credentials = integrations.credentialsFor(actor, 'gemini')
+    if (typeof credentials.apiKey !== 'string' || !credentials.apiKey.trim())
+      fail(503, 'GEMINI_CREDENTIAL_NOT_CONFIGURED', 'Gemini API key đã lưu không hợp lệ.')
+    const model = credentials.model || 'gemini-3.8-flash'
+    if (typeof model !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(model))
+      fail(503, 'GEMINI_MODEL_INVALID', 'Cấu hình model Gemini không hợp lệ.')
+    return { apiKey: credentials.apiKey, model }
+  }
+
+  const settingsForActor = (actor) => {
+    const settings = globalSettings(actor.tenantId)
+    return {
+      mode: settings.mode,
+      geminiConfigured: repository.hasSavedGeminiCredential(actor.tenantId),
+      ...(isAdmin(actor) ? { knowledgeBase: settings.knowledge_base } : {}),
+    }
+  }
+
+  const conversationSettingsForActor = (actor, conversationId) => {
+    const conversation = requireConversation(actor, conversationId)
+    const settings = globalSettings(actor.tenantId)
+    const conversationSettings = repository.getConversationSettings(actor.tenantId, conversationId)
+    const handoverTag = conversation.tags.some((tag) => normalize(tag) === 'ngat chuoi')
+    return {
+      mode: settings.mode,
+      enabled: Boolean(conversationSettings.enabled),
+      paused:
+        repository.hasClaim(actor.tenantId, conversationId) ||
+        handoverTag ||
+        conversation.status === 'closed',
+      geminiConfigured: repository.hasSavedGeminiCredential(actor.tenantId),
+      context: {
+        channel: conversation.channel,
+        shopId: conversation.shopId ?? null,
+        sourceUrl: conversation.sourceUrl ?? null,
+      },
+    }
+  }
+
+  const productContext = (actor, conversation) => {
+    const scope = business.inboxCatalogScope(actor, conversation)
+    const catalogCategories = repository.listProductCategories(actor.tenantId)
+    const scopedCategories = scope.isTenantWide
+      ? catalogCategories
+      : catalogCategories.filter((category) =>
+          scope.categories.some((allowed) => normalize(allowed) === normalize(category)),
+        )
+    const shopId = conversation.channel === 'tiktok' ? conversation.shopId : undefined
+    if (shopId && !scope.isTenantWide && !scope.shopIds.includes(shopId))
+      fail(404, 'NOT_FOUND', 'Không tìm thấy hội thoại.')
+    const categories = shopId
+      ? repository
+          .listShopCategories(actor.tenantId, shopId)
+          .filter(
+            (category) =>
+              scope.isTenantWide ||
+              scopedCategories.some((allowed) => normalize(allowed) === normalize(category)),
+          )
+      : scopedCategories
+    const messages = repository.listRecentMessages(actor.tenantId, conversation.id)
+    const conversationText = normalize(
+      [conversation.subject, ...conversation.tags, ...messages.map((message) => message.text)].join(
+        ' ',
+      ),
+    )
+    const inferredCategory = categories.find(
+      (category) => normalize(category) === normalize(scope.conversationCategory ?? ''),
+    )
+    const relevantCategories = inferredCategory
+      ? [inferredCategory]
+      : categories.filter((category) => conversationText.includes(normalize(category)))
+    return {
+      categories: relevantCategories,
+      products: repository.listGroundedProducts(actor.tenantId, relevantCategories, shopId),
+      messages,
+    }
+  }
+
+  const callGemini = async (actor, conversation, settings) => {
+    if (typeof fetchImpl !== 'function')
+      fail(503, 'GEMINI_API_UNAVAILABLE', 'Máy chủ chưa thể kết nối Gemini AI API.')
+    const { apiKey, model } = requireGeminiCredentials(actor)
+    const { products, messages } = productContext(actor, conversation)
+    return requestGeminiSuggestion({
+      fetchImpl,
+      apiKey,
+      model,
+      conversation,
+      settings,
+      products,
+      messages,
+    })
+  }
+
+  const generateSuggestion = async (actor, conversationId) => {
+    const conversation = requireConversation(actor, conversationId)
+    const settings = globalSettings(actor.tenantId)
+    if (settings.mode === 'off')
+      fail(409, 'AI_ASSISTANT_DISABLED', 'Admin chưa bật Trợ lý AI cho doanh nghiệp.')
+    const perConversation = repository.getConversationSettings(actor.tenantId, conversationId)
+    if (!perConversation.enabled)
+      fail(409, 'AI_ASSISTANT_NOT_ENABLED', 'Hãy bật Trợ lý AI cho hội thoại này trước.')
+    if (repository.hasClaim(actor.tenantId, conversationId))
+      fail(409, 'AI_HUMAN_HANDOVER', 'Trợ lý AI đang tạm dừng để nhân viên tiếp quản.')
+    const generated = await callGemini(actor, conversation, settings)
+    repository.recordEvent(
+      actor.tenantId,
+      conversationId,
+      null,
+      actor.userId,
+      'copilot.generated',
+      {
+        productCount: generated.products.length,
+        extractedItemCount: generated.extraction.items.length,
+      },
+      timestamp(),
+    )
+    return {
+      conversationId,
+      reply: generated.reply,
+      handoff: generated.handoff,
+      handoffReason: generated.handoffReason,
+      extraction: generated.extraction,
+      context: {
+        channel: conversation.channel,
+        shopId: conversation.shopId ?? null,
+        sourceUrl: conversation.sourceUrl ?? null,
+      },
+      products: generated.products,
+    }
+  }
+
+  const updateSettings = (actor, input) => {
+    if (!isAdmin(actor))
+      fail(403, 'FORBIDDEN', 'Chỉ Admin mới được cấu hình Trợ lý AI toàn doanh nghiệp.')
+    if (input.mode !== 'off') requireGeminiCredentials(actor)
+    repository.setGlobalSettings(actor.tenantId, {
+      ...input,
+      updatedAt: timestamp(),
+    })
+    return settingsForActor(actor)
+  }
+
+  const setConversationEnabled = (actor, conversationId, input) => {
+    const conversation = requireConversation(actor, conversationId)
+    const settings = globalSettings(actor.tenantId)
+    const handoverTag = conversation.tags.some((tag) => normalize(tag) === 'ngat chuoi')
+    if (input.enabled && settings.mode === 'off')
+      fail(409, 'AI_ASSISTANT_DISABLED', 'Admin chưa bật Trợ lý AI cho doanh nghiệp.')
+    if (input.enabled && handoverTag)
+      fail(409, 'AI_HUMAN_HANDOVER', 'Gỡ tag Ngắt chuỗi trước khi bật lại Trợ lý AI.')
+    if (input.enabled) requireGeminiCredentials(actor)
+    repository.setConversationEnabled(
+      actor.tenantId,
+      conversationId,
+      actor.userId,
+      input.enabled,
+      timestamp(),
+    )
+    return conversationSettingsForActor(actor, conversationId)
+  }
+
+  return {
+    getSettings: settingsForActor,
+    updateSettings,
+    getConversationSettings: conversationSettingsForActor,
+    setConversationEnabled,
+    generateSuggestion,
+    async processDueJobs(actor) {
+      const settings = globalSettings(actor.tenantId)
+      if (settings.mode !== 'auto_reply')
+        return { processedCount: 0, sentCount: 0, escalatedCount: 0, failures: [] }
+      const accessibleConversations = new Map(
+        business.inbox(actor).conversations.map((conversation) => [conversation.id, conversation]),
+      )
+      const jobs = repository.listDueJobs(actor.tenantId, timestamp())
+      const result = { processedCount: 0, sentCount: 0, escalatedCount: 0, failures: [] }
+      for (const job of jobs) {
+        const conversation = accessibleConversations.get(job.conversation_id)
+        if (!conversation) continue
+        if (
+          conversation.status === 'closed' ||
+          !repository.getConversationSettings(actor.tenantId, conversation.id).enabled ||
+          repository.hasClaim(actor.tenantId, conversation.id)
+        ) {
+          repository.suppressJob(actor.tenantId, job.id, 'Conversation is paused.', timestamp())
+          continue
+        }
+        if (!repository.getJobSource(actor.tenantId, job.id)) continue
+        if (!repository.claimJob(actor.tenantId, job.id, timestamp())) continue
+        result.processedCount += 1
+        try {
+          const generated = await callGemini(actor, conversation, settings)
+          if (!repository.canSendJob(actor.tenantId, job.id)) continue
+          if (generated.handoff) {
+            const leaderId = repository.findLeader(
+              actor.tenantId,
+              conversation.assigneeId || actor.userId,
+            )
+            const assignedUser = conversation.assigneeId
+              ? repository.findMember(actor.tenantId, conversation.assigneeId)
+              : null
+            const memberId =
+              assignedUser && hierarchyTierForRole(assignedUser.role) === 'F2'
+                ? assignedUser.id
+                : null
+            if (!leaderId)
+              fail(
+                500,
+                'AI_ESCALATION_UNAVAILABLE',
+                'Không tìm được Leader để tiếp nhận hội thoại.',
+              )
+            repository.recordEscalation(
+              actor.tenantId,
+              job.id,
+              conversation.id,
+              generated.products[0]?.category ?? '',
+              generated.handoffReason || 'Cần nhân viên tiếp nhận.',
+              leaderId,
+              memberId,
+              memberId ? 'waiting_member' : 'waiting_leader',
+              timestamp(),
+            )
+            repository.suppressJob(
+              actor.tenantId,
+              job.id,
+              'Escalated to a human teammate.',
+              timestamp(),
+            )
+            repository.claimHuman(
+              actor.tenantId,
+              conversation.id,
+              actor.userId,
+              'human',
+              timestamp(),
+            )
+            repository.recordEvent(
+              actor.tenantId,
+              conversation.id,
+              job.id,
+              actor.userId,
+              'conversation.escalated',
+              { leaderId },
+              timestamp(),
+            )
+            result.escalatedCount += 1
+            continue
+          }
+          if (conversation.channel !== 'telegram')
+            fail(
+              503,
+              'CHANNEL_NOT_CONNECTED',
+              'Kênh này chưa có adapter gửi tin tự động. Không có tin nào được gửi.',
+            )
+          if (!repository.canSendJob(actor.tenantId, job.id)) continue
+          await business.sendAiMessage(actor, conversation.id, { text: generated.reply })
+          repository.completeJob(actor.tenantId, job.id, timestamp())
+          repository.recordEvent(
+            actor.tenantId,
+            conversation.id,
+            job.id,
+            actor.userId,
+            'auto_reply.sent',
+            { productCount: generated.products.length },
+            timestamp(),
+          )
+          result.sentCount += 1
+        } catch (error) {
+          const code = typeof error?.code === 'string' ? error.code : 'AI_REPLY_FAILED'
+          repository.failJob(actor.tenantId, job.id, code, timestamp())
+          repository.recordEvent(
+            actor.tenantId,
+            conversation.id,
+            job.id,
+            actor.userId,
+            'auto_reply.failed',
+            { code },
+            timestamp(),
+          )
+          result.failures.push({ jobId: job.id, code })
+        }
+      }
+      return result
+    },
+    listEscalations(actor) {
+      const conversations = new Map(
+        business.inbox(actor).conversations.map((conversation) => [conversation.id, conversation]),
+      )
+      return repository
+        .listActiveEscalations(actor.tenantId)
+        .filter((escalation) => {
+          const conversation = conversations.get(escalation.conversation_id)
+          if (!conversation) return false
+          if (isAdmin(actor)) return true
+          if (actor.role === 'manager') return escalation.leader_id === actor.userId
+          return escalation.member_id === actor.userId || conversation.assigneeId === actor.userId
+        })
+        .map((escalation) => ({
+          id: escalation.id,
+          conversationId: escalation.conversation_id,
+          category: escalation.category,
+          reason: escalation.reason,
+          leaderId: escalation.leader_id,
+          memberId: escalation.member_id,
+          status: escalation.status,
+          createdAt: escalation.created_at,
+        }))
+    },
+  }
+}

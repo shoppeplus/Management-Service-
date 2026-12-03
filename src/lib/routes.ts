@@ -10,7 +10,9 @@ export const OPERATIONS_MODULES = [
   { name: 'Market Intelligence', path: '/market-intelligence' },
   { name: 'Reports', path: '/reports' },
   { name: 'Accounting', path: '/accounting' },
+  { name: 'Team & Jobs', path: '/employee-overview' },
   { name: 'Team & Jobs', path: '/team-jobs' },
+  { name: 'Leader Plans', path: '/leader-plans' },
 ] as const
 
 export const MODULE_ROUTES: Record<string, string> = {
@@ -27,4 +29,5 @@ export const MODULE_ROUTES: Record<string, string> = {
   Reports: '/reports',
   Accounting: '/accounting',
   'Team & Jobs': '/team-jobs',
+  'Leader Plans': '/leader-plans',
 }

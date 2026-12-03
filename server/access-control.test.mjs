@@ -67,6 +67,10 @@ describe('Hierarchy RBAC, data scopes, and 021 schema constraints', () => {
     )
     expect(DEFAULT_ROLE_PERMISSIONS.manager).not.toContain('team.manage')
     expect(DEFAULT_ROLE_PERMISSIONS.manager).not.toContain('jobs.assign')
+    expect(DEFAULT_ROLE_PERMISSIONS.manager).toEqual(
+      expect.arrayContaining(['inbox.read', 'inbox.message']),
+    )
+    expect(DEFAULT_ROLE_PERMISSIONS.manager).not.toContain('inbox.manage')
     expect(DEFAULT_ROLE_PERMISSIONS.staff).toEqual(
       expect.arrayContaining(['jobs.read', 'jobs.execute']),
     )

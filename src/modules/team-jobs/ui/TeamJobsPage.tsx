@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
+import '../team-assignments.css'
 import {
   AlertTriangle,
+  Activity,
+  BarChart3,
   Briefcase,
   CheckCircle2,
   LogIn,
@@ -12,6 +15,7 @@ import {
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import TeamScopeManager from '../../../components/TeamScopeManager'
+import TikTokShopAssignmentManager from '../../../components/TikTokShopAssignmentManager'
 import { useI18n } from '../../../i18n'
 import { useAppAccess } from '../../../lib/access'
 import { PRODUCT_CATEGORY_TREE } from '../../../lib/productCategories'
@@ -61,6 +65,7 @@ export default function TeamJobsPage() {
   const [jobCategory, setJobCategory] = useState('')
   const [jobAssigneeId, setJobAssigneeId] = useState('')
   const [jobDescription, setJobDescription] = useState('')
+  const [jobPriority, setJobPriority] = useState<'low' | 'normal' | 'high' | 'urgent'>('normal')
   const [reportDrafts, setReportDrafts] = useState<Record<string, string>>({})
 
   const loadData = useCallback(async () => {
@@ -109,6 +114,25 @@ export default function TeamJobsPage() {
         label: `${item.userName} (${item.userRole}) · F2`,
       }))
   }, [allowTeamManage, assignments, tenantUsers])
+  const assignableShopUsers = useMemo(
+    () =>
+      allowTeamManage
+        ? tenantUsers.filter(
+            (user) => user.active && hierarchyTierForRole(user.role) !== 'F0',
+          )
+        : assignments
+            .filter(
+              (item) =>
+                item.userActive && hierarchyTierForRole(item.userRole) === 'F2',
+            )
+            .map((item) => ({
+              id: item.userId,
+              name: item.userName,
+              role: item.userRole,
+              active: item.userActive,
+            })),
+    [allowTeamManage, assignments, tenantUsers],
+  )
 
   const summary = useMemo(() => summarizeJobs(jobs), [jobs])
   const visibleJobs = useMemo(
@@ -126,11 +150,13 @@ export default function TeamJobsPage() {
         category: jobCategory.trim(),
         assigneeId: jobAssigneeId.trim(),
         description: jobDescription.trim(),
+        priority: jobPriority,
       })
       setJobTitle('')
       setJobCategory('')
       setJobAssigneeId('')
       setJobDescription('')
+      setJobPriority('normal')
       setNotice(t('Đã tạo và giao công việc mới.', 'Job assigned successfully.'))
       await loadData()
     } catch (cause) {
@@ -168,35 +194,32 @@ export default function TeamJobsPage() {
   }
 
   return (
-    <main
-      className="p-6 max-w-6xl mx-auto space-y-6"
-      aria-label={t('Nhóm & Công việc', 'Team & Jobs')}
-    >
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    <main className="team-jobs-page space-y-6" aria-label={t('Nhóm & Công việc', 'Team & Jobs')}>
+      <header className="team-jobs-header flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-indigo-600">
+          <div className="team-jobs-tier inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-indigo-600">
             <ShieldCheck size={14} />
             <span>
               {tier} · {access.role}
             </span>
           </div>
-          <h1 className="text-2xl font-bold text-slate-900">
+          <h1 className="team-jobs-title text-2xl font-bold text-slate-900">
             {t('Phân nhóm & Quản lý công việc', 'Team Hierarchy & Work Jobs')}
           </h1>
-          <p className="text-sm text-slate-600">
+          <p className="team-jobs-description text-sm text-slate-600">
             {t(
               'Điều phối phạm vi dữ liệu F0/F1/F2, danh mục sản phẩm và tiến độ thực thi công việc.',
               'Manage F0/F1/F2 team scopes, product categories, and job execution.',
             )}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="team-jobs-actions flex flex-wrap items-center gap-2">
           {isLive ? (
             <>
               {allowTeamManage && (
                 <Link
                   to="/admin/team"
-                  className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                  className="team-jobs-primary-action inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
                 >
                   <Users size={15} />
                   {t('Tạo / Quản lý tài khoản F1, F2', 'Create / Manage F1 & F2 Accounts')}
@@ -206,7 +229,7 @@ export default function TeamJobsPage() {
                 type="button"
                 disabled={loading}
                 onClick={() => void loadData()}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="team-jobs-secondary-action inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
                 {t('Làm mới', 'Refresh')}
@@ -214,7 +237,7 @@ export default function TeamJobsPage() {
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
-                className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
+                className="team-jobs-danger-action inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
               >
                 <LogOut size={15} />
                 {t('Đăng xuất / Đổi tài khoản', 'Sign out / Switch account')}
@@ -223,7 +246,7 @@ export default function TeamJobsPage() {
           ) : (
             <Link
               to="/login"
-              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+              className="team-jobs-primary-action inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
             >
               <LogIn size={15} />
               {t('Trang đăng nhập (/login)', 'Go to Login (/login)')}
@@ -233,7 +256,7 @@ export default function TeamJobsPage() {
       </header>
 
       {!isLive && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+        <div className="team-jobs-warning rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
           {t(
             'Chức năng phân nhóm và công việc theo RBAC yêu cầu kết nối Live API Mode.',
             'RBAC team hierarchy and work jobs require Live API Mode.',
@@ -244,7 +267,7 @@ export default function TeamJobsPage() {
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800"
+          className="team-jobs-alert flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800"
         >
           <AlertTriangle size={18} className="shrink-0 mt-0.5" />
           <span>{error}</span>
@@ -254,7 +277,7 @@ export default function TeamJobsPage() {
       {notice && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800"
+          className="team-jobs-notice flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800"
         >
           <CheckCircle2 size={16} />
           <span>{notice}</span>
@@ -262,7 +285,7 @@ export default function TeamJobsPage() {
       )}
 
       {scope && !scope.isTenantWide && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+        <section className="team-jobs-scope-notice rounded-xl border border-slate-200 bg-white p-4 text-sm">
           <strong className="text-slate-800">
             {t('Danh mục sản phẩm được giao:', 'Assigned product categories:')}
           </strong>{' '}
@@ -275,53 +298,89 @@ export default function TeamJobsPage() {
       )}
 
       <section
-        className="grid grid-cols-2 md:grid-cols-5 gap-3"
+        className="team-jobs-metrics grid grid-cols-2 md:grid-cols-5 gap-3"
         aria-label={t('Tổng quan công việc', 'Job metrics')}
       >
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs text-slate-500">{t('Tổng công việc', 'Total')}</div>
-          <div className="text-2xl font-bold text-slate-900">{summary.total}</div>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs text-slate-500">{t('Chờ xử lý', 'Pending')}</div>
-          <div className="text-2xl font-bold text-amber-600">{summary.pending}</div>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs text-slate-500">{t('Đang thực hiện', 'In Progress')}</div>
-          <div className="text-2xl font-bold text-blue-600">{summary.inProgress}</div>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs text-slate-500">{t('Hoàn thành', 'Completed')}</div>
-          <div className="text-2xl font-bold text-emerald-600">{summary.completed}</div>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs text-slate-500">{t('Tỷ lệ xong', 'Completion')}</div>
-          <div className="text-2xl font-bold text-indigo-600">{summary.completionRate}%</div>
-        </div>
+        <article className="team-jobs-metric team-jobs-metric-total">
+          <span className="team-jobs-metric-icon">
+            <Briefcase size={16} />
+          </span>
+          <div className="team-jobs-metric-label">{t('Tổng công việc', 'Total')}</div>
+          <strong>{summary.total}</strong>
+        </article>
+        <article className="team-jobs-metric team-jobs-metric-pending">
+          <span className="team-jobs-metric-icon">
+            <RefreshCw size={16} />
+          </span>
+          <div className="team-jobs-metric-label">{t('Chờ xử lý', 'Pending')}</div>
+          <strong>{summary.pending}</strong>
+        </article>
+        <article className="team-jobs-metric team-jobs-metric-progress">
+          <span className="team-jobs-metric-icon">
+            <Activity size={16} />
+          </span>
+          <div className="team-jobs-metric-label">{t('Đang thực hiện', 'In Progress')}</div>
+          <strong>{summary.inProgress}</strong>
+        </article>
+        <article className="team-jobs-metric team-jobs-metric-completed">
+          <span className="team-jobs-metric-icon">
+            <CheckCircle2 size={16} />
+          </span>
+          <div className="team-jobs-metric-label">{t('Hoàn thành', 'Completed')}</div>
+          <strong>{summary.completed}</strong>
+        </article>
+        <article className="team-jobs-metric team-jobs-metric-rate">
+          <span className="team-jobs-metric-icon">
+            <BarChart3 size={16} />
+          </span>
+          <div className="team-jobs-metric-label">{t('Tỷ lệ xong', 'Completion')}</div>
+          <strong>{summary.completionRate}%</strong>
+          <span
+            className="team-jobs-progress-track"
+            role="progressbar"
+            aria-label={t('Tỷ lệ hoàn thành', 'Completion rate')}
+            aria-valuenow={summary.completionRate}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <span style={{ width: `${summary.completionRate}%` }} />
+          </span>
+        </article>
       </section>
 
       {allowTeamManage && isLive && <TeamScopeManager users={tenantUsers} onChanged={loadData} />}
+      {isLive && (allowTeamManage || tier === 'F1') && (
+        <TikTokShopAssignmentManager users={assignableShopUsers} />
+      )}
 
       {!allowTeamManage && allowTeamRead && assignments.length > 0 && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-          <h2 className="font-semibold text-slate-900">
-            {t('Danh sách phân công nhóm', 'Team Assignments')}
-          </h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
+        <section className="team-assignment-panel">
+          <header className="team-assignment-heading">
+            <span className="team-assignment-heading-icon">
+              <Users size={17} />
+            </span>
+            <h2>{t('Danh sách phân công nhóm', 'Team Assignments')}</h2>
+            <span className="team-assignment-count">
+              {assignments.length} {t('thành viên', 'members')}
+            </span>
+          </header>
+          <div className="team-assignment-table-wrap">
+            <table className="team-assignment-table">
               <thead>
                 <tr className="border-b text-slate-500">
-                  <th className="py-2">{t('Nhân viên (F2)', 'Member (F2)')}</th>
-                  <th className="py-2">{t('Vai trò', 'Role')}</th>
-                  <th className="py-2">{t('Trưởng nhóm (F1)', 'Leader (F1)')}</th>
+                  <th scope="col">{t('Nhân viên (F2)', 'Member (F2)')}</th>
+                  <th scope="col">{t('Vai trò', 'Role')}</th>
+                  <th scope="col">{t('Trưởng nhóm (F1)', 'Leader (F1)')}</th>
                 </tr>
               </thead>
               <tbody>
                 {assignments.map((item) => (
-                  <tr key={item.id} className="border-b last:border-0">
-                    <td className="py-2 font-medium text-slate-900">{item.userName}</td>
-                    <td className="py-2 text-slate-600">{item.userRole}</td>
-                    <td className="py-2 text-slate-700">{item.leaderName}</td>
+                  <tr key={item.id}>
+                    <td className="team-assignment-member">{item.userName}</td>
+                    <td>
+                      <span className="team-assignment-role">{item.userRole}</span>
+                    </td>
+                    <td className="team-assignment-leader">{item.leaderName}</td>
                   </tr>
                 ))}
               </tbody>
@@ -333,13 +392,13 @@ export default function TeamJobsPage() {
       {allowJobAssign && isLive && (
         <form
           onSubmit={(event) => void handleCreateJob(event)}
-          className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+          className="team-jobs-panel team-jobs-create-form rounded-xl border border-slate-200 bg-white p-4 space-y-3"
         >
-          <h2 className="flex items-center gap-2 font-semibold text-slate-900">
+          <h2 className="team-jobs-panel-title flex items-center gap-2 font-semibold text-slate-900">
             <Briefcase size={16} />
             {t('Tạo & đẩy công việc (Job Assignment)', 'Create & Assign Job')}
           </h2>
-          <div className="grid md:grid-cols-3 gap-3">
+          <div className="grid md:grid-cols-4 gap-3">
             <input
               required
               value={jobTitle}
@@ -377,6 +436,19 @@ export default function TeamJobsPage() {
                 </option>
               ))}
             </select>
+            <select
+              value={jobPriority}
+              onChange={(event) =>
+                setJobPriority(event.target.value as 'low' | 'normal' | 'high' | 'urgent')
+              }
+              aria-label={t('Mức độ ưu tiên', 'Priority')}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+            >
+              <option value="low">{t('Ưu tiên thấp', 'Low priority')}</option>
+              <option value="normal">{t('Ưu tiên thường', 'Normal priority')}</option>
+              <option value="high">{t('Ưu tiên cao', 'High priority')}</option>
+              <option value="urgent">{t('Khẩn cấp', 'Urgent')}</option>
+            </select>
           </div>
           <textarea
             rows={2}
@@ -394,9 +466,11 @@ export default function TeamJobsPage() {
         </form>
       )}
 
-      <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+      <section className="team-jobs-panel team-jobs-list rounded-xl border border-slate-200 bg-white p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-semibold text-slate-900">{t('Danh sách công việc', 'Work Jobs')}</h2>
+          <h2 className="team-jobs-panel-title font-semibold text-slate-900">
+            {t('Danh sách công việc', 'Work Jobs')}
+          </h2>
           <div className="flex flex-wrap items-center gap-2">
             <input
               value={searchQuery}
@@ -423,7 +497,10 @@ export default function TeamJobsPage() {
           {visibleJobs.map((job) => {
             const nextStatuses = allowedNextJobStatuses(job.status, tier === 'F0')
             return (
-              <article key={job.id} className="rounded-lg border border-slate-200 p-4 space-y-2">
+              <article
+                key={job.id}
+                className="team-jobs-card rounded-lg border border-slate-200 p-4 space-y-2"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-semibold text-slate-900">{job.title}</h3>

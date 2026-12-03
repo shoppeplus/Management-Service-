@@ -15,7 +15,6 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Send,
-  ShoppingBag,
   Smile,
   Sparkles,
   StickyNote,
@@ -39,10 +38,14 @@ import {
   formatTime,
 } from '../lib/inbox'
 import { Avatar, ChannelIcon } from './shared'
-import AIConversationSummary from './AIConversationSummary'
-import ConversationSales from './ConversationSales'
 import { draftNamespace, readDraft, saveDraft } from '../lib/drafts'
+import { AI_ASSISTANT_ENABLED } from '../lib/featureFlags'
 import { useI18n } from '../i18n'
+import { AiAssistantBar } from './inbox/AiAssistantBar'
+import { QuickTagBar } from './inbox/QuickTagBar'
+import { SlashReplyMenu } from './inbox/SlashReplyMenu'
+import { findSlashReplyRange, QUICK_REPLIES } from '../modules/inbox/domain'
+import type { AssistantControls, AssistantSuggestion } from '../modules/inbox/types'
 
 interface WorkspaceProps {
   conversation: Conversation
@@ -52,21 +55,21 @@ interface WorkspaceProps {
   mode: 'demo' | 'live'
   canManage: boolean
   canMessage: boolean
-  canCreateOrder: boolean
+  canTagQuickTags: boolean
   canCreateQuote: boolean
+  assistant: AssistantControls
   onToggleDetails: () => void
   onBack: () => void
+  onSelectConversation: (conversationId: string) => void
   onUpdate: (patch: ConversationPatch) => Promise<void>
   onSend: (input: SendMessageInput) => Promise<void>
   onCreateQuote: () => void
+  onCreateDraft: (suggestion: AssistantSuggestion) => void
   onNotify: (message: string, kind?: 'success' | 'error') => void
 }
 export function ConversationWorkspace(props: WorkspaceProps) {
   const { t } = useI18n()
-  const [suggestion, setSuggestion] = useState('')
-  const [tool, setTool] = useState<{ name: 'ai' | 'sales'; conversationId: string } | null>(null)
   const conversation = props.conversation
-  const activeTool = tool?.conversationId === conversation.id ? tool.name : null
   return (
     <main
       className="conversation-workspace"
@@ -82,46 +85,26 @@ export function ConversationWorkspace(props: WorkspaceProps) {
       </div>
       <MessageList conversation={conversation} customer={props.customer} />
       <div className="workspace-bottom">
-        {(props.canManage || props.canMessage || props.canCreateOrder || props.canCreateQuote) && (
+        {(props.canManage || props.canMessage || props.canCreateQuote) && (
           <MessageComposer
             key={conversation.id}
             conversation={conversation}
             mode={props.mode}
             busy={props.busy}
-            suggestion={suggestion}
-            onSuggestionUsed={() => setSuggestion('')}
             onSend={props.onSend}
             onNotify={props.onNotify}
-            onOpenAI={() => setTool({ name: 'ai', conversationId: conversation.id })}
-            onOpenSales={() => setTool({ name: 'sales', conversationId: conversation.id })}
             onCreateQuote={props.onCreateQuote}
+            onCreateDraft={props.onCreateDraft}
             canManage={props.canManage}
             canMessage={props.canMessage}
-            canCreateOrder={props.canCreateOrder}
+            canTagQuickTags={props.canTagQuickTags}
             canCreateQuote={props.canCreateQuote}
+            assistant={props.assistant}
+            onSelectConversation={props.onSelectConversation}
+            onUpdateConversation={props.onUpdate}
           />
         )}
       </div>
-      {activeTool === 'ai' && (
-        <AIConversationSummary
-          conversation={conversation}
-          customer={props.customer}
-          mode={props.mode}
-          onClose={() => setTool(null)}
-          onUseSuggestion={(text) => {
-            setTool(null)
-            setSuggestion(text)
-          }}
-        />
-      )}
-      {activeTool === 'sales' && (
-        <ConversationSales
-          conversation={conversation}
-          customer={props.customer}
-          onNotify={props.onNotify}
-          onClose={() => setTool(null)}
-        />
-      )}
     </main>
   )
 }
@@ -371,6 +354,16 @@ export function MessageBubble({ message, customer }: { message: Message; custome
           </span>
         )}
         {message.type === 'incoming' && <span className="message-author">{customer.name}</span>}
+        {message.type === 'outgoing' && message.origin === 'ai' && (
+          <span className="message-author ai-message-label">
+            <Sparkles size={12} />
+            {t('Trợ lý AI đã gửi', 'AI assistant sent')} · {formatTime(message.sentAt, locale)} -{' '}
+            {new Date(message.sentAt).toLocaleDateString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+              day: '2-digit',
+              month: '2-digit',
+            })}
+          </span>
+        )}
         <div className="message-bubble">
           {message.text && <p>{message.text}</p>}
           {message.attachments?.map((a) => (
@@ -443,65 +436,36 @@ function AttachmentPreview({ attachment: a }: { attachment: Attachment }) {
     </div>
   )
 }
-const quickReplies = [
-  {
-    title: 'Chào mừng khách hàng',
-    text: 'Chào anh/chị! Em là Linh từ SmartSales. Em có thể hỗ trợ mình điều gì hôm nay ạ?',
-    englishTitle: 'Welcome a customer',
-    englishText: 'Hello! I’m Linh from SmartSales. How can I help you today?',
-  },
-  {
-    title: 'Kiểm tra đơn hàng',
-    text: 'Dạ, anh/chị cho em xin mã đơn hàng hoặc số điện thoại đặt hàng để em kiểm tra và hỗ trợ mình ngay nhé.',
-    englishTitle: 'Check an order',
-    englishText:
-      'Could you share your order number or the phone number used to place the order? I’ll check it for you right away.',
-  },
-  {
-    title: 'Xác nhận tiếp nhận',
-    text: 'Em đã tiếp nhận thông tin. Em sẽ phối hợp với bộ phận phụ trách và cập nhật lại cho anh/chị sớm nhất ạ.',
-    englishTitle: 'Acknowledge a request',
-    englishText:
-      'I’ve received your request. I’ll coordinate with the relevant team and update you as soon as possible.',
-  },
-  {
-    title: 'Cảm ơn khách hàng',
-    text: 'Cảm ơn anh/chị đã tin tưởng SmartSales! Nếu cần hỗ trợ thêm, anh/chị cứ nhắn em nhé. Chúc mình một ngày tốt lành ạ.',
-    englishTitle: 'Thank a customer',
-    englishText:
-      'Thank you for choosing SmartSales! Please message us if you need any further help. Have a wonderful day!',
-  },
-]
 export function MessageComposer({
   conversation,
   mode,
   busy,
-  suggestion,
-  onSuggestionUsed,
   onSend,
   onNotify,
-  onOpenAI,
-  onOpenSales,
   onCreateQuote,
   canManage,
   canMessage,
-  canCreateOrder,
+  canTagQuickTags,
   canCreateQuote,
+  assistant,
+  onSelectConversation,
+  onUpdateConversation,
+  onCreateDraft,
 }: {
   conversation: Conversation
   mode: 'demo' | 'live'
   busy: boolean
-  suggestion: string
-  onSuggestionUsed: () => void
   onSend: (input: SendMessageInput) => Promise<void>
   onNotify: (message: string, kind?: 'success' | 'error') => void
-  onOpenAI: () => void
-  onOpenSales: () => void
   onCreateQuote: () => void
   canManage: boolean
   canMessage: boolean
-  canCreateOrder: boolean
+  canTagQuickTags: boolean
   canCreateQuote: boolean
+  assistant: AssistantControls
+  onSelectConversation: (conversationId: string) => void
+  onUpdateConversation: (patch: ConversationPatch) => Promise<void>
+  onCreateDraft: (suggestion: AssistantSuggestion) => void
 }) {
   const { t, label } = useI18n()
   const draftKey = `${draftNamespace(mode, import.meta.env.VITE_API_BASE_URL)}${conversation.id}`
@@ -517,22 +481,21 @@ export function MessageComposer({
   const attachments = type === 'outgoing' ? replyAttachments : noteAttachments
   const setAttachments = type === 'outgoing' ? setReplyAttachments : setNoteAttachments
   const [quick, setQuick] = useState(false)
+  const [slashRange, setSlashRange] = useState<ReturnType<typeof findSlashReplyRange>>(null)
+  const [focusAfterSuggestion, setFocusAfterSuggestion] = useState(false)
   const [readingFiles, setReadingFiles] = useState(false)
   const [sending, setSending] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
-    if (suggestion) {
-      setReplyText(suggestion)
-      setType('outgoing')
-      onSuggestionUsed()
-      textarea.current?.focus()
-    }
-  }, [suggestion, onSuggestionUsed])
-  useEffect(() => {
     saveDraft(`${draftKey}:outgoing`, replyText)
     saveDraft(`${draftKey}:note`, noteText)
   }, [replyText, noteText, draftKey])
+  useEffect(() => {
+    if (!focusAfterSuggestion || type !== 'outgoing') return
+    textarea.current?.focus()
+    setFocusAfterSuggestion(false)
+  }, [focusAfterSuggestion, type])
   const attachFiles = async (files: FileList | null) => {
     if (!files?.length) return
     if (attachments.length + files.length > 4) {
@@ -604,6 +567,7 @@ export function MessageComposer({
       await onSend({ text: text.trim(), type, attachments })
       setText('')
       setAttachments([])
+      setSlashRange(null)
       textarea.current?.focus()
     } catch {
       /* Parent retains draft and displays the error. */
@@ -651,31 +615,73 @@ export function MessageComposer({
         </div>
       )}
       {canCompose && (
-        <textarea
-          ref={textarea}
-          aria-label={
-            type === 'note'
-              ? t('Ghi chú nội bộ', 'Internal note')
-              : t('Tin nhắn trả lời', 'Reply message')
-          }
-          placeholder={
-            conversation.status === 'closed' && type === 'outgoing'
-              ? t('Mở lại hội thoại để trả lời…', 'Reopen this conversation to reply…')
-              : type === 'note'
-                ? t('Thêm ghi chú cho nhóm của bạn…', 'Add a note for your team…')
-                : t('Nhập nội dung trả lời…', 'Write a thoughtful reply…')
-          }
-          value={text}
-          disabled={disabled}
-          maxLength={10000}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-              e.preventDefault()
-              void send()
+        <div className="composer-input-area">
+          {canTagQuickTags && (
+            <QuickTagBar
+              tags={conversation.tags}
+              disabled={busy}
+              onToggle={(tag) => {
+                const exists = conversation.tags.some(
+                  (current) => current.toLowerCase() === tag.toLowerCase(),
+                )
+                void onUpdateConversation({
+                  tags: exists
+                    ? conversation.tags.filter(
+                        (current) => current.toLowerCase() !== tag.toLowerCase(),
+                      )
+                    : [...conversation.tags, tag],
+                }).catch(() => {})
+              }}
+            />
+          )}
+          <textarea
+            ref={textarea}
+            aria-label={
+              type === 'note'
+                ? t('Ghi chú nội bộ', 'Internal note')
+                : t('Tin nhắn trả lời', 'Reply message')
             }
-          }}
-        />
+            placeholder={
+              conversation.status === 'closed' && type === 'outgoing'
+                ? t('Mở lại hội thoại để trả lời…', 'Reopen this conversation to reply…')
+                : type === 'note'
+                  ? t('Thêm ghi chú cho nhóm của bạn…', 'Add a note for your team…')
+                  : t('Nhập nội dung trả lời…', 'Write a thoughtful reply…')
+            }
+            value={text}
+            disabled={disabled}
+            maxLength={10000}
+            onChange={(e) => {
+              setText(e.target.value)
+              setSlashRange(findSlashReplyRange(e.target.value, e.target.selectionStart))
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && slashRange) {
+                setSlashRange(null)
+                return
+              }
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault()
+                void send()
+              }
+            }}
+          />
+          <SlashReplyMenu
+            visible={type === 'outgoing' && slashRange !== null}
+            query={slashRange?.query ?? ''}
+            onSelect={(selectedText) => {
+              if (slashRange) {
+                const next =
+                  text.slice(0, slashRange.start) + selectedText + text.slice(slashRange.end)
+                setText(next)
+              } else {
+                setText(selectedText)
+              }
+              setSlashRange(null)
+              textarea.current?.focus()
+            }}
+          />
+        </div>
       )}
       {canCompose && attachments.length > 0 && (
         <div className="pending-attachments">
@@ -778,12 +784,13 @@ export function MessageComposer({
                         <X size={14} />
                       </button>
                     </div>
-                    {quickReplies.map((reply) => (
+                    {QUICK_REPLIES.map((reply) => (
                       <button
-                        key={reply.title}
+                        key={reply.id}
                         onClick={() => {
                           setText(t(reply.text, reply.englishText))
                           setQuick(false)
+                          setSlashRange(null)
                           textarea.current?.focus()
                         }}
                       >
@@ -794,33 +801,21 @@ export function MessageComposer({
                   </div>
                 )}
               </div>
-              <button
-                className="icon-button composer-ai-action"
-                aria-label={t('Trợ lý AI', 'AI Copilot')}
-                title={t('Trợ lý AI', 'AI Copilot')}
-                aria-haspopup="dialog"
-                onClick={() => {
-                  setQuick(false)
-                  onOpenAI()
-                }}
-              >
-                <Sparkles size={17} />
-              </button>
+              {AI_ASSISTANT_ENABLED && (
+                <AiAssistantBar
+                  assistant={assistant}
+                  conversation={conversation}
+                  onSelectConversation={onSelectConversation}
+                  onUseSuggestion={(reply) => {
+                    setType('outgoing')
+                    setReplyText(reply)
+                    setSlashRange(null)
+                    setFocusAfterSuggestion(true)
+                  }}
+                  onCreateDraft={onCreateDraft}
+                />
+              )}
             </>
-          )}
-          {canCreateOrder && (
-            <button
-              className="icon-button"
-              aria-label={t('Tạo đơn nhanh', 'Quick order')}
-              title={t('Tạo đơn nhanh', 'Quick order')}
-              aria-haspopup="dialog"
-              onClick={() => {
-                setQuick(false)
-                onOpenSales()
-              }}
-            >
-              <ShoppingBag size={17} />
-            </button>
           )}
           {canCreateQuote && (
             <button
@@ -854,21 +849,6 @@ export function MessageComposer({
           </button>
         )}
       </div>
-      {canCompose && (
-        <div className="composer-footer">
-          <span>
-            {mode === 'demo'
-              ? t(
-                  'Chế độ Demo · Tin nhắn chỉ lưu trên trình duyệt',
-                  'Demo mode · Messages stay in this browser',
-                )
-              : t('Chế độ trực tiếp · Kết nối qua API', 'Live mode · API adapter')}
-          </span>
-          <span>
-            <kbd>Ctrl</kbd> + <kbd>↵</kbd> {t('để gửi', 'to send')}
-          </span>
-        </div>
-      )}
     </div>
   )
 }

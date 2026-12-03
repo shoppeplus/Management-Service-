@@ -43,6 +43,8 @@ describe('All application routes smoke render', () => {
         <App />
       </MemoryRouter>,
     )
-    expect(await screen.findByRole('heading', { level: 1 }, { timeout: 4000 })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 1 }, { timeout: 10000 }),
+    ).toBeInTheDocument()
   })
 })

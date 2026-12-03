@@ -105,7 +105,7 @@ describe('Inventory schema upgrades', () => {
         { id: 'priced-sku', price: 150000, price_known: 1 },
         { id: 'sku', price: 0, price_known: 0 },
       ])
-      expect(db.prepare('SELECT COUNT(*) AS total FROM schema_migrations').get().total).toBe(21)
+      expect(db.prepare('SELECT COUNT(*) AS total FROM schema_migrations').get().total).toBe(31)
       expect(
         db
           .prepare('SELECT version FROM schema_migrations ORDER BY version')
@@ -133,27 +133,64 @@ describe('Inventory schema upgrades', () => {
         '019_accountant_role.sql',
         '020_tiktok_oauth.sql',
         '021_team_hierarchy_and_scopes.sql',
+        '022_tiktokshop_accounts.sql',
+        '023_inbox_ai_assistant.sql',
+        '024_inbox_ai_immediate_reply.sql',
+        '025_disable_ai_auto_replies.sql',
+        '026_employee_plans.sql',
+        '027_tiktokshop_tags_and_assignments.sql',
+        '028_conversation_shop_scope.sql',
+        '029_tiktokshop_product_and_order_scope.sql',
+        '030_tiktokshop_catalog_and_order_imports.sql',
+        '031_inbox_assistant_modes.sql',
       ])
       expect(
         db
           .prepare(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('purchase_orders','purchase_order_lines','reservation_allocations','sales_orders','sales_order_lines','stock_restock_requests','stock_restock_request_lines','user_assignments','user_product_scopes','work_jobs') ORDER BY name",
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('ai_inbox_conversation_settings','employee_plan_jobs','employee_plans','purchase_orders','purchase_order_lines','reservation_allocations','sales_orders','sales_order_lines','sales_order_shop_sources','stock_restock_requests','stock_restock_request_lines','tiktokshop_account_categories','tiktokshop_catalog_products','tiktokshop_catalog_skus','tiktokshop_order_imports','tiktokshop_product_assignments','tiktokshop_shop_registry','tiktokshop_sync_state','tiktokshop_user_assignments','user_assignments','user_product_scopes','work_jobs') ORDER BY name",
           )
           .all()
           .map((row) => row.name),
       ).toEqual([
+        'ai_inbox_conversation_settings',
+        'employee_plan_jobs',
+        'employee_plans',
         'purchase_order_lines',
         'purchase_orders',
         'reservation_allocations',
         'sales_order_lines',
+        'sales_order_shop_sources',
         'sales_orders',
         'stock_restock_request_lines',
         'stock_restock_requests',
+        'tiktokshop_account_categories',
+        'tiktokshop_catalog_products',
+        'tiktokshop_catalog_skus',
+        'tiktokshop_order_imports',
+        'tiktokshop_product_assignments',
+        'tiktokshop_shop_registry',
+        'tiktokshop_sync_state',
+        'tiktokshop_user_assignments',
         'user_assignments',
         'user_product_scopes',
         'work_jobs',
       ])
       expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+      for (const table of [
+        'tiktokshop_catalog_products',
+        'tiktokshop_catalog_skus',
+        'tiktokshop_order_imports',
+        'tiktokshop_sync_state',
+      ]) {
+        expect(
+          db
+            .prepare(`PRAGMA foreign_key_list(${table})`)
+            .all()
+            .some(
+              (foreignKey) => foreignKey.table === 'tenants' && foreignKey.from === 'tenant_id',
+            ),
+        ).toBe(true)
+      }
       expect(() =>
         db.prepare("UPDATE ledger SET quantity=1 WHERE id='ledger-original'").run(),
       ).toThrow('immutable')

@@ -3,6 +3,7 @@ import { createDemoInboxService } from '../../services/inboxService'
 import { createOperationsDemoData } from './data'
 import {
   createApiOperationsService,
+  createApiTeamOperationsSnapshotLoader,
   createDemoOperationsService,
   OPERATIONS_STORAGE_KEY,
   operationsErrorMessage,
@@ -495,6 +496,30 @@ describe('Operations Demo adapter', () => {
 })
 
 describe('Operations API adapter', () => {
+  it('loads the Leader team snapshot without calling the Inbox endpoint', async () => {
+    const inboxService = createDemoInboxService()
+    const inbox = await inboxService.load()
+    const snapshot = { inbox, operations: createOperationsDemoData(inbox) }
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(snapshot), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const loadSnapshot = createApiTeamOperationsSnapshotLoader('https://api.example.com/api/v1')
+    expect(await loadSnapshot()).toEqual(snapshot)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.example.com/api/v1/team-operations',
+      expect.objectContaining({ credentials: 'include' }),
+    )
+
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 403 }))
+    await expect(loadSnapshot()).rejects.toThrow(/403/)
+  })
+
   it('uses full snapshot endpoints with cookies and never falls back on failed requests', async () => {
     const inboxService = createDemoInboxService()
     const data = createOperationsDemoData(await inboxService.load())

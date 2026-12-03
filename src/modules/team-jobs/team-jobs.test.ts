@@ -157,6 +157,7 @@ describe('Team & Jobs domain logic and access control', () => {
       channel: 'zalo' as const,
       subject: 'Tư vấn Camera An Ninh AI 4K',
       category: 'Điện tử',
+      sourceUrl: null,
       status: 'open' as const,
       priority: 'normal' as const,
       assigneeId: null,
@@ -165,6 +166,8 @@ describe('Team & Jobs domain logic and access control', () => {
       unread: 1,
       lastMessageAt: '2026-11-28T00:00:00Z',
       dueAt: '2026-11-29T00:00:00Z',
+      mentioned: false,
+      bot: false,
       messages: [],
     }
     expect(
@@ -181,6 +184,21 @@ describe('Team & Jobs domain logic and access control', () => {
     ).toBe(false)
     expect(
       isConversationInCategoryScope(electronicsConv, { isTenantWide: false, categories: [] }),
+    ).toBe(false)
+    const tiktokConv = { ...electronicsConv, channel: 'tiktok' as const, shopId: 'shop-1' }
+    expect(
+      isConversationInCategoryScope(tiktokConv, {
+        isTenantWide: false,
+        categories: ['Điện tử'],
+        shopIds: ['shop-1'],
+      }),
+    ).toBe(true)
+    expect(
+      isConversationInCategoryScope(tiktokConv, {
+        isTenantWide: false,
+        categories: ['Điện tử'],
+        shopIds: ['shop-2'],
+      }),
     ).toBe(false)
   })
 })

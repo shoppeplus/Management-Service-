@@ -7,6 +7,7 @@ export interface UserDataScope {
   isTenantWide: boolean
   teamMemberIds: string[]
   categories: string[]
+  shopIds?: string[]
 }
 
 export interface TeamAssignment {
@@ -55,6 +56,8 @@ export interface CreateJobInput {
   description?: string
   category?: string
   assigneeId: string
+  metadata?: Record<string, unknown>
+  priority?: 'low' | 'normal' | 'high' | 'urgent'
 }
 
 export interface UpdateJobStatusInput {

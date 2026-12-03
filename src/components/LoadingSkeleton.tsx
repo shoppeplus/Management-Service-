@@ -1,19 +1,21 @@
 import { useI18n } from '../i18n'
 
-export function LoadingSkeleton() {
+export function LoadingSkeleton({ showInboxNavigation = true }: { showInboxNavigation?: boolean }) {
   const { t } = useI18n()
   return (
     <div
-      className="loading-layout"
+      className={`loading-layout ${showInboxNavigation ? '' : 'inbox-loading-layout'}`}
       aria-label={t('Đang tải không gian làm việc', 'Loading workspace')}
       role="status"
     >
       <span className="visually-hidden">{t('Đang tải hội thoại…', 'Loading conversations…')}</span>
-      <div className="skeleton-sidebar">
-        {Array.from({ length: 7 }, (_, i) => (
-          <div className="skeleton-line" key={i} />
-        ))}
-      </div>
+      {showInboxNavigation && (
+        <div className="skeleton-sidebar">
+          {Array.from({ length: 7 }, (_, i) => (
+            <div className="skeleton-line" key={i} />
+          ))}
+        </div>
+      )}
       <div className="skeleton-list">
         {Array.from({ length: 7 }, (_, i) => (
           <div key={i} className="skeleton-item">

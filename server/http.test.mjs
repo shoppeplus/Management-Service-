@@ -53,6 +53,7 @@ describe('Inventory HTTP API with migrated database', () => {
     inventory = createInventory(db)
     integrationSettingsService = createIntegrationSettings(db, {
       encryptionKey: Buffer.alloc(32, 7).toString('base64'),
+      tiktokBusinessEnabled: true,
       defaults: {
         gemini: { apiKey: '', model: 'gemini-3.8-flash' },
         telegram: { botToken: '' },
@@ -150,6 +151,34 @@ describe('Inventory HTTP API with migrated database', () => {
     expect(callback.headers.get('content-type')).toContain('text/html')
     expect(callback.headers.get('cache-control')).toBe('no-store')
     expect(await callback.text()).toContain('Không thể kết nối')
+  })
+
+  it('disables legacy TikTok Business authorization, portal, and exchange routes by default', async () => {
+    const previousFlag = process.env.TIKTOK_BUSINESS_ENABLED
+    delete process.env.TIKTOK_BUSINESS_ENABLED
+    try {
+      const authorizeResponse = await request('/tiktokshop/live/authorize', {
+        method: 'POST',
+        headers: { ...authorize(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'tiktok_business' }),
+      })
+      expect(authorizeResponse.response.status).toBe(404)
+      expect(authorizeResponse.body.error.code).toBe('INTEGRATION_DISABLED')
+
+      const portalResponse = await request('/tiktokshop/live/oauth-portal?type=business')
+      expect(portalResponse.response.status).toBe(404)
+
+      const exchangeResponse = await request('/tiktokshop/live/exchange-business', {
+        method: 'POST',
+        headers: { ...authorize(), 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+      expect(exchangeResponse.response.status).toBe(404)
+      expect(exchangeResponse.body.error.code).toBe('INTEGRATION_DISABLED')
+    } finally {
+      if (previousFlag === undefined) delete process.env.TIKTOK_BUSINESS_ENABLED
+      else process.env.TIKTOK_BUSINESS_ENABLED = previousFlag
+    }
   })
 
   it('limits market research status and history to authenticated administrators', async () => {

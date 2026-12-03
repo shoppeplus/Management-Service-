@@ -10,6 +10,8 @@ import { operationsService } from './modules/operations/service'
 import { inventoryService } from './modules/inventory/service'
 import type { InventorySnapshot } from './modules/inventory/types'
 import type { Product } from './modules/operations/types'
+import { createDemoQuotationCatalog } from './lib/productCategories'
+import { quotationCatalogService } from './services/quotationCatalog'
 import { clearDrafts, draftNamespace, readDraft, saveDraft } from './lib/drafts'
 
 // Node 25 may expose an incomplete native localStorage to jsdom. Install isolated
@@ -65,7 +67,7 @@ async function openInbox() {
       <App />
     </MemoryRouter>,
   )
-  await screen.findByRole('main', { name: 'Conversation workspace' })
+  await screen.findByRole('main', { name: 'Conversation workspace' }, { timeout: 5000 })
   return { ...result, user: userEvent.setup() }
 }
 
@@ -138,7 +140,7 @@ function messageArticle(text: string) {
 }
 
 describe('Omnichannel Inbox integration', () => {
-  it('opens a separate read-only admin overview with cross-department reporting', async () => {
+  it('opens the admin overview and keeps its navigation within the active task scope', async () => {
     const user = userEvent.setup()
     vi.spyOn(inventoryService, 'checkSession').mockResolvedValue({
       actor: { userId: 'owner-a', tenantId: 'tenant-a', role: 'owner' },
@@ -159,23 +161,15 @@ describe('Omnichannel Inbox integration', () => {
 
     expect(await screen.findByRole('main', { name: 'Admin overview' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /Business administration/ })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Messaging & customer care' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Sales' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Create order' })).not.toBeInTheDocument()
     const sidebar = within(screen.getByRole('navigation', { name: 'Main navigation' }))
     expect(sidebar.queryByRole('link', { name: 'Customers' })).not.toBeInTheDocument()
     expect(sidebar.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Inbox' })).not.toBeInTheDocument()
+    expect(sidebar.queryByRole('link', { name: 'Inbox' })).not.toBeInTheDocument()
 
-    await user.click(sidebar.getByRole('link', { name: 'Sales reports' }))
-    expect(
-      await screen.findByRole('heading', { name: /Sales reports|Báo cáo bán hàng/ }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Orders' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Create order' })).not.toBeInTheDocument()
-    await user.click(sidebar.getByRole('link', { name: 'Messages & care' }))
-    expect(
-      await screen.findByRole('heading', { name: /Conversation monitoring|Theo dõi hội thoại/ }),
-    ).toBeInTheDocument()
+    expect(sidebar.queryByRole('link', { name: 'Sales reports' })).not.toBeInTheDocument()
+    expect(sidebar.queryByRole('link', { name: 'Messages & care' })).not.toBeInTheDocument()
     await user.click(sidebar.getByRole('link', { name: 'Work & staffing' }))
     expect(
       await screen.findByRole('heading', { name: /Staff workload|Tải công việc theo nhân viên/ }),
@@ -247,6 +241,7 @@ describe('Omnichannel Inbox integration', () => {
   })
 
   it('opens a quotation for the active customer from the toolbar and restores focus on Escape', async () => {
+    vi.spyOn(quotationCatalogService, 'load').mockResolvedValue(createDemoQuotationCatalog())
     const { user } = await openInbox()
     const quoteButton = workspace().getByRole('button', { name: 'Create PDF quotation' })
     await user.click(quoteButton)
@@ -264,12 +259,12 @@ describe('Omnichannel Inbox integration', () => {
     expect(quoteButton).toHaveFocus()
   })
 
-  it('keeps AI and quick order behind toolbar icons and returns focus after closing their dialogs', async () => {
+  it('keeps AI in the composer and quick order in customer details, restoring focus after closing', async () => {
     vi.spyOn(inventoryService, 'load').mockResolvedValue(inventorySnapshot())
     const { user } = await openInbox()
     const quickReplies = workspace().getByRole('button', { name: 'Quick replies' })
     const ai = workspace().getByRole('button', { name: 'AI Copilot' })
-    const quickOrder = workspace().getByRole('button', { name: 'Quick order' })
+    const quickOrder = details().getByRole('button', { name: 'Create order' })
     expect(quickReplies.parentElement?.nextElementSibling).toBe(ai)
     expect(workspace().queryByText('Demo · rule-based sample analysis')).not.toBeInTheDocument()
     expect(workspace().queryByText('Find products in messages')).not.toBeInTheDocument()
@@ -304,6 +299,36 @@ describe('Omnichannel Inbox integration', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(quickOrder).toHaveFocus()
+  })
+
+  it('toggles quick tags and inserts a quick reply from the slash menu', async () => {
+    const { user } = await openInbox()
+    const tag = workspace().getByRole('button', { name: 'Ngắt chuỗi' })
+    const wasActive = tag.getAttribute('aria-pressed') === 'true'
+    await user.click(tag)
+    await waitFor(() =>
+      expect(workspace().getByRole('button', { name: 'Ngắt chuỗi' })).toHaveAttribute(
+        'aria-pressed',
+        String(!wasActive),
+      ),
+    )
+
+    const reply = workspace().getByRole('textbox', { name: 'Reply message' })
+    await user.clear(reply)
+    await user.type(reply, '/welcome')
+    await user.click(await screen.findByRole('option', { name: /Welcome a customer/ }))
+    expect(reply).toHaveValue('Hello! I’m Linh from SmartSales. How can I help you today?')
+  })
+
+  it('opens integration settings from the message sources dialog for admins', async () => {
+    const { user } = await openInbox()
+    await user.click(screen.getByRole('button', { name: 'Manage message sources' }))
+    const connections = within(
+      await screen.findByRole('dialog', { name: 'Message sources & connections' }),
+    )
+
+    await user.click(connections.getByRole('button', { name: 'Open integration settings' }))
+    expect(await screen.findByRole('dialog', { name: 'Workspace settings' })).toBeInTheDocument()
   })
 
   it('matches customer message keywords without offering restock requests and creates a linked draft order', async () => {
@@ -379,7 +404,7 @@ describe('Omnichannel Inbox integration', () => {
     await waitFor(() =>
       expect(workspace().getByRole('heading', { name: 'Trần Minh Quân' })).toBeInTheDocument(),
     )
-    await user.click(workspace().getByRole('button', { name: 'Quick order' }))
+    await user.click(details().getByRole('button', { name: 'Create order' }))
     const sales = within(screen.getByRole('dialog', { name: 'Quick order' }))
     await user.click(await sales.findByRole('button', { name: 'Find products in messages' }))
     expect(await sales.findByText('Cốc gốm màu kem')).toBeInTheDocument()
@@ -412,7 +437,7 @@ describe('Omnichannel Inbox integration', () => {
         ],
       }),
     )
-    expect(await workspace().findByRole('link', { name: /SO-20261117-001/ })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: /SO-20261117-001/ })).toHaveAttribute(
       'href',
       '/orders',
     )

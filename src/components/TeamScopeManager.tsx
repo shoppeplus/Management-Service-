@@ -145,10 +145,10 @@ export default function TeamScopeManager({
 
   return (
     <section
-      className="mt-6 space-y-4"
+      className="team-scope-manager mt-6 space-y-4"
       aria-label={t('Phân nhóm & Ngành hàng', 'Team & Category Scopes')}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="team-scope-header flex items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">
             {t('Phân nhóm F1 – F2 & Phạm vi ngành hàng', 'F1 – F2 Team & Product Category Scopes')}
@@ -164,7 +164,7 @@ export default function TeamScopeManager({
           type="button"
           disabled={loading}
           onClick={() => void loadData()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          className="team-scope-reload inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
         >
           <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
           {t('Tải lại', 'Reload')}
@@ -191,60 +191,71 @@ export default function TeamScopeManager({
         </div>
       )}
 
-      <div className="grid md:grid-cols-2 gap-4">
+      <div className="team-scope-grid grid md:grid-cols-2 gap-4">
         <form
           onSubmit={(event) => void handleAssignMember(event)}
-          className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+          className="team-scope-panel rounded-xl border border-slate-200 bg-white p-4"
         >
-          <h3 className="flex items-center gap-2 font-semibold text-slate-900 text-sm">
-            <Users size={15} />
+          <h3 className="team-scope-panel-title flex items-center gap-2 font-semibold text-slate-900 text-sm">
+            <span className="team-scope-panel-icon team-scope-panel-icon-members">
+              <Users size={16} />
+            </span>
             {t('Gán Member (F2) vào Leader (F1)', 'Assign Member (F2) to Leader (F1)')}
           </h3>
-          <select
-            required
-            value={memberId}
-            onChange={(event) => setMemberId(event.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-          >
-            <option value="">{t('-- Chọn nhân viên F2 --', '-- Select F2 Member --')}</option>
-            {f2Members.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.name} ({user.email ?? user.role})
-              </option>
-            ))}
-          </select>
-          <select
-            required
-            value={leaderId}
-            onChange={(event) => setLeaderId(event.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-          >
-            <option value="">{t('-- Chọn trưởng nhóm F1 --', '-- Select F1 Leader --')}</option>
-            {f1Leaders.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.name} ({user.email ?? user.role})
-              </option>
-            ))}
-          </select>
+          <label className="team-scope-field">
+            <span>{t('Nhân viên cần phân công', 'Member to assign')}</span>
+            <select
+              required
+              value={memberId}
+              onChange={(event) => setMemberId(event.target.value)}
+              className="team-scope-select"
+            >
+              <option value="">{t('-- Chọn nhân viên F2 --', '-- Select F2 Member --')}</option>
+              {f2Members.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.name} ({user.email ?? user.role})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="team-scope-field">
+            <span>{t('Trưởng nhóm phụ trách', 'Responsible leader')}</span>
+            <select
+              required
+              value={leaderId}
+              onChange={(event) => setLeaderId(event.target.value)}
+              className="team-scope-select"
+            >
+              <option value="">{t('-- Chọn trưởng nhóm F1 --', '-- Select F1 Leader --')}</option>
+              {f1Leaders.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.name} ({user.email ?? user.role})
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             type="submit"
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700"
+            className="team-scope-save-button rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700"
           >
             {t('Lưu phân công nhóm', 'Save assignment')}
           </button>
 
-          {assignments.length > 0 && (
-            <div className="pt-2 border-t border-slate-100 space-y-1.5">
+          {assignments.length > 0 ? (
+            <div className="team-scope-assignment-list">
               {assignments.map((item) => (
-                <div key={item.id} className="flex items-center justify-between gap-2 text-xs py-1">
-                  <span>
-                    <strong>{item.userName}</strong> →{' '}
-                    <span className="text-indigo-700">{item.leaderName}</span>
+                <div key={item.id} className="team-scope-assignment-row">
+                  <span className="team-scope-assignment-path">
+                    <strong>{item.userName}</strong>
+                    <span className="team-scope-role-pill">F2</span>
+                    <span className="team-scope-assignment-arrow">→</span>
+                    <span>{item.leaderName}</span>
+                    <span className="team-scope-role-pill team-scope-role-leader">F1</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => void handleUnassign(item.userId)}
-                    className="inline-flex items-center gap-1 text-red-600 hover:underline"
+                    className="team-scope-remove inline-flex items-center gap-1 text-red-600 hover:underline"
                   >
                     <Trash2 size={12} />
                     {t('Gỡ', 'Remove')}
@@ -252,33 +263,48 @@ export default function TeamScopeManager({
                 </div>
               ))}
             </div>
+          ) : (
+            <div className="team-scope-empty">
+              <Users size={16} />
+              <span>
+                {t(
+                  'Chưa có thành viên F2 nào được gán vào Leader.',
+                  'No F2 members have been assigned to a leader yet.',
+                )}
+              </span>
+            </div>
           )}
         </form>
 
         <form
           onSubmit={(event) => void handleSaveScopes(event)}
-          className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+          className="team-scope-panel rounded-xl border border-slate-200 bg-white p-4"
         >
-          <h3 className="flex items-center gap-2 font-semibold text-slate-900 text-sm">
-            <FolderKanban size={15} />
+          <h3 className="team-scope-panel-title flex items-center gap-2 font-semibold text-slate-900 text-sm">
+            <span className="team-scope-panel-icon team-scope-panel-icon-categories">
+              <FolderKanban size={16} />
+            </span>
             {t('Gán ngành hàng theo Cây danh mục', 'Assign Product Tree Categories')}
           </h3>
-          <select
-            required
-            value={scopeUserId}
-            onChange={(event) => handleScopeUserChange(event.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-          >
-            <option value="">
-              {t('-- Chọn tài khoản F1 hoặc F2 --', '-- Select F1 or F2 Account --')}
-            </option>
-            {scopeTargets.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.name} ({user.email ?? user.role}) · {hierarchyTierForRole(user.role)}
+          <label className="team-scope-field">
+            <span>{t('Tài khoản được giới hạn ngành hàng', 'Account to scope')}</span>
+            <select
+              required
+              value={scopeUserId}
+              onChange={(event) => handleScopeUserChange(event.target.value)}
+              className="team-scope-select"
+            >
+              <option value="">
+                {t('-- Chọn tài khoản F1 hoặc F2 --', '-- Select F1 or F2 Account --')}
               </option>
-            ))}
-          </select>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-slate-200 p-2.5">
+              {scopeTargets.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.name} ({user.email ?? user.role}) · {hierarchyTierForRole(user.role)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="team-scope-category-grid">
             {PRODUCT_CATEGORY_TREE.map((cat) => {
               const checked = selectedCategories.some(
                 (item) => item.toLowerCase() === cat.name.toLowerCase(),
@@ -286,13 +312,13 @@ export default function TeamScopeManager({
               return (
                 <label
                   key={cat.id}
-                  className="flex items-start gap-2 rounded border border-slate-200 p-2 text-xs cursor-pointer hover:bg-slate-50"
+                  className={`team-scope-category-card ${checked ? 'checked' : ''}`}
                 >
                   <input
                     type="checkbox"
                     checked={checked}
                     onChange={() => toggleCategory(cat.name)}
-                    className="mt-0.5"
+                    className="team-scope-checkbox"
                   />
                   <span>
                     <strong className="block text-slate-900">{cat.name}</strong>
@@ -306,22 +332,33 @@ export default function TeamScopeManager({
           </div>
           <button
             type="submit"
-            className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800"
+            className="team-scope-save-button rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700"
           >
             {t('Lưu phạm vi ngành hàng', 'Save category scopes')}
           </button>
 
           {scopeTargets.length > 0 && (
-            <div className="pt-2 border-t border-slate-100 space-y-1">
+            <div className="team-scope-summary-list">
               {scopeTargets.map((user) => {
                 const cats = scopesByUser.get(user.id) ?? []
                 return (
-                  <div key={user.id} className="text-xs flex items-center justify-between gap-2">
-                    <span className="font-medium text-slate-800">
-                      {user.name} ({hierarchyTierForRole(user.role)})
+                  <div key={user.id} className="team-scope-summary-row">
+                    <span className="team-scope-summary-user">
+                      <strong>{user.name}</strong>
+                      <span className="team-scope-role-pill">
+                        {hierarchyTierForRole(user.role)}
+                      </span>
                     </span>
-                    <span className="text-slate-600 text-right">
-                      {cats.length ? cats.join(', ') : t('Chưa gán', 'None')}
+                    <span className="team-scope-summary-categories">
+                      {cats.length ? (
+                        cats.map((category) => (
+                          <span className="team-scope-category-pill" key={category}>
+                            {category}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="team-scope-unassigned">{t('Chưa gán', 'None')}</span>
+                      )}
                     </span>
                   </div>
                 )

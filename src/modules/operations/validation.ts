@@ -155,6 +155,7 @@ export function assertOperationsData(
       !str(order.id, 1) ||
       !str(order.number, 1, 50) ||
       !customerIds.has(order.customerId) ||
+      (order.sourceShopId !== undefined && !str(order.sourceShopId, 1, 200)) ||
       !oneOf(order.status, orderStates) ||
       !oneOf(order.paymentStatus, ['unpaid', 'paid', 'refunded']) ||
       !oneOf(order.paymentMethod, ['cod', 'bank_transfer']) ||
@@ -177,14 +178,18 @@ export function assertOperationsData(
       !date(order.updatedAt)
     )
       invalid()
-    if (
-      order.conversationId !== undefined &&
-      !inbox.conversations.some(
-        (conversation) =>
-          conversation.id === order.conversationId && conversation.customerId === order.customerId,
+    if (order.conversationId !== undefined) {
+      const conversation = inbox.conversations.find(
+        (item) => item.id === order.conversationId && item.customerId === order.customerId,
       )
-    )
-      invalid()
+      if (
+        !conversation ||
+        (conversation.channel === 'tiktok' &&
+          order.sourceShopId !== undefined &&
+          conversation.shopId !== order.sourceShopId)
+      )
+        invalid()
+    }
     if (order.clientRequestId !== undefined && !str(order.clientRequestId, 1, 100)) invalid()
     if (order.clientRequestHash !== undefined && !/^[a-f0-9]{64}$/.test(order.clientRequestHash))
       invalid()

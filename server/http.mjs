@@ -171,7 +171,6 @@ export function createInventoryServer({
       throw fail(429, 'RATE_LIMIT', 'Quá nhiều lần đăng nhập. Thử lại sau một phút.')
     return address
   }
-  const tiktokWebhookEvents = []
   const hmacSignTikTok = (appSecret, path, params, body = '') => {
     const paramString = Object.keys(params)
       .sort()
@@ -211,7 +210,6 @@ export function createInventoryServer({
             tiktok: st.providers.tiktok,
             tiktokshop: st.providers.tiktokshop,
             encryptionReady: st.encryptionKeyConfigured,
-            webhookEventsCount: tiktokWebhookEvents.length,
             envConfig: {
               tiktokClientKey: process.env.TIKTOK_CLIENT_KEY || '',
               tiktokRedirectUri: process.env.TIKTOK_REDIRECT_URI || '',
@@ -285,6 +283,8 @@ export function createInventoryServer({
         if (url.pathname === '/api/v1/tiktokshop/live/authorize' && method === 'POST') {
           const body = await readJson(request)
           if (body.provider === 'tiktok_business') {
+            if (process.env.TIKTOK_BUSINESS_ENABLED !== 'true')
+              throw fail(404, 'INTEGRATION_DISABLED', 'Tích hợp TikTok Business đang tạm ngưng.')
             const clientKey = String(
               body.clientKey ||
                 process.env.TIKTOK_CLIENT_KEY ||
@@ -361,6 +361,8 @@ export function createInventoryServer({
         }
         if (url.pathname === '/api/v1/tiktokshop/live/oauth-portal' && method === 'GET') {
           const portalType = url.searchParams.get('type') === 'shop' ? 'shop' : 'business'
+          if (portalType === 'business' && process.env.TIKTOK_BUSINESS_ENABLED !== 'true')
+            throw fail(404, 'INTEGRATION_DISABLED', 'Tích hợp TikTok Business đang tạm ngưng.')
           const serviceId =
             url.searchParams.get('service_id') ||
             process.env.TIKTOK_SHOP_SERVICE_ID ||
@@ -1222,6 +1224,8 @@ export function createInventoryServer({
           return response.end(portalType === 'shop' ? shopPortalHtml : businessPortalHtml)
         }
         if (url.pathname === '/api/v1/tiktokshop/live/exchange-business' && method === 'POST') {
+          if (process.env.TIKTOK_BUSINESS_ENABLED !== 'true')
+            throw fail(404, 'INTEGRATION_DISABLED', 'Tích hợp TikTok Business đang tạm ngưng.')
           const body = await readJson(request)
           const clientKey = String(body.clientKey || process.env.TIKTOK_CLIENT_KEY || '').trim()
           const clientSecret = String(
@@ -1456,122 +1460,6 @@ export function createInventoryServer({
             accountName: saved.accountName,
             shopCipher: creds.shopCipher || '',
             configured: true,
-          })
-        }
-        if (url.pathname === '/api/v1/tiktokshop/live/pull-messages' && method === 'POST') {
-          const creds = integrations.credentialsFor(localActor, 'tiktokshop')
-          const apiMessages = []
-          let apiError = null
-          if (creds?.appKey && creds?.appSecret && creds?.accessToken) {
-            try {
-              const path = '/customer_service/202309/conversations'
-              const ts = String(Math.floor(now().getTime() / 1000))
-              const params = {
-                app_key: creds.appKey,
-                page_size: '20',
-                ...(creds.shopCipher ? { shop_cipher: creds.shopCipher } : {}),
-                timestamp: ts,
-              }
-              const sign = hmacSignTikTok(creds.appSecret, path, params)
-              const query = new URLSearchParams({ ...params, sign })
-              const res = await fetch(`https://open-api.tiktokglobalshop.com${path}?${query}`, {
-                headers: {
-                  Accept: 'application/json',
-                  'x-tts-access-token': creds.accessToken,
-                },
-                signal: AbortSignal.timeout(10000),
-              })
-              const json = await res.json()
-              if (json?.code === 0 && Array.isArray(json?.data?.conversations)) {
-                for (const conv of json.data.conversations) {
-                  apiMessages.push({
-                    id: String(conv.id || `tt-api-${Date.now()}`),
-                    receivedAt: now().toISOString(),
-                    shopId: String(creds.shopCipher || 'tiktok-shop-live'),
-                    customerName: String(
-                      conv.buyer_name || conv.participant_name || 'Khách TikTok',
-                    ),
-                    text: String(conv.latest_message?.content || 'Hội thoại từ TikTok Shop API'),
-                  })
-                }
-              } else if (json?.code !== undefined && json.code !== 0) {
-                apiError = `TikTok Open API (${json.code}): ${json.message || 'Chưa kéo được hội thoại'}`
-              }
-            } catch (err) {
-              apiError = err instanceof Error ? err.message : 'Lỗi kết nối TikTok Open API'
-            }
-          }
-          return send(response, 200, {
-            code: 0,
-            apiMessages,
-            webhookEvents: tiktokWebhookEvents,
-            apiError,
-          })
-        }
-      }
-      if (url.pathname === '/api/v1/webhooks/tiktokshop') {
-        if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
-          return send(response, 200, {
-            code: 0,
-            message: 'success',
-            events: tiktokWebhookEvents,
-          })
-        }
-        if (method === 'POST') {
-          const chunks = []
-          let bytes = 0
-          for await (const chunk of request) {
-            bytes += chunk.length
-            if (bytes > 262144) break
-            chunks.push(chunk)
-          }
-          const rawText = Buffer.concat(chunks).toString('utf8')
-          let payload = {}
-          try {
-            payload = rawText ? JSON.parse(rawText) : {}
-          } catch {
-            payload = { rawText }
-          }
-          const dataObj =
-            payload && typeof payload.data === 'object' && payload.data !== null ? payload.data : {}
-          const eventItem = {
-            id: `tt-wh-${Date.now()}-${tiktokWebhookEvents.length + 1}`,
-            receivedAt: now().toISOString(),
-            type: String(payload?.type ?? 'CUSTOMER_MESSAGE'),
-            shopId: String(
-              payload?.shop_id ??
-                dataObj.shop_id ??
-                url.searchParams.get('shop_id') ??
-                'tiktok-shop-01',
-            ),
-            customerName: String(
-              dataObj.buyer_name ??
-                dataObj.customer_name ??
-                payload?.customer_name ??
-                'Khách TikTok Live',
-            ),
-            text: String(
-              dataObj.content ??
-                dataObj.text ??
-                dataObj.message ??
-                payload?.text ??
-                (dataObj.order_id
-                  ? `Đơn hàng TikTok Shop #${dataObj.order_id} (${dataObj.order_status ?? 'UNPAID'})`
-                  : rawText.slice(0, 300) || 'Tin nhắn Webhook mới từ TikTok Shop Partner'),
-            ),
-            signature: String(
-              request.headers['authorization'] ??
-                request.headers['x-tts-signature'] ??
-                url.searchParams.get('sign') ??
-                'verified-tunnel-webhook',
-            ),
-          }
-          tiktokWebhookEvents.unshift(eventItem)
-          if (tiktokWebhookEvents.length > 50) tiktokWebhookEvents.length = 50
-          return send(response, 200, {
-            code: 0,
-            message: 'success',
-            received: eventItem,
           })
         }
       }

@@ -499,7 +499,7 @@ export function createInventory(db) {
   }
 
   const authorizePurchaseReceipt = (actor, document) => {
-    if (document.type !== 'receipt' || document.return_to_stock) return
+    if (document.type !== 'receipt' || document.return_to_stock || actor.openingStockImport) return
     const receipt = get(
       'SELECT purchase_order_id FROM purchase_order_receipts WHERE tenant_id=? AND document_id=?',
       actor.tenantId,
@@ -1079,7 +1079,13 @@ export function createInventory(db) {
   function execute(actor, action, input) {
     if (sales.supports(action)) return sales.execute(actor, action, input)
     const tenantId = actor.tenantId
-    if (action === 'sku.import') return importCatalog(db, actor, input, executeInTransaction)
+    if (action === 'sku.import')
+      return importCatalog(db, actor, input, (_actor, subAction, subInput) => {
+        const importActor = { ...actor, openingStockImport: true }
+        const subResult = execute(importActor, subAction, subInput)
+        audit(actor, subAction, subResult.id, subInput)
+        return subResult
+      })
     if (action === 'warehouse.create') {
       keys(input, ['code', 'name', 'address', 'active'])
       if (
@@ -1635,7 +1641,12 @@ export function createInventory(db) {
       const returning = own(input, 'returnToStock') ? bool(input.returnToStock, 'Nhập hàng trả') : 0
       if (returning && input.type !== 'receipt')
         fail('INVALID_INPUT', 'Nhập hàng trả chỉ dùng phiếu nhập.')
-      if (input.type === 'receipt' && !returning && !['owner', 'admin'].includes(actor.role))
+      if (
+        input.type === 'receipt' &&
+        !returning &&
+        !actor.openingStockImport &&
+        !['owner', 'admin'].includes(actor.role)
+      )
         fail(
           'PURCHASE_ORDER_REQUIRED',
           'Phiếu nhập mua phải được tạo từ đơn mua đã được kế toán duyệt.',

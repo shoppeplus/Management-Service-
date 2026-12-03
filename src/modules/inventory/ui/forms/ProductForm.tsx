@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
 import { Modal } from '../../../../components/shared'
 import { useI18n } from '../../../../i18n'
 import type { InventorySnapshot } from '../../types'

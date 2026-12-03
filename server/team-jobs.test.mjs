@@ -47,9 +47,9 @@ describe('Team hierarchy, product scopes, work jobs, and brute-force lockout', (
   it('enforces F0-only team assignment, single leader per member, and F1/F2 scoping', () => {
     const owner = seedUser('tenant-a', 'owner-a', 'owner')
     const leader1 = seedUser('tenant-a', 'leader-1', 'manager')
-    const leader2 = seedUser('tenant-a', 'leader-2', 'manager')
+    seedUser('tenant-a', 'leader-2', 'manager')
     const member1 = seedUser('tenant-a', 'member-1', 'staff')
-    const member2 = seedUser('tenant-a', 'member-2', 'staff')
+    seedUser('tenant-a', 'member-2', 'staff')
     seedUser('tenant-b', 'member-b', 'staff')
 
     expect(
@@ -64,6 +64,43 @@ describe('Team hierarchy, product scopes, work jobs, and brute-force lockout', (
     // Move member-1 back to leader-1 and assign member-2 to leader-2
     teamJobs.assignMemberToLeader(owner, { userId: 'member-1', leaderId: 'leader-1' })
     teamJobs.assignMemberToLeader(owner, { userId: 'member-2', leaderId: 'leader-2' })
+    db.prepare(
+      `INSERT INTO tiktokshop_accounts(
+        tenant_id,shop_id,ciphertext,nonce,auth_tag,account_name,created_at,updated_at
+      ) VALUES(?,?,?,?,?,?,?,?)`,
+    ).run(
+      'tenant-a',
+      'shop-visible',
+      'cipher',
+      'nonce',
+      'tag',
+      'Visible Shop',
+      currentTime.toISOString(),
+      currentTime.toISOString(),
+    )
+    db.prepare(
+      `INSERT INTO tiktokshop_user_assignments(
+        tenant_id,shop_id,user_id,assigned_by,created_at
+      ) VALUES(?,?,?,?,?)`,
+    ).run('tenant-a', 'shop-visible', 'member-1', owner.userId, currentTime.toISOString())
+    db.prepare(
+      `INSERT INTO tiktokshop_account_categories(
+        tenant_id,shop_id,category,assigned_by,created_at
+      ) VALUES(?,?,?,?,?)`,
+    ).run(
+      'tenant-a',
+      'shop-visible',
+      'Mỹ phẩm',
+      owner.userId,
+      currentTime.toISOString(),
+    )
+    expect(teamJobs.getMyScope(leader1)).toMatchObject({
+      tier: 'F1',
+      teamMemberIds: ['member-1'],
+      userIds: ['leader-1', 'member-1'],
+      categories: ['Mỹ phẩm'],
+      shopIds: ['shop-visible'],
+    })
 
     // Leader 1 only sees member-1
     expect(teamJobs.listTeamAssignments(leader1).assignments.map((a) => a.userId)).toEqual([
@@ -96,13 +133,21 @@ describe('Team hierarchy, product scopes, work jobs, and brute-force lockout', (
     const owner = seedUser('tenant-a', 'owner-a', 'owner')
     const leader1 = seedUser('tenant-a', 'leader-1', 'manager')
     const member1 = seedUser('tenant-a', 'member-1', 'staff')
-    const member2 = seedUser('tenant-a', 'member-2', 'staff')
+    seedUser('tenant-a', 'member-2', 'staff')
+    seedUser('tenant-a', 'member-3', 'staff')
 
     teamJobs.assignMemberToLeader(owner, { userId: 'member-1', leaderId: 'leader-1' })
+    teamJobs.assignMemberToLeader(owner, { userId: 'member-3', leaderId: 'leader-1' })
     const savedScopes = teamJobs.setUserProductScopes(owner, 'leader-1', {
       categories: ['Phones', 'phones', 'Tablets'],
     })
     expect(savedScopes.categories).toEqual(['Phones', 'Tablets'])
+    teamJobs.setUserProductScopes(owner, 'member-3', { categories: ['Tablets'] })
+    expect(teamJobs.getMyScope(leader1)).toMatchObject({
+      teamMemberIds: ['member-1', 'member-3'],
+      userIds: ['leader-1', 'member-1', 'member-3'],
+      categories: ['Phones', 'Tablets'],
+    })
     expect(() =>
       teamJobs.setUserProductScopes(leader1, 'member-1', { categories: ['Phones'] }),
     ).toThrow(/quản trị viên/i)
@@ -199,7 +244,14 @@ describe('Team hierarchy, product scopes, work jobs, and brute-force lockout', (
     expect(handled).toBe(true)
     expect(responseStatus).toBe(200)
     expect(responseBody).toEqual({
-      scope: { tier: 'F0', isTenantWide: true, teamMemberIds: [], categories: [] },
+      scope: {
+        tier: 'F0',
+        isTenantWide: true,
+        teamMemberIds: [],
+        categories: [],
+        userIds: ['owner-a'],
+        shopIds: [],
+      },
     })
   })
 

@@ -48,6 +48,123 @@ afterEach(() => {
 })
 
 describe('SQLite business data', () => {
+  it('imports TikTok Shop Customer Service messages idempotently and scopes replies to assigned Shops', () => {
+    const { db, actor, business } = fixture()
+    const timestamp = new Date('2026-03-16T10:00:00.000Z').toISOString()
+    db.prepare(
+      `INSERT INTO tiktokshop_accounts(
+        tenant_id,shop_id,ciphertext,nonce,auth_tag,account_name,created_at,updated_at
+      ) VALUES(?,?,'cipher','nonce','tag',?,?,?)`,
+    ).run(actor.tenantId, 'shop-1', 'Connected Shop', timestamp, timestamp)
+
+    const imported = business.importTikTokShopMessages(actor, 'shop-1', [
+      {
+        conversationId: 'remote-conversation-1',
+        buyerId: 'buyer-1',
+        buyerName: 'Mai Anh',
+        messages: [
+          { id: 'remote-message-1', role: 'buyer', text: 'Xin chào shop', sentAt: timestamp },
+          { id: 'remote-message-2', role: 'seller', text: 'Chào bạn', sentAt: timestamp },
+        ],
+      },
+    ])
+    const conversation = db
+      .prepare('SELECT id,shop_id,unread FROM conversations WHERE tenant_id=?')
+      .get(actor.tenantId)
+
+    expect(imported).toEqual({
+      importedConversations: 1,
+      importedMessages: 2,
+      skippedConversations: 0,
+    })
+    expect(conversation).toMatchObject({ shop_id: 'shop-1', unread: 1 })
+    expect(
+      db
+        .prepare(
+          'SELECT external_id,type,origin FROM messages WHERE tenant_id=? AND conversation_id=? ORDER BY external_id',
+        )
+        .all(actor.tenantId, conversation.id),
+    ).toEqual([
+      { external_id: 'remote-message-1', type: 'incoming', origin: 'human' },
+      { external_id: 'remote-message-2', type: 'outgoing', origin: 'human' },
+    ])
+    const adminId = randomUUID()
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      adminId,
+      actor.tenantId,
+      'Test Admin',
+      'admin',
+    )
+    expect(
+      business.importTikTokShopMessages(
+        { tenantId: actor.tenantId, userId: adminId, role: 'admin' },
+        'shop-1',
+        [],
+      ),
+    ).toEqual({
+      importedConversations: 0,
+      importedMessages: 0,
+      skippedConversations: 0,
+    })
+    expect(
+      business.importTikTokShopMessages(actor, 'shop-1', [
+        {
+          conversationId: 'remote-conversation-1',
+          buyerId: 'buyer-1',
+          buyerName: 'Mai Anh',
+          messages: [
+            { id: 'remote-message-1', role: 'buyer', text: 'Xin chào shop', sentAt: timestamp },
+            { id: 'remote-message-2', role: 'seller', text: 'Chào bạn', sentAt: timestamp },
+          ],
+        },
+      ]),
+    ).toEqual({
+      importedConversations: 0,
+      importedMessages: 0,
+      skippedConversations: 0,
+    })
+    expect(
+      db
+        .prepare('SELECT unread FROM conversations WHERE tenant_id=? AND id=?')
+        .get(actor.tenantId, conversation.id).unread,
+    ).toBe(1)
+
+    const memberId = randomUUID()
+    const unassignedId = randomUUID()
+    for (const [userId, name] of [
+      [memberId, 'Assigned Member'],
+      [unassignedId, 'Unassigned Member'],
+    ]) {
+      db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+        userId,
+        actor.tenantId,
+        name,
+        'staff',
+      )
+    }
+    db.prepare(
+      `INSERT INTO tiktokshop_user_assignments(tenant_id,shop_id,user_id,assigned_by,created_at)
+       VALUES(?,?,?,?,?)`,
+    ).run(actor.tenantId, 'shop-1', memberId, actor.userId, timestamp)
+    const assignedMember = { tenantId: actor.tenantId, userId: memberId, role: 'staff' }
+    const unassignedMember = { tenantId: actor.tenantId, userId: unassignedId, role: 'staff' }
+    expect(business.getTikTokShopReplyTarget(assignedMember, conversation.id)).toEqual({
+      shopId: 'shop-1',
+      remoteConversationId: 'remote-conversation-1',
+    })
+    expect(() => business.getTikTokShopReplyTarget(unassignedMember, conversation.id)).toThrow(
+      'Không tìm thấy hội thoại.',
+    )
+    business.claimTikTokShopConversation(assignedMember, conversation.id)
+    expect(
+      business.recordTikTokShopReply(assignedMember, conversation.id, {
+        text: 'Mình hỗ trợ bạn nhé',
+        messageId: 'remote-reply-1',
+        sentAt: timestamp,
+      }),
+    ).toMatchObject({ id: conversation.id })
+  })
+
   it('creates a canonical customer and stock-backed order atomically', () => {
     const { db, actor, inventory, business, warehouseId, skuId } = fixture()
     const customer = business.createCustomer(actor, {
@@ -95,7 +212,7 @@ describe('SQLite business data', () => {
     ).toBeGreaterThan(0)
   })
 
-  it('persists internal notes and ticket comments while rejecting unsent live replies', () => {
+  it('persists internal notes and ticket comments while rejecting unsent live replies', async () => {
     const { db, actor, business } = fixture()
     const customer = business.createCustomer(actor, {
       name: 'Customer Two',
@@ -116,18 +233,18 @@ describe('SQLite business data', () => {
       status: 'pending',
       tags: ['Follow up'],
     })
-    const noted = business.sendMessage(actor, 'conversation-one', {
+    const noted = await business.sendMessage(actor, 'conversation-one', {
       type: 'note',
       text: 'Call customer tomorrow.',
     })
     expect(noted.status).toBe('pending')
     expect(noted.messages[0]).toMatchObject({ type: 'note', text: 'Call customer tomorrow.' })
-    expect(() =>
+    await expect(
       business.sendMessage(actor, 'conversation-one', {
         type: 'outgoing',
         text: 'We will help.',
       }),
-    ).toThrow(/Chưa có adapter gửi tin thật/)
+    ).rejects.toThrow(/Chưa có adapter gửi tin thật/)
 
     const snapshot = business.createTicket(actor, {
       customerId: customer.id,
@@ -210,5 +327,452 @@ describe('SQLite business data', () => {
     expect(() => business.updateCustomer(actor, 'not-this-tenant', { name: 'Other' })).toThrow(
       /Không tìm thấy khách hàng/,
     )
+  })
+
+  it('limits non-admin inbox and operations snapshots to assigned product categories', async () => {
+    const { db, actor, business, inventory, warehouseId, skuId } = fixture()
+    const allowedSkuId = skuId
+    const otherSkuId = inventory.command(
+      actor,
+      'sku.create',
+      { sku: 'SKU-HOME', name: 'Home item', price: 250000, reorderPoint: 0 },
+      randomUUID(),
+    ).result.id
+    db.prepare('UPDATE inventory_skus SET category=? WHERE tenant_id=? AND id=?').run(
+      'Camera & An ninh',
+      actor.tenantId,
+      allowedSkuId,
+    )
+    db.prepare('UPDATE inventory_skus SET category=? WHERE tenant_id=? AND id=?').run(
+      'Đồ gia dụng',
+      actor.tenantId,
+      otherSkuId,
+    )
+
+    const allowedCustomer = business.createCustomer(actor, {
+      name: 'Electronics Customer',
+      phone: '',
+      email: '',
+      company: '',
+      membership: 'Standard',
+      location: '',
+    })
+    const otherCustomer = business.createCustomer(actor, {
+      name: 'Home Customer',
+      phone: '',
+      email: '',
+      company: '',
+      membership: 'Standard',
+      location: '',
+    })
+    const now = new Date().toISOString()
+    const insertConversation = (id, customerId, subject) =>
+      db
+        .prepare(
+          `INSERT INTO conversations(
+          id,tenant_id,customer_id,channel,subject,last_message_at,due_at,created_at,updated_at
+        ) VALUES(?,?,?,'livechat',?,?,?,?,?)`,
+        )
+        .run(id, actor.tenantId, customerId, subject, now, now, now, now)
+    insertConversation('conversation-electronics', allowedCustomer.id, 'Camera bảo hành')
+    insertConversation('conversation-home', otherCustomer.id, 'Bình gốm')
+    insertConversation('conversation-custom-category', allowedCustomer.id, 'Rau sạch')
+    db.prepare('UPDATE conversations SET tags_json=? WHERE tenant_id=? AND id=?').run(
+      JSON.stringify(['Thực phẩm']),
+      actor.tenantId,
+      'conversation-custom-category',
+    )
+
+    const makeOrder = (customerId, items) =>
+      business
+        .createOrder(actor, {
+          customerId,
+          items,
+          discount: 0,
+          shippingFee: 0,
+          paymentMethod: 'cod',
+          shippingAddress: '12 Cầu Giấy, Hà Nội',
+          recipientName: 'Test Customer',
+          recipientPhone: '0903456789',
+          note: '',
+          warehouseId,
+        })
+        .orders.at(-1)
+    const allowedOrder = makeOrder(allowedCustomer.id, [{ productId: allowedSkuId, quantity: 1 }])
+    makeOrder(otherCustomer.id, [{ productId: otherSkuId, quantity: 1 }])
+    makeOrder(allowedCustomer.id, [
+      { productId: allowedSkuId, quantity: 1 },
+      { productId: otherSkuId, quantity: 1 },
+    ])
+
+    const scopedUserId = randomUUID()
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      scopedUserId,
+      actor.tenantId,
+      'Scoped Staff',
+      'staff',
+    )
+    db.prepare(
+      'INSERT INTO user_product_scopes(id,tenant_id,user_id,category,assigned_by,created_at) VALUES(?,?,?,?,?,?)',
+    ).run(randomUUID(), actor.tenantId, scopedUserId, 'Điện tử', actor.userId, now)
+    db.prepare(
+      'INSERT INTO user_product_scopes(id,tenant_id,user_id,category,assigned_by,created_at) VALUES(?,?,?,?,?,?)',
+    ).run(randomUUID(), actor.tenantId, scopedUserId, 'Thực phẩm', actor.userId, now)
+    db.prepare('UPDATE customer_profiles SET owner_id=? WHERE tenant_id=? AND customer_id=?').run(
+      scopedUserId,
+      actor.tenantId,
+      allowedCustomer.id,
+    )
+    const scopedActor = { tenantId: actor.tenantId, userId: scopedUserId, role: 'staff' }
+
+    expect(
+      business.inbox(scopedActor).conversations.map((conversation) => conversation.id),
+    ).toEqual(['conversation-custom-category', 'conversation-electronics'])
+    const scopedSnapshot = business.operations(scopedActor)
+    expect(scopedSnapshot.products.map((product) => product.id)).toEqual([allowedSkuId])
+    expect(scopedSnapshot.orders.map((order) => order.id)).toEqual([allowedOrder.id])
+    expect(scopedSnapshot.customerProfiles.map((profile) => profile.customerId)).toEqual([
+      allowedCustomer.id,
+    ])
+
+    const managerId = randomUUID()
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      managerId,
+      actor.tenantId,
+      'Team Manager',
+      'manager',
+    )
+    db.prepare(
+      'INSERT INTO user_assignments(id,tenant_id,user_id,leader_id,assigned_by,created_at) VALUES(?,?,?,?,?,?)',
+    ).run(randomUUID(), actor.tenantId, scopedUserId, managerId, actor.userId, now)
+    const managerActor = { tenantId: actor.tenantId, userId: managerId, role: 'manager' }
+    expect(
+      business.inbox(managerActor).conversations.map((conversation) => conversation.id),
+    ).toEqual(['conversation-custom-category', 'conversation-electronics'])
+    expect(
+      business.updateConversation(managerActor, 'conversation-electronics', {
+        tags: ['Ngắt chuỗi'],
+      }).tags,
+    ).toEqual(['Ngắt chuỗi'])
+    expect(() =>
+      business.updateConversation(managerActor, 'conversation-electronics', { status: 'pending' }),
+    ).toThrow('Bạn không có quyền')
+    await expect(
+      business.sendMessage(managerActor, 'conversation-electronics', {
+        type: 'outgoing',
+        text: 'I should not be able to send this.',
+      }),
+    ).rejects.toThrow('Chưa có adapter gửi tin thật')
+    expect(business.operations(managerActor).products.map((product) => product.id)).toEqual([
+      allowedSkuId,
+    ])
+    expect(business.operations(managerActor).orders.map((order) => order.id)).toEqual([
+      allowedOrder.id,
+    ])
+
+    const scopedOrder = business
+      .createOrder(scopedActor, {
+        customerId: allowedCustomer.id,
+        conversationId: 'conversation-electronics',
+        warehouseId,
+        items: [{ productId: allowedSkuId, quantity: 1 }],
+        discount: 0,
+        shippingFee: 0,
+        paymentMethod: 'cod',
+        shippingAddress: '12 Cầu Giấy, Hà Nội',
+        recipientName: 'Electronics Customer',
+        recipientPhone: '0903456789',
+        note: '',
+      })
+      .orders.find((order) => order.id !== allowedOrder.id)
+    expect(scopedOrder).toBeDefined()
+    const updatedConversation = await business.sendMessage(
+      scopedActor,
+      'conversation-electronics',
+      { type: 'note', text: 'Customer also asked about serum.' },
+    )
+    expect(updatedConversation.id).toBe('conversation-electronics')
+    expect(() =>
+      business.updateConversation(scopedActor, 'conversation-home', { status: 'pending' }),
+    ).toThrow('Không tìm thấy hội thoại.')
+    await expect(
+      business.sendMessage(scopedActor, 'conversation-home', {
+        type: 'note',
+        text: 'This conversation is outside the assigned category.',
+      }),
+    ).rejects.toThrow('Không tìm thấy hội thoại.')
+    expect(
+      db
+        .prepare('SELECT COUNT(*) AS count FROM messages WHERE tenant_id=? AND conversation_id=?')
+        .get(actor.tenantId, 'conversation-home').count,
+    ).toBe(0)
+
+    expect(business.inbox(actor).conversations).toHaveLength(3)
+    expect(business.operations(actor).products).toHaveLength(2)
+
+    const unscopedUserId = randomUUID()
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      unscopedUserId,
+      actor.tenantId,
+      'Unscoped Staff',
+      'staff',
+    )
+    const unscopedActor = { tenantId: actor.tenantId, userId: unscopedUserId, role: 'staff' }
+    expect(business.inbox(unscopedActor).conversations).toEqual([])
+    expect(business.operations(unscopedActor).products).toEqual([])
+    expect(business.operations(unscopedActor).orders).toEqual([])
+
+    const teamSnapshot = business.teamOperations(managerActor)
+    expect(teamSnapshot.inbox.conversations.map((conversation) => conversation.id).sort()).toEqual([
+      'conversation-custom-category',
+    ])
+    expect(teamSnapshot.inbox.customers.map((customer) => customer.id)).toEqual([
+      allowedCustomer.id,
+    ])
+    expect(teamSnapshot.inbox.agents.map((agent) => agent.id)).not.toContain(unscopedUserId)
+    expect(teamSnapshot.inbox.connections).toBeUndefined()
+    expect(teamSnapshot.operations.products.map((product) => product.id)).toEqual([allowedSkuId])
+    expect(teamSnapshot.operations.orders.map((order) => order.id).sort()).toEqual(
+      [allowedOrder.id, scopedOrder.id].sort(),
+    )
+    expect(
+      teamSnapshot.operations.orders.find((order) => order.id === scopedOrder.id),
+    ).not.toHaveProperty('conversationId')
+    expect(() => business.teamOperations(actor)).toThrow('Chỉ Leader')
+  })
+
+  it('scopes Inbox snapshots and mutations by assigned product names and SKUs', async () => {
+    const { db, actor, business, skuId } = fixture()
+    db.prepare('UPDATE inventory_skus SET sku=?,name=?,category=? WHERE tenant_id=? AND id=?').run(
+      'RICE-001',
+      'Gạo hữu cơ sạch',
+      'Thực phẩm',
+      actor.tenantId,
+      skuId,
+    )
+    const customer = business.createCustomer(actor, {
+      name: 'Food Customer',
+      phone: '',
+      email: '',
+      company: '',
+      membership: 'Standard',
+      location: '',
+    })
+
+    const now = new Date().toISOString()
+    const insertConversation = (id, subject) =>
+      db
+        .prepare(
+          `INSERT INTO conversations(
+          id,tenant_id,customer_id,channel,subject,last_message_at,due_at,created_at,updated_at
+        ) VALUES(?,?,?,'livechat',?,?,?,?,?)`,
+        )
+        .run(id, actor.tenantId, customer.id, subject, now, now, now, now)
+    insertConversation('conversation-by-sku', 'Please help with RICE-001')
+    insertConversation('conversation-by-name', 'Need help with Gạo hữu cơ sạch')
+    insertConversation('conversation-out-of-scope', 'General account support')
+
+    const scopedUserId = randomUUID()
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      scopedUserId,
+      actor.tenantId,
+      'Food Staff',
+      'staff',
+    )
+    db.prepare(
+      'INSERT INTO user_product_scopes(id,tenant_id,user_id,category,assigned_by,created_at) VALUES(?,?,?,?,?,?)',
+    ).run(randomUUID(), actor.tenantId, scopedUserId, 'Thực phẩm', actor.userId, now)
+    const scopedActor = { tenantId: actor.tenantId, userId: scopedUserId, role: 'staff' }
+
+    expect(
+      business.inbox(scopedActor).conversations.map((conversation) => conversation.id),
+    ).toEqual(['conversation-by-name', 'conversation-by-sku'])
+    expect(
+      business.updateConversation(scopedActor, 'conversation-by-sku', { priority: 'high' }),
+    ).toMatchObject({ id: 'conversation-by-sku', priority: 'high' })
+    await expect(
+      business.sendMessage(scopedActor, 'conversation-by-name', {
+        type: 'note',
+        text: 'Product-related internal note.',
+      }),
+    ).resolves.toMatchObject({ id: 'conversation-by-name' })
+    expect(() =>
+      business.updateConversation(scopedActor, 'conversation-out-of-scope', {
+        priority: 'high',
+      }),
+    ).toThrow('Không tìm thấy hội thoại.')
+  })
+
+  it('limits TikTok conversations to explicitly assigned Shop accounts', () => {
+    const { db, actor, business } = fixture()
+    const timestamp = new Date().toISOString()
+    const customer = business.createCustomer(actor, {
+      name: 'TikTok Customer',
+      phone: '+84 901 234 567',
+      email: '',
+      company: '',
+      membership: 'Standard',
+      location: 'Hanoi',
+    })
+    const memberId = randomUUID()
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      memberId,
+      actor.tenantId,
+      'TikTok Member',
+      'staff',
+    )
+    for (const shopId of ['shop-assigned', 'shop-unassigned'])
+      db.prepare(
+        `INSERT INTO tiktokshop_accounts(
+          tenant_id,shop_id,ciphertext,nonce,auth_tag,account_name,created_at,updated_at
+        ) VALUES(?,?,?,?,?,?,?,?)`,
+      ).run(actor.tenantId, shopId, 'cipher', 'nonce', 'tag', shopId, timestamp, timestamp)
+    db.prepare(
+      `INSERT INTO tiktokshop_user_assignments(
+        tenant_id,shop_id,user_id,assigned_by,created_at
+      ) VALUES(?,?,?,?,?)`,
+    ).run(actor.tenantId, 'shop-assigned', memberId, actor.userId, timestamp)
+    const insertConversation = (id, shopId) =>
+      db
+        .prepare(
+          `INSERT INTO conversations(
+            id,tenant_id,customer_id,channel,shop_id,assignee_id,subject,
+            last_message_at,due_at,created_at,updated_at
+          ) VALUES(?,?,?,'tiktok',?,?,?,?,?,?,?)`,
+        )
+        .run(
+          id,
+          actor.tenantId,
+          customer.id,
+          shopId,
+          memberId,
+          id,
+          timestamp,
+          timestamp,
+          timestamp,
+          timestamp,
+        )
+    insertConversation('conversation-assigned-shop', 'shop-assigned')
+    insertConversation('conversation-other-shop', 'shop-unassigned')
+    const member = { tenantId: actor.tenantId, userId: memberId, role: 'staff' }
+
+    expect(
+      business.inbox(member).conversations.map((conversation) => conversation.shopId),
+    ).toEqual(['shop-assigned'])
+    expect(() =>
+      business.updateConversation(member, 'conversation-other-shop', { status: 'pending' }),
+    ).toThrow('Không tìm thấy hội thoại.')
+  })
+
+  it('scopes Shop products and orders to assigned Shops and their tagged categories', () => {
+    const { db, actor, business, skuId, warehouseId } = fixture()
+    const timestamp = new Date().toISOString()
+    const memberId = randomUUID()
+    const otherSkuId = randomUUID()
+    const member = { tenantId: actor.tenantId, userId: memberId, role: 'staff' }
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      memberId,
+      actor.tenantId,
+      'Shop Member',
+      'staff',
+    )
+    db.prepare(
+      'UPDATE inventory_skus SET category=? WHERE tenant_id=? AND id=?',
+    ).run('Mỹ phẩm', actor.tenantId, skuId)
+    db.prepare(
+      `INSERT INTO inventory_skus(
+        id,tenant_id,sku,name,category,price,price_known,created_at
+      ) VALUES(?,?,?,?,?,?,1,?)`,
+    ).run(otherSkuId, actor.tenantId, 'SHOP-2-SKU', 'Other Shop Serum', 'Mỹ phẩm', 120000, timestamp)
+
+    for (const shopId of ['shop-one', 'shop-two']) {
+      db.prepare(
+        `INSERT INTO tiktokshop_accounts(
+          tenant_id,shop_id,ciphertext,nonce,auth_tag,account_name,created_at,updated_at
+        ) VALUES(?,?,?,?,?,?,?,?)`,
+      ).run(actor.tenantId, shopId, 'cipher', 'nonce', 'tag', shopId, timestamp, timestamp)
+      db.prepare(
+        `INSERT INTO tiktokshop_shop_registry(
+          tenant_id,shop_id,shop_name,first_connected_at,last_connected_at
+        ) VALUES(?,?,?,?,?)`,
+      ).run(actor.tenantId, shopId, shopId, timestamp, timestamp)
+      db.prepare(
+        `INSERT INTO tiktokshop_account_categories(
+          tenant_id,shop_id,category,assigned_by,created_at
+        ) VALUES(?,?,?,?,?)`,
+      ).run(actor.tenantId, shopId, 'Mỹ phẩm', actor.userId, timestamp)
+    }
+    db.prepare(
+      `INSERT INTO tiktokshop_user_assignments(
+        tenant_id,shop_id,user_id,assigned_by,created_at
+      ) VALUES(?,?,?,?,?)`,
+    ).run(actor.tenantId, 'shop-one', memberId, actor.userId, timestamp)
+    for (const [shopId, productId] of [
+      ['shop-one', skuId],
+      ['shop-two', otherSkuId],
+    ])
+      db.prepare(
+        `INSERT INTO tiktokshop_product_assignments(
+          tenant_id,shop_id,sku_id,assigned_by,created_at
+        ) VALUES(?,?,?,?,?)`,
+      ).run(actor.tenantId, shopId, productId, actor.userId, timestamp)
+
+    const customer = business.createCustomer(actor, {
+      name: 'TikTok Shop Customer',
+      phone: '+84 901 234 567',
+      email: '',
+      company: '',
+      membership: 'Standard',
+      location: 'Hanoi',
+    })
+    db.prepare(
+      `INSERT INTO conversations(
+        id,tenant_id,customer_id,channel,shop_id,assignee_id,subject,
+        last_message_at,due_at,created_at,updated_at
+      ) VALUES(?,?,?,'tiktok',?,?,?, ?,?,?,?)`,
+    ).run(
+      'shop-one-conversation',
+      actor.tenantId,
+      customer.id,
+      'shop-one',
+      memberId,
+      'Shop product question',
+      timestamp,
+      timestamp,
+      timestamp,
+      timestamp,
+    )
+    expect(business.operations(member).products.map((product) => product.id)).toEqual([skuId])
+    const createShopOrder = (orderActor, sourceShopId, productId, conversationId = undefined) =>
+      business.createOrder(orderActor, {
+        customerId: customer.id,
+        warehouseId,
+        sourceShopId,
+        conversationId,
+        items: [{ productId, quantity: 1 }],
+        discount: 0,
+        shippingFee: 0,
+        paymentMethod: 'cod',
+        shippingAddress: '1 Hanoi Street',
+        recipientName: customer.name,
+        recipientPhone: customer.phone,
+        note: '',
+      })
+    const memberOrder = createShopOrder(
+      member,
+      undefined,
+      skuId,
+      'shop-one-conversation',
+    ).orders[0]
+    const otherOrder = createShopOrder(actor, 'shop-two', otherSkuId).orders[0]
+
+    expect(memberOrder).toMatchObject({ sourceShopId: 'shop-one' })
+    expect(business.operations(member).orders.map((order) => order.id)).toEqual([memberOrder.id])
+    expect(() =>
+      business.changeOrderStatus(member, otherOrder.id, { status: 'confirmed' }),
+    ).toThrow('Không tìm thấy đơn hàng.')
+    expect(() =>
+      createShopOrder(member, 'shop-two', otherSkuId),
+    ).toThrow('Đơn hàng không thuộc Shop được giao.')
   })
 })

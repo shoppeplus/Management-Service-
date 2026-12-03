@@ -65,7 +65,7 @@ npm run server:inventory
 npm run dev
 ```
 
-Tạo tài khoản tại `/register` rồi đăng nhập bằng owner/admin. API mặc định chạy tại `http://127.0.0.1:3001`; Vite chuyển tiếp các yêu cầu `/api/v1` trong môi trường phát triển.
+Tạo tài khoản tại `/register` rồi đăng nhập bằng owner/admin. API mặc định chạy tại `http://127.0.0.1:3002`; Vite chuyển tiếp các yêu cầu `/api/v1` trong môi trường phát triển.
 
 ### Cấu hình AI và kết nối
 
@@ -77,7 +77,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 
 Giữ khóa này bí mật và ổn định; nếu thay đổi, máy chủ không thể giải mã credentials đã lưu. Có thể cấu hình Gemini và Telegram bằng biến môi trường phía máy chủ tương ứng.
 
-Shopee, Lazada và TikTok Shop hiện hỗ trợ nhập credentials, kiểm tra API seller chỉ đọc, lưu và ngắt kết nối. Luồng OAuth/callback, tự làm mới token và đồng bộ đơn hàng/sản phẩm chưa được triển khai.
+TikTok Shop hỗ trợ OAuth seller thật và lưu nhiều shop theo tenant. Cần cấu hình `TIKTOK_SHOP_APP_KEY`, `TIKTOK_SHOP_APP_SECRET`, `TIKTOK_SHOP_SERVICE_ID`, `TIKTOK_SHOP_REDIRECT_URI` cùng `INTEGRATION_ENCRYPTION_KEY` ở API server; callback HTTPS phải được đăng ký chính xác trong TikTok Shop Partner Center. OAuth token được mã hóa ở backend, không trả về trình duyệt. Tự làm mới token và đồng bộ hội thoại/đơn hàng/sản phẩm chưa được triển khai. Shopee và Lazada hiện hỗ trợ nhập credentials, kiểm tra API seller chỉ đọc, lưu và ngắt kết nối.
 
 ## Triển khai
 

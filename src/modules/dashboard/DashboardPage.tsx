@@ -1,35 +1,27 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
-  BarChart3,
   CalendarDays,
   CheckCheck,
   ChevronRight,
   CircleAlert,
   Clock3,
   Headphones,
-  Inbox,
   ListChecks,
-  MessageSquare,
-  Minus,
   Package,
   Plus,
   RefreshCw,
   ShoppingBag,
   Sparkles,
   Truck,
-  Users,
   Wallet,
   X,
 } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { ChannelIcon } from '../../components/shared'
+import EmployeeOverviewPanel from '../../components/EmployeeOverviewPanel'
 import { useI18n } from '../../i18n'
-import { CHANNELS } from '../../lib/inbox'
+import { APP_MODE } from '../../services/inboxService'
 import { useOperations } from '../../lib/operationsContext'
 import { dateTime, money } from '../../lib/operationDomain'
 import { operationLabel } from '../../lib/operationLabels'
@@ -41,37 +33,75 @@ import type { DashboardPeriod } from '../../lib/dashboardMetrics'
 import {
   PRODUCT_CATEGORY_TREE,
   formatVndInteger,
-  matchesCategoryFilter,
+  productCategoryTreeFromProducts,
 } from '../../lib/productCategories'
 import {
   filterScopedCategoryTree,
   isConversationInCategoryScope,
   useUserCategoryScope,
 } from '../../lib/useUserCategoryScope'
+import { filterDashboardOperations } from './domain'
 import './dashboard.css'
-
-type Dashboard = ReturnType<typeof buildDashboard>
 
 import { Comparison, NoData, Panel, TrendChart } from './ui/DashboardCharts'
 
 export default function DashboardPage() {
   const { inbox, data, refresh, notify, busy } = useOperations()
-  const { t, locale, label } = useI18n()
+  const { t, locale } = useI18n()
   const access = useAppAccess()
   const categoryScope = useUserCategoryScope()
+  const categoryTree = useMemo(
+    () =>
+      APP_MODE === 'live' ? productCategoryTreeFromProducts(data.products) : PRODUCT_CATEGORY_TREE,
+    [data.products],
+  )
   const visibleCategoryTree = useMemo(
-    () => filterScopedCategoryTree(PRODUCT_CATEGORY_TREE, categoryScope),
-    [categoryScope],
+    () => filterScopedCategoryTree(categoryTree, categoryScope),
+    [categoryScope, categoryTree],
   )
   const scopedInbox = useMemo(() => {
     if (categoryScope.isTenantWide) return inbox
     return {
       ...inbox,
       conversations: inbox.conversations.filter((conv) =>
-        isConversationInCategoryScope(conv, categoryScope),
+        isConversationInCategoryScope(conv, categoryScope, categoryTree),
       ),
     }
-  }, [categoryScope, inbox])
+  }, [categoryScope, categoryTree, inbox])
+  const scopedData = useMemo(
+    () =>
+      filterDashboardOperations(data, {
+        isTenantWide: categoryScope.isTenantWide,
+        categories: categoryScope.categories,
+        userIds: categoryScope.userIds,
+        conversationIds: scopedInbox.conversations.map((conversation) => conversation.id),
+        customerIds: [
+          ...new Set(scopedInbox.conversations.map((conversation) => conversation.customerId)),
+        ],
+      }),
+    [categoryScope, data, scopedInbox],
+  )
+  const categorySummaries = useMemo(() => {
+    const summaryTree =
+      APP_MODE === 'live'
+        ? productCategoryTreeFromProducts(scopedData.products)
+        : visibleCategoryTree
+    return summaryTree.map((category) => ({
+      id: category.id,
+      name: category.name,
+      englishName: category.englishName,
+      subcategories: category.children.map((child) => ({
+        name: child.name,
+        englishName: child.englishName,
+      })),
+      products: category.products.map((product) => ({
+        id: product.id,
+        name: product.name,
+        sku: product.sku,
+        price: product.priceVnd,
+      })),
+    }))
+  }, [scopedData.products, visibleCategoryTree])
   const [days, setDays] = useState<DashboardPeriod>(30)
   const [now, setNow] = useState(() => new Date())
   const [updatedAt, setUpdatedAt] = useState(() => new Date())
@@ -88,8 +118,8 @@ export default function DashboardPage() {
     }
   }, [])
   const overview = useMemo(
-    () => buildDashboard(scopedInbox, data, days, now),
-    [scopedInbox, data, days, now],
+    () => buildDashboard(scopedInbox, scopedData, days, now),
+    [scopedInbox, scopedData, days, now],
   )
   const count = (value: number) => value.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB')
   const displayDate = (value: string) =>
@@ -140,36 +170,8 @@ export default function DashboardPage() {
       tone: 'blue',
       formatter: count,
     },
-    {
-      key: 'incomingMessages' as const,
-      title: t('Tin nhắn đến', 'Incoming messages'),
-      hint: t('Chỉ tin nhắn từ khách hàng', 'Customer messages only'),
-      icon: MessageSquare,
-      tone: 'amber',
-      formatter: count,
-    },
-    {
-      key: 'activeCustomers' as const,
-      title: t('Khách hàng tương tác', 'Engaged customers'),
-      hint: t('Có gửi tin nhắn trong kỳ', 'Sent a message in the period'),
-      icon: Users,
-      tone: 'green',
-      formatter: count,
-    },
   ]
   const workload = [
-    {
-      label: t('Hội thoại đang mở', 'Active conversations'),
-      value: overview.workload.openConversations,
-      detail: t(
-        `${overview.workload.unreadConversations} chưa đọc · ${overview.workload.unassignedConversations} chưa phân công`,
-        `${overview.workload.unreadConversations} unread · ${overview.workload.unassignedConversations} unassigned`,
-      ),
-      icon: Inbox,
-      href: '/inbox',
-      module: 'Inbox',
-      tone: 'purple',
-    },
     {
       label: t('Đơn cần xử lý', 'Orders to process'),
       value: overview.workload.ordersToProcess,
@@ -202,15 +204,10 @@ export default function DashboardPage() {
     },
   ]
   const visibleWorkload = workload.filter(({ module }) => canAccessModule(module, access))
-  const visibleAttention = overview.attention.filter((item) =>
-    canAccessModule(
-      item.kind === 'conversation'
-        ? 'Inbox'
-        : item.kind === 'ticket'
-          ? 'Customer Care'
-          : 'Logistics',
-      access,
-    ),
+  const visibleAttention = overview.attention.filter(
+    (item) =>
+      item.kind !== 'conversation' &&
+      canAccessModule(item.kind === 'ticket' ? 'Customer Care' : 'Logistics', access),
   )
   const attentionLabels = {
     overdue: t('Quá hạn', 'Overdue'),
@@ -218,11 +215,8 @@ export default function DashboardPage() {
     unread: t('Chưa đọc', 'Unread'),
     exception: t('Sự cố giao hàng', 'Delivery exception'),
   }
-  const attentionIcons = { conversation: MessageSquare, ticket: Headphones, shipment: Truck }
-  const channelTotal = overview.channels.reduce((sum, channel) => sum + channel.messages, 0)
   const orderStatusTotal = overview.orderStatuses.reduce((sum, item) => sum + item.count, 0)
   const maximumQuantity = Math.max(1, ...overview.topProducts.map((product) => product.quantity))
-  const maximumWork = Math.max(1, ...overview.agents.map((agent) => agent.open))
 
   return (
     <main className="dashboard-page" aria-label={t('Tổng quan kinh doanh', 'Business overview')}>
@@ -261,6 +255,14 @@ export default function DashboardPage() {
           )}
         </div>
       </header>
+      {categoryScope.error && (
+        <div className="dashboard-refresh-error" role="alert">
+          {t(
+            'Không thể tải phạm vi tài khoản. Hãy tải lại trang để thử lại.',
+            'Unable to load account scope. Reload the page to try again.',
+          )}
+        </div>
+      )}
       <div className="dashboard-filter-bar">
         <div
           className="dashboard-period-filter"
@@ -336,6 +338,7 @@ export default function DashboardPage() {
           </article>
         ))}
       </section>
+      {access.role === 'manager' && <EmployeeOverviewPanel compact />}
       <div className="dashboard-period-footnote">
         <span>
           {t('So sánh', 'Comparing with')} {displayDate(overview.period.previousStart)} –{' '}
@@ -394,7 +397,7 @@ export default function DashboardPage() {
           {visibleAttention.length ? (
             <ul className="dashboard-attention-list">
               {visibleAttention.map((item) => {
-                const Icon = attentionIcons[item.kind]
+                const Icon = item.kind === 'ticket' ? Headphones : Truck
                 return (
                   <li key={`${item.kind}:${item.id}`}>
                     <Link to={item.href}>
@@ -426,8 +429,8 @@ export default function DashboardPage() {
           )}
           <footer className="dashboard-attention-footer">
             <Clock3 size={14} />
-            {overview.workload.overdueConversations}{' '}
-            {t('hội thoại quá hạn đang mở', 'active overdue conversations')}
+            {overview.workload.overdueTickets}{' '}
+            {t('yêu cầu chăm sóc quá hạn', 'overdue care requests')}
           </footer>
         </Panel>
       </div>
@@ -561,22 +564,13 @@ export default function DashboardPage() {
           'Product category tree & items (Ver 1.0)',
         )}
         description={t(
-          'Toàn bộ danh mục mặt hàng đang kinh doanh kèm các sản phẩm con đã phân loại và số lượng hội thoại theo từng danh mục.',
-          'All active product categories with classified sub-items and conversation breakdown per category.',
+          'Toàn bộ danh mục mặt hàng đang kinh doanh kèm các sản phẩm con đã phân loại.',
+          'All active product categories with their classified sub-items.',
         )}
         className="dashboard-category-tree"
-        action={
-          <Link className="dashboard-text-link" to="/inbox">
-            {t('Lọc trong Chatbox', 'Filter in Chatbox')}
-            <ArrowRight size={14} />
-          </Link>
-        }
       >
         <div className="dashboard-stock-grid">
-          {visibleCategoryTree.map((cat) => {
-            const catConvCount = scopedInbox.conversations.filter((conv) =>
-              matchesCategoryFilter(conv, cat.name),
-            ).length
+          {categorySummaries.map((cat) => {
             return (
               <article key={cat.id}>
                 <span className="dashboard-stock-indicator">
@@ -585,23 +579,25 @@ export default function DashboardPage() {
                 <div>
                   <strong>{locale === 'vi' ? cat.name : cat.englishName}</strong>
                   <small>
-                    {cat.children
-                      .map((sub) => (locale === 'vi' ? sub.name : sub.englishName))
+                    {cat.subcategories
+                      .map((subcategory) =>
+                        locale === 'vi' ? subcategory.name : subcategory.englishName,
+                      )
                       .join(' · ')}
                   </small>
                   <small style={{ display: 'block', marginTop: 4 }}>
                     {cat.products
-                      .map((p) => `${p.name} (${formatVndInteger(p.priceVnd)})`)
+                      .map((product) => `${product.name} (${formatVndInteger(product.price)})`)
                       .join(', ')}
                   </small>
                 </div>
                 <span className="dashboard-stock-value">
-                  {cat.products.length} {t('SP', 'SKUs')} · {catConvCount} {t('chat', 'chats')}
+                  {cat.products.length} {t('sản phẩm', 'products')}
                 </span>
               </article>
             )
           })}
-          {!categoryScope.isTenantWide && visibleCategoryTree.length === 0 && (
+          {!categoryScope.isTenantWide && categorySummaries.length === 0 && (
             <p className="dashboard-panel-note">
               {t(
                 'Tài khoản này chưa được Admin (F0) phân công ngành hàng nào.',
@@ -612,60 +608,6 @@ export default function DashboardPage() {
         </div>
       </Panel>
       <div className="dashboard-bottom-grid">
-        {canAccessModule('Inbox', access) && (
-          <Panel
-            title={t('Khách đang nhắn ở đâu?', 'Where customers message')}
-            description={t(
-              'Tin nhắn đến theo kênh trong kỳ.',
-              'Incoming messages by channel in this period.',
-            )}
-            className="dashboard-channels"
-          >
-            {overview.channels.length ? (
-              <>
-                <div className="dashboard-channel-total">
-                  <strong>{count(channelTotal)}</strong>
-                  <span>{t('tin nhắn đến', 'incoming messages')}</span>
-                </div>
-                <ul className="dashboard-channel-list">
-                  {overview.channels.map((channel) => {
-                    const info = CHANNELS.find((item) => item.id === channel.channel)!
-                    return (
-                      <li key={channel.channel}>
-                        <div className="dashboard-channel-label">
-                          <span>
-                            <ChannelIcon channel={channel.channel} size={18} />
-                            {label(info.label)}
-                          </span>
-                          <strong>
-                            {count(channel.messages)}
-                            <small>{Math.round((channel.messages / channelTotal) * 100)}%</small>
-                          </strong>
-                        </div>
-                        <div className="dashboard-progress" aria-hidden="true">
-                          <span
-                            style={{
-                              width: `${(channel.messages / channelTotal) * 100}%`,
-                              background: info.color,
-                            }}
-                          />
-                        </div>
-                        <small>
-                          {channel.conversations}{' '}
-                          {t('hội thoại có tin nhắn', 'conversations with messages')}
-                        </small>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </>
-            ) : (
-              <NoData icon={MessageSquare}>
-                {t('Chưa có tin nhắn đến trong kỳ này.', 'No incoming messages in this period.')}
-              </NoData>
-            )}
-          </Panel>
-        )}
         {canAccessModule('Products', access) && (
           <Panel
             title={t('Sản phẩm được đặt nhiều', 'Most ordered products')}
@@ -706,68 +648,6 @@ export default function DashboardPage() {
                 )}
               </NoData>
             )}
-          </Panel>
-        )}
-        {canAccessModule('Inbox', access) && (
-          <Panel
-            title={t('Phân bổ hội thoại', 'Conversation workload')}
-            description={t(
-              'Hội thoại đang mở của từng người phụ trách.',
-              'Current active conversations by assignee.',
-            )}
-            className="dashboard-team"
-          >
-            {overview.agents.some((agent) => agent.open) ? (
-              <ul className="dashboard-team-list">
-                {overview.agents
-                  .filter((agent) => agent.open)
-                  .slice(0, 6)
-                  .map((agent) => (
-                    <li key={agent.id}>
-                      <span
-                        className={`dashboard-team-avatar ${agent.id === 'unassigned' ? 'is-unassigned' : ''}`}
-                      >
-                        {agent.id === 'unassigned' ? (
-                          <Users size={16} />
-                        ) : (
-                          agent.name
-                            .split(/\s+/)
-                            .slice(-2)
-                            .map((part) => part.charAt(0))
-                            .join('')
-                        )}
-                      </span>
-                      <div>
-                        <span>
-                          <strong>
-                            {agent.id === 'unassigned'
-                              ? t('Chưa phân công', 'Unassigned')
-                              : agent.name}
-                          </strong>
-                          <b>{agent.open}</b>
-                        </span>
-                        <div className="dashboard-progress" aria-hidden="true">
-                          <span style={{ width: `${(agent.open / maximumWork) * 100}%` }} />
-                        </div>
-                        <small>
-                          {agent.unread} {t('hội thoại chưa đọc', 'unread conversations')}
-                        </small>
-                      </div>
-                    </li>
-                  ))}
-              </ul>
-            ) : (
-              <NoData icon={Users}>
-                {t(
-                  'Chưa có hội thoại đang mở cần phân công.',
-                  'No active conversations to assign.',
-                )}
-              </NoData>
-            )}
-            <Link to="/inbox" className="dashboard-team-link">
-              {t('Mở hộp thư', 'Open Inbox')}
-              <ArrowRight size={14} />
-            </Link>
           </Panel>
         )}
       </div>

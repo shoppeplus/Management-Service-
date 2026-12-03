@@ -56,6 +56,7 @@ export interface Attachment {
 export interface Message {
   id: string
   type: 'incoming' | 'outgoing' | 'note'
+  origin?: 'human' | 'ai'
   text: string
   sentAt: string
   delivery: 'sent' | 'delivered' | 'read'

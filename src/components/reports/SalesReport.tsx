@@ -1,17 +1,11 @@
 import {
   AlertTriangle,
   CheckCircle2,
-  Clock3,
   DollarSign,
-  Headphones,
-  MessageSquare,
   Package,
-  ShieldCheck,
   ShoppingBag,
   Truck,
-  Users,
 } from 'lucide-react'
-import { CHANNELS } from '../../lib/inbox'
 import { useI18n } from '../../i18n'
 import { dateTime, money } from '../../lib/operationDomain'
 import { operationLabel } from '../../lib/operationLabels'
@@ -28,16 +22,6 @@ const orderStatuses: OrderStatus[] = [
   'cancelled',
   'returned',
 ]
-const isSameDay = (value: string, now: Date) => {
-  const date = new Date(value)
-  return (
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate()
-  )
-}
-const pct = (part: number, total: number) => (total ? `${Math.round((part / total) * 100)}%` : '0%')
-const maxOf = (values: number[]) => Math.max(1, ...values)
 
 export function SalesReport({ inbox, data, overview, now }: AdminReportProps) {
   const { t, locale } = useI18n()

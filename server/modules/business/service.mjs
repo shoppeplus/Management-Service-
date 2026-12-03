@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { DomainError, transaction } from '../../database.mjs'
-import { permissionsForUser } from '../../access-control.mjs'
+import { getUserDataScope, permissionsForUser } from '../../access-control.mjs'
+import { isProductCategoryInScope } from './category-scope.mjs'
 
 const fail = (status, code, message) => {
   throw new DomainError(status, code, message)
@@ -39,6 +40,42 @@ const parse = (value, fallback = []) => {
   } catch {
     return fallback
   }
+}
+const normalizeCategory = (category) =>
+  category
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .trim()
+    .toLowerCase()
+const normalizeProductMatchText = (value) =>
+  normalizeCategory(value)
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+const inferConversationCategory = (conversation, allowChannelFallback = true) => {
+  if (conversation.category?.trim()) return conversation.category.trim()
+  const text = [
+    conversation.subject,
+    ...conversation.tags,
+    ...conversation.messages.map((m) => m.text),
+  ]
+    .join(' ')
+    .toLowerCase()
+  if (/serum|kem|son|mỹ phẩm|skincare|da|nến thơm|tinh dầu/.test(text)) return 'Mỹ phẩm'
+  if (/áo|quần|size|thời trang|jogger|linen|lụa/.test(text)) return 'Thời trang'
+  if (/camera|khóa|điện tử|bảo hành|kỹ thuật|cảm biến/.test(text)) return 'Điện tử'
+  if (/túi|đồng hồ|kính|phụ kiện|ví/.test(text)) return 'Phụ kiện'
+  if (/cốc|gốm|bình|đèn|gia dụng|khay|bàn/.test(text)) return 'Đồ gia dụng'
+  if (!allowChannelFallback) return null
+  const deterministicMap = {
+    shopee: 'Đồ gia dụng',
+    tiktok: 'Mỹ phẩm',
+    lazada: 'Điện tử',
+    zalo: 'Điện tử',
+    messenger: 'Thời trang',
+    instagram: 'Phụ kiện',
+  }
+  return deterministicMap[conversation.channel] ?? 'Đồ gia dụng'
 }
 const normalizePhone = (value) => value.replace(/\D/g, '').replace(/^84/, '0')
 const emailAddress = (value) => {
@@ -101,8 +138,62 @@ export function createBusiness(
   const get = (sql, ...values) => db.prepare(sql).get(...values)
   const all = (sql, ...values) => db.prepare(sql).all(...values)
   const run = (sql, ...values) => db.prepare(sql).run(...values)
+  const messageHasOrigin = db
+    .prepare('PRAGMA table_info(messages)')
+    .all()
+    .some((column) => column.name === 'origin')
+  const hasAiInboxClaims = Boolean(
+    get("SELECT name FROM sqlite_master WHERE type='table' AND name='ai_inbox_claims'"),
+  )
   const stamp = () => now().toISOString()
   const newId = () => randomUUID()
+  const insertInboxMessage = ({
+    id,
+    tenantId,
+    conversationId,
+    externalId = null,
+    type,
+    messageText,
+    sentAt,
+    delivery = 'sent',
+    authorName = null,
+    createdAt = sentAt,
+    origin = 'human',
+  }) => {
+    if (messageHasOrigin)
+      return run(
+        `INSERT OR IGNORE INTO messages(
+          id,tenant_id,conversation_id,external_id,type,text,sent_at,delivery,
+          author_name,created_at,origin
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+        id,
+        tenantId,
+        conversationId,
+        externalId,
+        type,
+        messageText,
+        sentAt,
+        delivery,
+        authorName,
+        createdAt,
+        origin,
+      )
+    return run(
+      `INSERT OR IGNORE INTO messages(
+        id,tenant_id,conversation_id,external_id,type,text,sent_at,delivery,author_name,created_at
+      ) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      id,
+      tenantId,
+      conversationId,
+      externalId,
+      type,
+      messageText,
+      sentAt,
+      delivery,
+      authorName,
+      createdAt,
+    )
+  }
   const requirePermission = (actor, permission) => {
     const user = get(
       'SELECT id,role FROM users WHERE tenant_id=? AND id=? AND active=1',
@@ -228,8 +319,154 @@ export function createBusiness(
   const teamExists = (tenantId, id) =>
     id === null ||
     Boolean(get('SELECT id FROM teams WHERE tenant_id=? AND id=? AND active=1', tenantId, id))
-  const inboxSnapshot = (actor) => {
-    requirePermission(actor, 'inbox.read')
+  const getCategoryScope = (actor) => {
+    const scope = getUserDataScope(db, actor.tenantId, actor.userId, actor.role)
+    const userIds = new Set([actor.userId, ...scope.teamMemberIds])
+    const categories = scope.isTenantWide
+      ? []
+      : all(
+          `SELECT category FROM user_product_scopes
+           WHERE tenant_id=? AND user_id IN (${[...userIds].map(() => '?').join(',')})`,
+          actor.tenantId,
+          ...userIds,
+        ).map((row) => row.category)
+    const shopIds = scope.isTenantWide
+      ? new Set()
+      : new Set(
+          all(
+            `SELECT DISTINCT shop_id FROM tiktokshop_user_assignments
+             WHERE tenant_id=? AND user_id IN (${[...userIds].map(() => '?').join(',')})`,
+            actor.tenantId,
+            ...userIds,
+          ).map((row) => row.shop_id),
+        )
+    if (!scope.isTenantWide && categories.length) {
+      for (const row of all(
+        'SELECT shop_id,category FROM tiktokshop_account_categories WHERE tenant_id=?',
+        actor.tenantId,
+      )) {
+        if (
+          categories.some(
+            (category) => normalizeCategory(category) === normalizeCategory(row.category),
+          )
+        )
+          shopIds.add(row.shop_id)
+      }
+    }
+    if (shopIds.size > 0) {
+      categories.push(
+        ...all(
+          `SELECT DISTINCT category FROM tiktokshop_account_categories
+           WHERE tenant_id=? AND shop_id IN (${[...shopIds].map(() => '?').join(',')})`,
+          actor.tenantId,
+          ...shopIds,
+        ).map((row) => row.category),
+      )
+    }
+    const categorySet = new Set(categories.map(normalizeCategory))
+    const productTerms = new Set()
+    if (!scope.isTenantWide && categorySet.size > 0) {
+      const tenantProducts = all(
+        'SELECT sku,name,category FROM inventory_skus WHERE tenant_id=?',
+        actor.tenantId,
+      )
+      for (const product of tenantProducts) {
+        if (!isProductCategoryInScope(product.category, categorySet)) continue
+        const sku = normalizeProductMatchText(product.sku)
+        const name = normalizeProductMatchText(product.name)
+        if (sku.length >= 3) productTerms.add(sku)
+        if (name.length >= 4) productTerms.add(name)
+      }
+    }
+    return {
+      isTenantWide: scope.isTenantWide,
+      categories: categorySet,
+      productTerms,
+      userIds,
+      shopIds,
+    }
+  }
+  const productShopIds = (tenantId, productId) =>
+    new Set(
+      all(
+        'SELECT shop_id FROM tiktokshop_product_assignments WHERE tenant_id=? AND sku_id=?',
+        tenantId,
+        productId,
+      ).map((row) => row.shop_id),
+    )
+  const requireProductScope = (actor, productId, sourceShopId, scope = getCategoryScope(actor)) => {
+    const product = get(
+      'SELECT category FROM inventory_skus WHERE tenant_id=? AND id=? AND active=1 AND price_known=1',
+      actor.tenantId,
+      productId,
+    )
+    if (!product) fail(404, 'NOT_FOUND', 'Sản phẩm không tồn tại hoặc chưa có giá bán.')
+    const linkedShopIds = productShopIds(actor.tenantId, productId)
+    if (sourceShopId && !linkedShopIds.has(sourceShopId))
+      fail(404, 'NOT_FOUND', 'Sản phẩm không thuộc TikTok Shop đã chọn.')
+    if (
+      !scope.isTenantWide &&
+      (!isProductCategoryInScope(product.category, scope.categories) ||
+        (scope.shopIds.size > 0
+          ? ![...linkedShopIds].some((shopId) => scope.shopIds.has(shopId))
+          : linkedShopIds.size > 0))
+    )
+      fail(404, 'NOT_FOUND', 'Sản phẩm không thuộc phạm vi Shop và danh mục được giao.')
+  }
+  const isConversationCategoryInScope = (scope, conversation) => {
+    if (conversation.channel === 'tiktok')
+      return typeof conversation.shopId === 'string' && scope.shopIds.has(conversation.shopId)
+    const tags = Array.isArray(conversation.tags) ? conversation.tags : []
+    if (tags.some((tag) => typeof tag === 'string' && scope.categories.has(normalizeCategory(tag))))
+      return true
+    const text = normalizeCategory(
+      [
+        conversation.subject,
+        ...tags,
+        ...(Array.isArray(conversation.messages)
+          ? conversation.messages.map((message) => message.text)
+          : []),
+      ].join(' '),
+    )
+    if ([...scope.categories].some((category) => category.length >= 4 && text.includes(category)))
+      return true
+    const normalizedText = ` ${normalizeProductMatchText(text)} `
+    if ([...scope.productTerms].some((term) => normalizedText.includes(` ${term} `))) return true
+    const category = inferConversationCategory(conversation, false)
+    return category !== null && scope.categories.has(normalizeCategory(category))
+  }
+  const requireConversationScope = (actor, row) => {
+    const scope = getCategoryScope(actor)
+    if (
+      scope.isTenantWide ||
+      (scope.userIds.has(row.assignee_id) &&
+        (row.channel !== 'tiktok' || scope.shopIds.has(row.shop_id)))
+    )
+      return
+    const messages = all(
+      'SELECT text FROM messages WHERE tenant_id=? AND conversation_id=? ORDER BY sent_at,id',
+      actor.tenantId,
+      row.id,
+    ).map((message) => ({ text: message.text }))
+    if (
+      !isConversationCategoryInScope(scope, {
+        channel: row.channel,
+        shopId: row.shop_id,
+        subject: row.subject,
+        tags: parse(row.tags_json),
+        messages,
+      })
+    )
+      fail(404, 'NOT_FOUND', 'Không tìm thấy hội thoại.')
+  }
+  const inboxSnapshot = (
+    actor,
+    includeConversationId = null,
+    scopeOverride = null,
+    internalScopeCheck = false,
+  ) => {
+    if (!internalScopeCheck) requirePermission(actor, 'inbox.read')
+    const scope = scopeOverride ?? getCategoryScope(actor)
     const customers = all(
       'SELECT * FROM customers WHERE tenant_id=? ORDER BY name,id',
       actor.tenantId,
@@ -275,6 +512,7 @@ export function createBusiness(
       list.push({
         id: row.id,
         type: row.type,
+        origin: row.origin ?? 'human',
         text: row.text,
         sentAt: row.sent_at,
         delivery: row.delivery,
@@ -301,14 +539,30 @@ export function createBusiness(
       sourceUrl: row.source_url,
       ...(row.connection_id ? { connectionId: row.connection_id } : {}),
       ...(row.external_id ? { externalId: row.external_id } : {}),
+      ...(row.shop_id ? { shopId: row.shop_id } : {}),
       tags: parse(row.tags_json),
       mentioned: Boolean(row.mentioned),
       bot: Boolean(row.bot),
       messages: messages.get(row.id) ?? [],
     }))
+    const visibleConversations = scope.isTenantWide
+      ? conversations
+      : conversations.filter(
+          (conversation) =>
+            (conversation.channel !== 'tiktok' ||
+              (conversation.shopId && scope.shopIds.has(conversation.shopId))) &&
+            (scope.userIds.has(conversation.assigneeId) ||
+              conversation.id === includeConversationId ||
+              isConversationCategoryInScope(scope, conversation)),
+        )
+    const visibleCustomerIds = new Set(
+      visibleConversations.map((conversation) => conversation.customerId),
+    )
     return {
-      customers: customers.map(customerView),
-      conversations,
+      customers: customers
+        .filter((customer) => scope.isTenantWide || visibleCustomerIds.has(customer.id))
+        .map(customerView),
+      conversations: visibleConversations,
       agents,
       teams,
       connections,
@@ -316,7 +570,8 @@ export function createBusiness(
   }
   const operationsSnapshot = (actor) => {
     requirePermission(actor, 'operations.read')
-    inboxSnapshot(actor)
+    const scope = getCategoryScope(actor)
+    const inbox = inboxSnapshot(actor, null, scope, true)
     const warehouse = inventory.snapshot(actor)
     const referencedSkuIds = new Set(
       all(
@@ -340,6 +595,15 @@ export function createBusiness(
         ...(sku.unit ? { unit: sku.unit } : {}),
         ...(sku.category ? { category: sku.category } : {}),
       }))
+    const linkedProducts = all(
+      'SELECT sku_id,shop_id FROM tiktokshop_product_assignments WHERE tenant_id=?',
+      actor.tenantId,
+    ).reduce((result, row) => {
+      const shopIds = result.get(row.sku_id) ?? new Set()
+      shopIds.add(row.shop_id)
+      result.set(row.sku_id, shopIds)
+      return result
+    }, new Map())
     const profiles = all(
       `SELECT p.*,c.name FROM customer_profiles p
        JOIN customers c ON c.tenant_id=p.tenant_id AND c.id=p.customer_id
@@ -362,9 +626,11 @@ export function createBusiness(
     const details = all(
       `SELECT c.*,s.number,s.warehouse_id,s.customer_reference,s.reference,s.note,
           s.status AS inventory_status,s.created_by,s.created_at AS order_created_at,
-          s.updated_at AS order_updated_at
+          s.updated_at AS order_updated_at,source.shop_id AS source_shop_id
        FROM sales_order_contexts c
        JOIN sales_orders s ON s.tenant_id=c.tenant_id AND s.id=c.sales_order_id
+       LEFT JOIN sales_order_shop_sources source
+         ON source.tenant_id=c.tenant_id AND source.sales_order_id=c.sales_order_id
        WHERE c.tenant_id=? ORDER BY s.created_at DESC,s.id DESC`,
       actor.tenantId,
     )
@@ -388,7 +654,9 @@ export function createBusiness(
         id: row.sales_order_id,
         number: row.number,
         customerId: row.customer_id,
+        ...(row.source_shop_id ? { sourceShopId: row.source_shop_id } : {}),
         ...(row.conversation_id ? { conversationId: row.conversation_id } : {}),
+        createdBy: row.created_by,
         ...(row.client_request_id ? { clientRequestId: row.client_request_id } : {}),
         items: lines,
         status,
@@ -475,14 +743,133 @@ export function createBusiness(
       createdAt: row.createdAt,
       actorId: row.actorId,
     }))
+    if (scope.isTenantWide) {
+      return {
+        schemaVersion: 1,
+        customerProfiles: profiles,
+        products,
+        orders,
+        shipments,
+        tickets,
+        auditEvents,
+      }
+    }
+    const scopedProducts = products.filter((product) => {
+      if (!isProductCategoryInScope(product.category, scope.categories)) return false
+      const assignedShops = linkedProducts.get(product.id)
+      if (scope.shopIds.size > 0)
+        return Boolean(assignedShops && [...assignedShops].some((shopId) => scope.shopIds.has(shopId)))
+      return !assignedShops
+    })
+    const productIds = new Set(scopedProducts.map((product) => product.id))
+    const conversationIds = new Set(inbox.conversations.map((conversation) => conversation.id))
+    const ownedCustomerIds = new Set(
+      profiles
+        .filter((profile) => profile.ownerId && scope.userIds.has(profile.ownerId))
+        .map((profile) => profile.customerId),
+    )
+    const scopedOrders = orders.filter(
+      (order) =>
+        order.items.length > 0 &&
+        order.items.every((item) => productIds.has(item.productId)) &&
+        (!order.sourceShopId || scope.shopIds.has(order.sourceShopId)) &&
+        (scope.userIds.has(order.createdBy) ||
+          (order.conversationId && conversationIds.has(order.conversationId)) ||
+          ownedCustomerIds.has(order.customerId)),
+    )
+    const orderIds = new Set(scopedOrders.map((order) => order.id))
+    const customerIds = new Set([
+      ...inbox.customers.map((customer) => customer.id),
+      ...ownedCustomerIds,
+      ...scopedOrders.map((order) => order.customerId),
+    ])
+    const scopedTickets = tickets.filter(
+      (ticket) =>
+        scope.userIds.has(ticket.assigneeId) ||
+        (ticket.orderId !== null && orderIds.has(ticket.orderId)) ||
+        (ticket.conversationId !== null && conversationIds.has(ticket.conversationId)),
+    )
+    for (const ticket of scopedTickets) customerIds.add(ticket.customerId)
+    const scopedShipments = shipments.filter((shipment) => orderIds.has(shipment.orderId))
+    const shipmentIds = new Set(scopedShipments.map((shipment) => shipment.id))
+    const scopedTicketIds = new Set(scopedTickets.map((ticket) => ticket.id))
     return {
       schemaVersion: 1,
-      customerProfiles: profiles,
-      products,
-      orders,
-      shipments,
-      tickets,
-      auditEvents,
+      customerProfiles: profiles.filter((profile) => customerIds.has(profile.customerId)),
+      products: scopedProducts,
+      orders: scopedOrders,
+      shipments: scopedShipments,
+      tickets: scopedTickets,
+      auditEvents: auditEvents.filter((event) => {
+        if (event.entity === 'order') return orderIds.has(event.entityId)
+        if (event.entity === 'ticket') return scopedTicketIds.has(event.entityId)
+        if (event.entity === 'shipment') return shipmentIds.has(event.entityId)
+        return customerIds.has(event.entityId)
+      }),
+    }
+  }
+  const teamOperationsSnapshot = (actor) => {
+    requirePermission(actor, 'operations.read')
+    if (actor.role !== 'manager')
+      fail(403, 'FORBIDDEN', 'Chỉ Leader được truy cập dữ liệu vận hành theo nhóm.')
+    const scope = getCategoryScope(actor)
+    if (scope.isTenantWide)
+      fail(403, 'FORBIDDEN', 'Leader chỉ được truy cập dữ liệu trong phạm vi nhóm.')
+    const rawOperations = operationsSnapshot(actor)
+    const scopedInbox = inboxSnapshot(actor, null, scope, true)
+    const visibleConversationIds = new Set(
+      scopedInbox.conversations.map((conversation) => conversation.id),
+    )
+    const operations = {
+      ...rawOperations,
+      orders: rawOperations.orders.map((order) => {
+        if (!order.conversationId || visibleConversationIds.has(order.conversationId)) return order
+        const scopedOrder = { ...order }
+        delete scopedOrder.conversationId
+        return scopedOrder
+      }),
+      tickets: rawOperations.tickets.map((ticket) =>
+        ticket.conversationId && !visibleConversationIds.has(ticket.conversationId)
+          ? { ...ticket, conversationId: null }
+          : ticket,
+      ),
+    }
+    const customerIds = new Set([
+      ...scopedInbox.customers.map((customer) => customer.id),
+      ...operations.customerProfiles.map((profile) => profile.customerId),
+    ])
+    const customers = all(
+      'SELECT * FROM customers WHERE tenant_id=? ORDER BY name,id',
+      actor.tenantId,
+    )
+      .filter((customer) => customerIds.has(customer.id))
+      .map(customerView)
+    const agentIds = new Set(scope.userIds)
+    for (const conversation of scopedInbox.conversations)
+      if (conversation.assigneeId) agentIds.add(conversation.assigneeId)
+    for (const profile of operations.customerProfiles) {
+      if (profile.ownerId) agentIds.add(profile.ownerId)
+      for (const note of profile.notes) agentIds.add(note.authorId)
+    }
+    for (const order of operations.orders) agentIds.add(order.createdBy)
+    for (const ticket of operations.tickets) {
+      if (ticket.assigneeId) agentIds.add(ticket.assigneeId)
+      for (const comment of ticket.comments) agentIds.add(comment.authorId)
+    }
+    for (const event of operations.auditEvents) agentIds.add(event.actorId)
+    const teamIds = new Set(
+      scopedInbox.conversations.flatMap((conversation) =>
+        conversation.teamId ? [conversation.teamId] : [],
+      ),
+    )
+    return {
+      inbox: {
+        customers,
+        conversations: scopedInbox.conversations,
+        agents: scopedInbox.agents.filter((agent) => agentIds.has(agent.id)),
+        teams: scopedInbox.teams.filter((team) => teamIds.has(team.id)),
+      },
+      operations,
     }
   }
   const createCustomer = (actor, input) => {
@@ -556,10 +943,17 @@ export function createBusiness(
     return customerView(customerById(actor, id))
   }
   const updateConversation = (actor, id, patch) => {
-    requirePermission(actor, 'inbox.manage')
     allowed(patch, ['status', 'priority', 'assigneeId', 'teamId', 'unread', 'tags', 'dueAt'])
+    const tagsOnly = Object.keys(patch).length > 0 && Object.keys(patch).every((key) => key === 'tags')
+    requirePermission(
+      actor,
+      tagsOnly && ['owner', 'admin', 'manager'].includes(actor.role)
+        ? 'inbox.read'
+        : 'inbox.manage',
+    )
     const row = get('SELECT * FROM conversations WHERE tenant_id=? AND id=?', actor.tenantId, id)
     if (!row) fail(404, 'NOT_FOUND', 'Không tìm thấy hội thoại.')
+    requireConversationScope(actor, row)
     const values = {}
     if (patch.status !== undefined) {
       if (!['open', 'pending', 'resolved', 'closed'].includes(patch.status))
@@ -609,9 +1003,9 @@ export function createBusiness(
       )
       audit(actor, 'conversation.updated', id, { description: 'Cập nhật trạng thái hội thoại.' })
     })
-    return inboxSnapshot(actor).conversations.find((conversation) => conversation.id === id)
+    return inboxSnapshot(actor, id).conversations.find((conversation) => conversation.id === id)
   }
-  const sendMessage = async (actor, conversationId, input) => {
+  const sendMessage = async (actor, conversationId, input, origin = 'human') => {
     allowed(input, ['text', 'type', 'attachments'])
     const conversation = get(
       'SELECT * FROM conversations WHERE tenant_id=? AND id=?',
@@ -619,10 +1013,13 @@ export function createBusiness(
       conversationId,
     )
     if (!conversation) fail(404, 'NOT_FOUND', 'Không tìm thấy hội thoại.')
+    if (!['human', 'ai'].includes(origin) || (origin === 'ai' && input.type !== 'outgoing'))
+      fail(422, 'INVALID_INPUT', 'Nguồn tin nhắn không hợp lệ.')
     if (!['outgoing', 'note'].includes(input.type))
       fail(422, 'INVALID_INPUT', 'Loại tin nhắn không hợp lệ.')
     if (input.type === 'outgoing') {
-      requirePermission(actor, 'inbox.message')
+      requirePermission(actor, origin === 'ai' ? 'inbox.read' : 'inbox.message')
+      requireConversationScope(actor, conversation)
       if (conversation.channel !== 'telegram')
         fail(
           503,
@@ -650,6 +1047,19 @@ export function createBusiness(
       if (!connection)
         fail(503, 'CHANNEL_NOT_CONNECTED', 'Kết nối Telegram chưa sẵn sàng để gửi tin.')
       const body = text(input.text, 'Nội dung tin nhắn', 1, 4096)
+      if (origin === 'human' && hasAiInboxClaims)
+        transaction(db, () => {
+          run(
+            `INSERT INTO ai_inbox_claims(tenant_id,conversation_id,user_id,claimed_at,reason)
+             VALUES(?,?,?,?,'human')
+             ON CONFLICT(tenant_id,conversation_id) DO UPDATE SET
+               user_id=excluded.user_id,claimed_at=excluded.claimed_at,reason='human'`,
+            actor.tenantId,
+            conversationId,
+            actor.userId,
+            stamp(),
+          )
+        })
       const sent = await telegramApi(actor, 'sendMessage', {
         chat_id: Number(chatIdText),
         text: body,
@@ -667,19 +1077,18 @@ export function createBusiness(
         actor.userId,
       )
       transaction(db, () => {
-        run(
-          `INSERT INTO messages(
-            id,tenant_id,conversation_id,external_id,type,text,sent_at,delivery,author_name,created_at
-          ) VALUES(?,?,?,?,'outgoing',?,?,'sent',?,?)`,
+        insertInboxMessage({
           id,
-          actor.tenantId,
+          tenantId: actor.tenantId,
           conversationId,
-          String(sent.message_id),
-          body,
+          externalId: String(sent.message_id),
+          type: 'outgoing',
+          messageText: body,
           sentAt,
-          author.name,
-          stamp(),
-        )
+          authorName: origin === 'ai' ? 'Trợ lý AI' : author.name,
+          createdAt: stamp(),
+          origin,
+        })
         run(
           'UPDATE conversations SET last_message_at=?,updated_at=? WHERE tenant_id=? AND id=?',
           sentAt,
@@ -692,9 +1101,12 @@ export function createBusiness(
           description: 'Telegram xác nhận đã gửi tin nhắn.',
         })
       })
-      return inboxSnapshot(actor).conversations.find((item) => item.id === conversationId)
+      return inboxSnapshot(actor, conversationId).conversations.find(
+        (item) => item.id === conversationId,
+      )
     }
     requirePermission(actor, 'inbox.manage')
+    requireConversationScope(actor, conversation)
     if (Array.isArray(input.attachments) && input.attachments.length)
       fail(501, 'UPLOAD_NOT_CONFIGURED', 'Dịch vụ lưu tệp đính kèm chưa được cấu hình.')
     if (input.attachments !== undefined && !Array.isArray(input.attachments))
@@ -703,16 +1115,20 @@ export function createBusiness(
     const id = newId()
     const sentAt = stamp()
     transaction(db, () => {
-      run(
-        "INSERT INTO messages(id,tenant_id,conversation_id,type,text,sent_at,delivery,author_name,created_at) VALUES(?,?,?,'note',?, ?,'sent',?,?)",
+      insertInboxMessage({
         id,
-        actor.tenantId,
+        tenantId: actor.tenantId,
         conversationId,
-        body,
+        type: 'note',
+        messageText: body,
         sentAt,
-        get('SELECT name FROM users WHERE tenant_id=? AND id=?', actor.tenantId, actor.userId).name,
-        sentAt,
-      )
+        authorName: get(
+          'SELECT name FROM users WHERE tenant_id=? AND id=?',
+          actor.tenantId,
+          actor.userId,
+        ).name,
+        createdAt: sentAt,
+      })
       run(
         'UPDATE conversations SET last_message_at=?,updated_at=? WHERE tenant_id=? AND id=?',
         sentAt,
@@ -722,8 +1138,297 @@ export function createBusiness(
       )
       audit(actor, 'conversation.note.created', id, { description: 'Thêm ghi chú nội bộ.' })
     })
-    return inboxSnapshot(actor).conversations.find((item) => item.id === conversationId)
+    return inboxSnapshot(actor, conversationId).conversations.find(
+      (item) => item.id === conversationId,
+    )
   }
+  const importTikTokShopMessages = (actor, shopId, payload) => {
+    if (!['owner', 'admin'].includes(actor?.role))
+      fail(403, 'FORBIDDEN', 'Chỉ owner/admin có thể đồng bộ tin nhắn TikTok Shop.')
+    requirePermission(actor, 'inbox.read')
+    const cleanShopId = text(shopId, 'TikTok Shop ID', 1, 128)
+    const shop = get(
+      'SELECT account_name FROM tiktokshop_accounts WHERE tenant_id=? AND shop_id=?',
+      actor.tenantId,
+      cleanShopId,
+    )
+    if (!shop) fail(404, 'TIKTOK_SHOP_NOT_FOUND', 'Không tìm thấy TikTok Shop đã kết nối.')
+    if (!Array.isArray(payload) || payload.length > 100)
+      fail(422, 'INVALID_INPUT', 'Danh sách hội thoại TikTok Shop không hợp lệ.')
+
+    const syncAt = stamp()
+    const connectionId = `ttshop-${createHash('sha256')
+      .update(`${actor.tenantId}:${cleanShopId}`)
+      .digest('hex')
+      .slice(0, 32)}`
+    let importedMessages = 0
+    let importedConversations = 0
+    let skippedConversations = 0
+
+    transaction(db, () => {
+      run(
+        `INSERT INTO channel_connections(
+          id,tenant_id,channel,account_name,status,last_synced_at,detail,created_at,updated_at
+        ) VALUES(?,?,'tiktok',?,'connected',?,'TikTok Shop Customer Service',?,?)
+        ON CONFLICT(id) DO UPDATE SET
+          account_name=excluded.account_name,status='connected',
+          last_synced_at=excluded.last_synced_at,detail=excluded.detail,updated_at=excluded.updated_at
+        WHERE channel_connections.tenant_id=excluded.tenant_id`,
+        connectionId,
+        actor.tenantId,
+        shop.account_name,
+        syncAt,
+        syncAt,
+        syncAt,
+      )
+      for (const item of payload) {
+        allowed(item, ['conversationId', 'buyerId', 'buyerName', 'messages'])
+        const remoteConversationId = text(item.conversationId, 'Mã hội thoại', 1, 128)
+        const buyerId = text(item.buyerId, 'Mã khách hàng TikTok Shop', 1, 128)
+        const customerName = text(item.buyerName, 'Tên khách hàng', 1, 200)
+        if (!Array.isArray(item.messages) || item.messages.length > 2000)
+          fail(422, 'INVALID_INPUT', 'Danh sách tin nhắn TikTok Shop không hợp lệ.')
+        const normalizedMessages = item.messages.map((message) => {
+          allowed(message, ['id', 'role', 'text', 'sentAt'])
+          if (!['buyer', 'seller'].includes(message.role))
+            fail(422, 'INVALID_INPUT', 'Vai trò người gửi TikTok Shop không hợp lệ.')
+          const messageId = text(message.id, 'Mã tin nhắn', 1, 128)
+          const messageText = text(message.text, 'Nội dung tin nhắn', 1, 2000)
+          const timestamp = Date.parse(message.sentAt)
+          if (!Number.isFinite(timestamp))
+            fail(422, 'INVALID_INPUT', 'Thời gian tin nhắn TikTok Shop không hợp lệ.')
+          return {
+            id: messageId,
+            role: message.role,
+            text: messageText,
+            sentAt: new Date(timestamp).toISOString(),
+          }
+        })
+        if (!normalizedMessages.length) {
+          skippedConversations += 1
+          continue
+        }
+        normalizedMessages.sort((a, b) => a.sentAt.localeCompare(b.sentAt))
+        const latestMessage = normalizedMessages[normalizedMessages.length - 1]
+        const conversationExternalId = `${cleanShopId}:${remoteConversationId}`
+        const customerId = `ttsc-${createHash('sha256')
+          .update(`${actor.tenantId}:${cleanShopId}:${buyerId}`)
+          .digest('hex')
+          .slice(0, 32)}`
+        run(
+          `INSERT OR IGNORE INTO customers(
+            id,tenant_id,name,phone,phone_normalized,email,company,membership,location,
+            avatar_color,created_at,updated_at
+          ) VALUES(?,?,?,'','','','','Standard','','#dedcf5',?,?)`,
+          customerId,
+          actor.tenantId,
+          customerName,
+          syncAt,
+          syncAt,
+        )
+        run(
+          `INSERT OR IGNORE INTO customer_profiles(
+            tenant_id,customer_id,status,source,created_at,updated_at
+          ) VALUES(?,?,'lead','tiktokshop',?,?)`,
+          actor.tenantId,
+          customerId,
+          syncAt,
+          syncAt,
+        )
+        let conversation = get(
+          `SELECT id,shop_id FROM conversations
+           WHERE tenant_id=? AND channel='tiktok' AND external_id=?`,
+          actor.tenantId,
+          conversationExternalId,
+        )
+        if (conversation && conversation.shop_id !== cleanShopId)
+          fail(409, 'TIKTOK_SHOP_CONVERSATION_CONFLICT', 'Hội thoại đã liên kết với Shop khác.')
+        if (!conversation) {
+          const conversationId = newId()
+          const firstCustomerMessage =
+            normalizedMessages.find((message) => message.role === 'buyer') ?? latestMessage
+          const firstSentAt = normalizedMessages[0].sentAt
+          const dueAt = new Date(Date.parse(latestMessage.sentAt) + slaHours.normal * 3600000)
+          run(
+            `INSERT INTO conversations(
+              id,tenant_id,customer_id,channel,connection_id,external_id,shop_id,status,priority,
+              subject,unread,last_message_at,due_at,created_at,updated_at
+            ) VALUES(?,?,?,'tiktok',?,?,?,'open','normal',?,0,?,?,?,?)`,
+            conversationId,
+            actor.tenantId,
+            customerId,
+            connectionId,
+            conversationExternalId,
+            cleanShopId,
+            firstCustomerMessage.text.slice(0, 200),
+            latestMessage.sentAt,
+            dueAt.toISOString(),
+            firstSentAt,
+            syncAt,
+          )
+          conversation = { id: conversationId, shop_id: cleanShopId }
+          importedConversations += 1
+        }
+
+        let newIncoming = 0
+        for (const message of normalizedMessages) {
+          const inserted = insertInboxMessage({
+            id: newId(),
+            tenantId: actor.tenantId,
+            conversationId: conversation.id,
+            externalId: message.id,
+            type: message.role === 'buyer' ? 'incoming' : 'outgoing',
+            messageText: message.text,
+            sentAt: message.sentAt,
+            delivery: message.role === 'buyer' ? 'delivered' : 'sent',
+            authorName: message.role === 'buyer' ? customerName : shop.account_name,
+            createdAt: message.sentAt,
+          })
+          if (!inserted.changes) continue
+          importedMessages += 1
+          if (message.role === 'buyer') newIncoming += 1
+        }
+        run(
+          `UPDATE conversations SET unread=unread+?,
+           last_message_at=CASE WHEN last_message_at<? THEN ? ELSE last_message_at END,
+           updated_at=? WHERE tenant_id=? AND id=?`,
+          newIncoming,
+          latestMessage.sentAt,
+          latestMessage.sentAt,
+          syncAt,
+          actor.tenantId,
+          conversation.id,
+        )
+      }
+      if (importedMessages)
+        audit(actor, 'tiktokshop.inbox.synced', connectionId, {
+          shopId: cleanShopId,
+          importedConversations,
+          importedMessages,
+          skippedConversations,
+        })
+    })
+    return { importedConversations, importedMessages, skippedConversations }
+  }
+  const getTikTokShopReplyTarget = (actor, conversationId) => {
+    requirePermission(actor, 'inbox.message')
+    const conversation = get(
+      `SELECT id,connection_id,external_id,shop_id,channel,assignee_id,subject,tags_json
+       FROM conversations WHERE tenant_id=? AND id=?`,
+      actor.tenantId,
+      text(conversationId, 'Mã hội thoại', 1, 128),
+    )
+    if (!conversation || conversation.channel !== 'tiktok' || !conversation.shop_id)
+      fail(404, 'NOT_FOUND', 'Không tìm thấy hội thoại TikTok Shop.')
+    requireConversationScope(actor, conversation)
+    const prefix = `${conversation.shop_id}:`
+    if (
+      typeof conversation.external_id !== 'string' ||
+      !conversation.external_id.startsWith(prefix)
+    )
+      fail(422, 'INVALID_INPUT', 'Hội thoại TikTok Shop thiếu mã nguồn hợp lệ.')
+    const remoteConversationId = text(
+      conversation.external_id.slice(prefix.length),
+      'Mã hội thoại TikTok Shop',
+      1,
+      128,
+    )
+    if (
+      !get(
+        `SELECT id FROM channel_connections
+         WHERE tenant_id=? AND id=? AND channel='tiktok' AND status='connected'`,
+        actor.tenantId,
+        conversation.connection_id,
+      )
+    )
+      fail(503, 'CHANNEL_NOT_CONNECTED', 'Kết nối TikTok Shop chưa sẵn sàng để gửi tin.')
+    if (
+      !get(
+        'SELECT shop_id FROM tiktokshop_accounts WHERE tenant_id=? AND shop_id=?',
+        actor.tenantId,
+        conversation.shop_id,
+      )
+    )
+      fail(503, 'CHANNEL_NOT_CONNECTED', 'TikTok Shop chưa được ủy quyền hoặc đã bị ngắt kết nối.')
+    return { shopId: conversation.shop_id, remoteConversationId }
+  }
+  const claimTikTokShopConversation = (actor, conversationId) => {
+    getTikTokShopReplyTarget(actor, conversationId)
+    if (hasAiInboxClaims)
+      run(
+        `INSERT INTO ai_inbox_claims(tenant_id,conversation_id,user_id,claimed_at,reason)
+         VALUES(?,?,?,?,'human')
+         ON CONFLICT(tenant_id,conversation_id) DO UPDATE SET
+           user_id=excluded.user_id,claimed_at=excluded.claimed_at,reason='human'`,
+        actor.tenantId,
+        conversationId,
+        actor.userId,
+        stamp(),
+      )
+    return { claimed: true }
+  }
+  const recordTikTokShopReply = (actor, conversationId, input) => {
+    allowed(input, ['text', 'messageId', 'sentAt'])
+    const target = getTikTokShopReplyTarget(actor, conversationId)
+    const messageText = text(input.text, 'Nội dung tin nhắn', 1, 2000)
+    const messageId = text(input.messageId, 'Mã tin nhắn TikTok Shop', 1, 128)
+    const timestamp = Date.parse(input.sentAt)
+    if (!Number.isFinite(timestamp))
+      fail(422, 'INVALID_INPUT', 'Thời gian tin nhắn TikTok Shop không hợp lệ.')
+    const sentAt = new Date(timestamp).toISOString()
+    const id = newId()
+    const authorName = get(
+      'SELECT name FROM users WHERE tenant_id=? AND id=?',
+      actor.tenantId,
+      actor.userId,
+    ).name
+    transaction(db, () => {
+      const inserted = insertInboxMessage({
+        id,
+        tenantId: actor.tenantId,
+        conversationId,
+        externalId: messageId,
+        type: 'outgoing',
+        messageText,
+        sentAt,
+        authorName,
+        createdAt: stamp(),
+      })
+      if (!inserted.changes) {
+        if (
+          !get(
+            'SELECT id FROM messages WHERE tenant_id=? AND conversation_id=? AND external_id=?',
+            actor.tenantId,
+            conversationId,
+            messageId,
+          )
+        )
+          fail(409, 'TIKTOK_SHOP_MESSAGE_CONFLICT', 'Mã tin nhắn TikTok Shop đã được sử dụng.')
+        return
+      }
+      run(
+        `UPDATE conversations SET
+          last_message_at=CASE WHEN last_message_at<? THEN ? ELSE last_message_at END,
+          updated_at=? WHERE tenant_id=? AND id=?`,
+        sentAt,
+        sentAt,
+        stamp(),
+        actor.tenantId,
+        conversationId,
+      )
+      audit(actor, 'conversation.message.sent', id, {
+        channel: 'tiktok',
+        shopId: target.shopId,
+        description: 'TikTok Shop xác nhận đã gửi tin nhắn.',
+      })
+    })
+    return inboxSnapshot(actor, conversationId).conversations.find(
+      (item) => item.id === conversationId,
+    )
+  }
+  const sendAiMessage = (actor, conversationId, input) =>
+    sendMessage(actor, conversationId, { ...input, type: 'outgoing' }, 'ai')
+
   const updateCustomerProfile = (actor, customerId, patch) => {
     requirePermission(actor, 'crm.manage')
     customerById(actor, customerId)
@@ -807,6 +1512,7 @@ export function createBusiness(
     allowed(input, [
       'customerId',
       'conversationId',
+      'sourceShopId',
       'clientRequestId',
       'items',
       'discount',
@@ -823,16 +1529,51 @@ export function createBusiness(
       input.conversationId === undefined || input.conversationId === null
         ? null
         : text(input.conversationId, 'ID hội thoại', 1, 200)
-    if (
-      conversationId &&
-      !get(
-        'SELECT id FROM conversations WHERE tenant_id=? AND id=? AND customer_id=?',
-        actor.tenantId,
-        conversationId,
-        customer.id,
-      )
-    )
+    const conversation = conversationId
+      ? get(
+          'SELECT * FROM conversations WHERE tenant_id=? AND id=? AND customer_id=?',
+          actor.tenantId,
+          conversationId,
+          customer.id,
+        )
+      : null
+    if (conversationId && !conversation)
       fail(422, 'INVALID_INPUT', 'Hội thoại không thuộc khách hàng đã chọn.')
+    if (conversation) requireConversationScope(actor, conversation)
+    const sourceShopId =
+      input.sourceShopId === undefined || input.sourceShopId === null
+        ? conversation?.channel === 'tiktok'
+          ? conversation.shop_id
+          : null
+        : text(input.sourceShopId, 'TikTok Shop ID', 1, 200)
+    const orderScope = getCategoryScope(actor)
+    if (conversation?.channel === 'tiktok' && !sourceShopId)
+      fail(404, 'NOT_FOUND', 'Hội thoại TikTok chưa được liên kết với Shop.')
+    if (sourceShopId) {
+      if (
+        !get(
+          'SELECT shop_id FROM tiktokshop_shop_registry WHERE tenant_id=? AND shop_id=?',
+          actor.tenantId,
+          sourceShopId,
+        )
+      )
+        fail(404, 'NOT_FOUND', 'Không tìm thấy TikTok Shop nguồn của đơn hàng.')
+      if (
+        !get(
+          'SELECT shop_id FROM tiktokshop_accounts WHERE tenant_id=? AND shop_id=?',
+          actor.tenantId,
+          sourceShopId,
+        )
+      )
+        fail(404, 'NOT_FOUND', 'TikTok Shop nguồn của đơn hàng đã ngắt kết nối.')
+      if (!orderScope.isTenantWide && !orderScope.shopIds.has(sourceShopId))
+        fail(404, 'NOT_FOUND', 'Đơn hàng không thuộc Shop được giao.')
+      if (
+        conversation?.channel === 'tiktok' &&
+        sourceShopId !== conversation.shop_id
+      )
+        fail(422, 'INVALID_INPUT', 'TikTok Shop nguồn không khớp với hội thoại.')
+    }
     const clientRequestId =
       input.clientRequestId === undefined ? null : text(input.clientRequestId, 'Mã yêu cầu', 1, 100)
     const requestHash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
@@ -863,6 +1604,7 @@ export function createBusiness(
         productId,
       )
       if (!sku) fail(404, 'NOT_FOUND', 'Sản phẩm không tồn tại hoặc chưa có giá bán.')
+      requireProductScope(actor, productId, sourceShopId, orderScope)
       const quantity = integer(line.quantity, 'Số lượng', 1, 999)
       subtotal += BigInt(quantity) * BigInt(integer(sku.price, 'Giá bán'))
       if (subtotal > BigInt(Number.MAX_SAFE_INTEGER))
@@ -923,20 +1665,47 @@ export function createBusiness(
         stamp(),
         stamp(),
       )
+      if (sourceShopId)
+        run(
+          `INSERT INTO sales_order_shop_sources(tenant_id,sales_order_id,shop_id,created_at)
+           VALUES(?,?,?,?)`,
+          actor.tenantId,
+          id,
+          sourceShopId,
+          stamp(),
+        )
       audit(actor, 'order.created', id, { description: `Tạo bản nháp ${result.number}.` })
     })
     return operationsSnapshot(actor)
   }
   const requireOrder = (actor, id) => {
     const row = get(
-      `SELECT c.*,s.status AS inventory_status,s.fulfillment_document_id,s.number
+      `SELECT c.*,s.status AS inventory_status,s.fulfillment_document_id,s.number,
+          source.shop_id AS source_shop_id
        FROM sales_order_contexts c JOIN sales_orders s
          ON s.tenant_id=c.tenant_id AND s.id=c.sales_order_id
+       LEFT JOIN sales_order_shop_sources source
+         ON source.tenant_id=c.tenant_id AND source.sales_order_id=c.sales_order_id
        WHERE c.tenant_id=? AND c.sales_order_id=?`,
       actor.tenantId,
       id,
     )
     if (!row) fail(404, 'NOT_FOUND', 'Không tìm thấy đơn hàng.')
+    if (row.source_shop_id) {
+      const scope = getCategoryScope(actor)
+      if (!scope.isTenantWide) {
+        if (!scope.shopIds.has(row.source_shop_id))
+          fail(404, 'NOT_FOUND', 'Không tìm thấy đơn hàng.')
+        const outOfScopeLine = all(
+          `SELECT s.category FROM sales_order_lines l
+           JOIN inventory_skus s ON s.tenant_id=l.tenant_id AND s.id=l.sku_id
+           WHERE l.tenant_id=? AND l.sales_order_id=?`,
+          actor.tenantId,
+          id,
+        ).some((line) => !isProductCategoryInScope(line.category, scope.categories))
+        if (outOfScopeLine) fail(404, 'NOT_FOUND', 'Không tìm thấy đơn hàng.')
+      }
+    }
     return row
   }
   const changeOrderStatus = (actor, orderId, input) => {
@@ -1261,11 +2030,29 @@ export function createBusiness(
 
   return {
     inbox: inboxSnapshot,
+    inboxCatalogScope(actor, conversation = null) {
+      requirePermission(actor, 'inbox.read')
+      const scope = getCategoryScope(actor)
+      return {
+        isTenantWide: scope.isTenantWide,
+        categories: [...scope.categories],
+        shopIds: [...scope.shopIds],
+        conversationCategory: conversation
+          ? inferConversationCategory(conversation, false)
+          : null,
+      }
+    },
     operations: operationsSnapshot,
+    teamOperations: teamOperationsSnapshot,
     createCustomer,
     updateCustomer,
     updateConversation,
     sendMessage,
+    sendAiMessage,
+    importTikTokShopMessages,
+    getTikTokShopReplyTarget,
+    claimTikTokShopConversation,
+    recordTikTokShopReply,
     updateCustomerProfile,
     addCustomerNote,
     createOrder,

@@ -21,10 +21,12 @@ import { createDemoInventorySnapshot } from '../lib/productCategories'
 import { analyzePurchaseDemo, conversationRevision } from '../lib/purchase'
 import { useI18n } from '../i18n'
 import { Modal } from './shared'
+import type { AssistantSuggestion } from '../modules/inbox/types'
 
 interface Props {
   conversation: Conversation
   customer: Customer
+  suggestion?: AssistantSuggestion | null
   onNotify: (text: string, kind?: 'success' | 'error') => void
   onClose: () => void
 }
@@ -34,14 +36,39 @@ interface SalesDraft {
   note: string
 }
 
-export default function ConversationSales({ conversation, customer, onNotify, onClose }: Props) {
+export default function ConversationSales({
+  conversation,
+  customer,
+  suggestion,
+  onNotify,
+  onClose,
+}: Props) {
   const { t, locale } = useI18n()
   const navigate = useNavigate()
   const [data, setData] = useState<InventorySnapshot | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [analysis, setAnalysis] = useState<PurchaseAnalysis | null>(null)
-  const [form, setForm] = useState<SalesDraft | null>(null)
+  const [form, setForm] = useState<SalesDraft | null>(() =>
+    suggestion
+      ? {
+          lines: suggestion.extraction.items.map((item) => ({
+            skuId: item.productId,
+            quantity: String(item.quantity),
+          })),
+          note: [
+            suggestion.extraction.phone
+              ? `${t('Điện thoại trích xuất', 'Extracted phone')}: ${suggestion.extraction.phone}`
+              : '',
+            suggestion.extraction.address
+              ? `${t('Địa chỉ trích xuất', 'Extracted address')}: ${suggestion.extraction.address}`
+              : '',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        }
+      : null,
+  )
   const [createdId, setCreatedId] = useState('')
   const loadLock = useRef(false)
   const mutationLock = useRef(false)

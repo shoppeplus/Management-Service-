@@ -5,11 +5,17 @@ import { APP_MODE, inboxService } from '../../services/inboxService'
 import { useI18n, translateMessage } from '../../i18n'
 import type { CustomerInput, InboxData } from '../../types/inbox'
 import type { OperationsData } from './types'
-import { operationsService, operationsErrorMessage } from './service'
+import { loadTeamOperationsSnapshot, operationsService, operationsErrorMessage } from './service'
 import { OperationsContext } from '../../lib/operationsContext'
 import { Modal } from '../../components/shared'
 
-export default function OperationsProvider({ children }: { children: ReactNode }) {
+export default function OperationsProvider({
+  children,
+  teamScope = false,
+}: {
+  children: ReactNode
+  teamScope?: boolean
+}) {
   const { t, locale } = useI18n()
   const [inbox, setInbox] = useState<InboxData | null>(null)
   const [data, setData] = useState<OperationsData | null>(null)
@@ -32,11 +38,17 @@ export default function OperationsProvider({ children }: { children: ReactNode }
   }, [])
   useEffect(() => () => timeouts.current.forEach(clearTimeout), [])
   const refresh = useCallback(async () => {
+    if (teamScope && APP_MODE === 'live') {
+      const snapshot = await loadTeamOperationsSnapshot()
+      setInbox(snapshot.inbox)
+      setData(snapshot.operations)
+      return
+    }
     const nextInbox = await inboxService.load()
     const nextData = await operationsService.load()
     setInbox(nextInbox)
     setData(nextData)
-  }, [])
+  }, [teamScope])
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)

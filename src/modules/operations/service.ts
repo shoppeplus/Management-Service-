@@ -1,16 +1,25 @@
-import { APP_MODE, inboxService as defaultInboxService } from '../../services/inboxService'
+import {
+  APP_MODE,
+  assertInboxSnapshot,
+  inboxService as defaultInboxService,
+} from '../../services/inboxService'
 import { notifyAuthenticationExpired } from '../../services/authSession'
 import type { InboxData, InboxService } from '../../types/inbox'
 import { CURRENT_AGENT_ID } from '../../lib/inbox'
 import { createOperationsDemoData, demoProductMetadata } from './data'
 import { getCarrier, trackingDescription } from '../logistics/service'
-import { ORDER_TRANSITIONS, SHIPMENT_TRANSITIONS, TICKET_TRANSITIONS } from '../../lib/operationDomain'
+import {
+  ORDER_TRANSITIONS,
+  SHIPMENT_TRANSITIONS,
+  TICKET_TRANSITIONS,
+} from '../../lib/operationDomain'
 import { assertKeys, assertOperationsData, cleanText, nonNegativeInteger } from './validation'
 import { reject } from '../../lib/operationErrors'
 import type {
   AuditEvent,
   CustomerProfile,
   OperationsData,
+  OperationsSnapshot,
   OperationsService,
   Order,
   ShipmentStatus,
@@ -765,9 +774,66 @@ export function createApiOperationsService(
   }
 }
 
+export function createApiTeamOperationsSnapshotLoader(baseUrl: string) {
+  return async (): Promise<OperationsSnapshot> => {
+    try {
+      if (!['http:', 'https:'].includes(new URL(baseUrl).protocol)) throw new Error()
+    } catch {
+      reject(
+        'Chế độ trực tiếp cần VITE_API_BASE_URL hợp lệ.',
+        'Live Mode requires a valid VITE_API_BASE_URL.',
+      )
+    }
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 15000)
+    try {
+      const response = await fetch(`${baseUrl.replace(/\/$/, '')}/team-operations`, {
+        credentials: 'include',
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      })
+      if (!response.ok) {
+        if (response.status === 401) notifyAuthenticationExpired()
+        reject(
+          `API dữ liệu nhóm trả về lỗi ${response.status}.`,
+          `Team operations API returned ${response.status}.`,
+        )
+      }
+      let result: unknown
+      try {
+        result = await response.json()
+      } catch {
+        reject(
+          'API dữ liệu nhóm trả về JSON không hợp lệ.',
+          'Team operations API returned invalid JSON.',
+        )
+      }
+      if (!result || typeof result !== 'object' || Array.isArray(result))
+        reject(
+          'API dữ liệu nhóm trả về sai cấu trúc.',
+          'Team operations API returned an invalid shape.',
+        )
+      const snapshot = result as Record<string, unknown>
+      assertInboxSnapshot(snapshot.inbox, 'api')
+      assertOperationsData(snapshot.operations, snapshot.inbox)
+      return { inbox: snapshot.inbox, operations: snapshot.operations }
+    } catch (error) {
+      if (error instanceof TypeError || (error instanceof Error && error.name === 'AbortError'))
+        reject(
+          'Không thể kết nối API dữ liệu nhóm. Kiểm tra backend và tải lại dữ liệu.',
+          'Unable to connect to the team operations API. Check the backend and reload data.',
+        )
+      throw error
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+}
+
 let storage: OperationsStorage | undefined
 try {
-  if (typeof window !== 'undefined') storage = window.localStorage
+  if (typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function')
+    storage = window.localStorage
 } catch {
   storage = {
     getItem: () => reject('Bộ nhớ trình duyệt chưa sẵn sàng.', 'Browser storage is unavailable.'),
@@ -775,12 +841,11 @@ try {
   }
 }
 const mode = APP_MODE
+const liveApiBaseUrl =
+  import.meta.env.VITE_API_BASE_URL ||
+  (typeof window === 'undefined' ? '' : `${window.location.origin}/api/v1`)
+export const loadTeamOperationsSnapshot = createApiTeamOperationsSnapshotLoader(liveApiBaseUrl)
 export const operationsService =
   APP_MODE === 'live' || mode !== 'demo'
-    ? createApiOperationsService(
-        mode === 'live'
-          ? import.meta.env.VITE_API_BASE_URL ||
-              (typeof window === 'undefined' ? '' : `${window.location.origin}/api/v1`)
-          : '',
-      )
+    ? createApiOperationsService(mode === 'live' ? liveApiBaseUrl : '')
     : createDemoOperationsService({ storage })

@@ -138,6 +138,19 @@ export function findJob(db, tenantId, jobId) {
   return { ...rest, metadata: metadataJson ? JSON.parse(metadataJson) : {} }
 }
 
+export function findLinkedPlanLeader(db, tenantId, jobId) {
+  return (
+    db
+      .prepare(
+        `SELECT p.leader_id AS leaderId
+        FROM employee_plan_jobs pp
+        JOIN employee_plans p ON p.tenant_id=pp.tenant_id AND p.id=pp.plan_id
+        WHERE pp.tenant_id=? AND pp.work_job_id=?`,
+      )
+      .get(tenantId, jobId)?.leaderId ?? null
+  )
+}
+
 export function insertJob(db, job) {
   db.prepare(
     `INSERT INTO work_jobs(

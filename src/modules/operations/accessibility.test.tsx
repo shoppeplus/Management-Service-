@@ -63,16 +63,15 @@ function open(path: string, width: number) {
 
 describe('Operations keyboard and recovery behavior', () => {
   it('navigates desktop modules through the main sidebar without a duplicate horizontal navigation bar', async () => {
-    const user = open('/customers', 1440)
-    await screen.findByRole('heading', { level: 1, name: 'Customers' })
+    const user = open('/dashboard', 1440)
+    await screen.findByRole('main', { name: 'Business overview' })
     expect(screen.queryByRole('navigation', { name: 'Operations modules' })).not.toBeInTheDocument()
     const sidebar = within(screen.getByRole('navigation', { name: 'Main navigation' }))
-    await user.click(sidebar.getByRole('link', { name: 'Orders' }))
-    await screen.findByRole('heading', { level: 1, name: 'Orders' })
-    await user.click(sidebar.getByRole('link', { name: 'Logistics' }))
-    await screen.findByRole('heading', { level: 1, name: 'Logistics' })
-    await user.click(sidebar.getByRole('link', { name: 'CRM' }))
-    await screen.findByRole('heading', { level: 1, name: 'Customers' })
+    await user.click(sidebar.getByRole('link', { name: 'Inbox' }))
+    await screen.findByRole('main', { name: 'Conversation workspace' })
+    const inboxSidebar = within(screen.getByRole('navigation', { name: 'Main navigation' }))
+    await user.click(inboxSidebar.getByRole('link', { name: 'Dashboard' }))
+    await screen.findByRole('main', { name: 'Business overview' })
     expect(screen.queryByRole('navigation', { name: 'Operations modules' })).not.toBeInTheDocument()
   })
 

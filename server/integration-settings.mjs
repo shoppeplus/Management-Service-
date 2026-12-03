@@ -67,6 +67,7 @@ export function createIntegrationSettings(
   db,
   {
     encryptionKey = process.env.INTEGRATION_ENCRYPTION_KEY,
+    tiktokBusinessEnabled = process.env.TIKTOK_BUSINESS_ENABLED === 'true',
     fetchImpl = globalThis.fetch,
     defaults = {
       gemini: {
@@ -121,6 +122,8 @@ export function createIntegrationSettings(
   const providerName = (provider) => {
     if (!providers.has(provider))
       fail(404, 'INTEGRATION_NOT_FOUND', 'Nhà cung cấp không được hỗ trợ.')
+    if (provider === 'tiktok' && !tiktokBusinessEnabled)
+      fail(404, 'INTEGRATION_DISABLED', 'Tích hợp TikTok Business đang tạm ngưng.')
     return provider
   }
   const readStored = (actor, provider) => {
@@ -580,6 +583,8 @@ export function createIntegrationSettings(
     credentialsFor,
     beginOAuth(actor, provider, input) {
       requireAdmin(actor)
+      if (provider === 'tiktok' && !tiktokBusinessEnabled)
+        fail(404, 'INTEGRATION_DISABLED', 'Tích hợp TikTok Business đang tạm ngưng.')
       if (!['tiktok', 'tiktokshop'].includes(provider))
         fail(404, 'INTEGRATION_NOT_FOUND', 'Nhà cung cấp không được hỗ trợ.')
       if (!isRecord(input)) fail(400, 'INVALID_FIELDS', 'Thông tin OAuth không hợp lệ.')
@@ -646,6 +651,8 @@ export function createIntegrationSettings(
       return { authorizationUrl: authorizationUrl.href }
     },
     async completeOAuth(provider, params) {
+      if (provider === 'tiktok' && !tiktokBusinessEnabled)
+        fail(404, 'INTEGRATION_DISABLED', 'Tích hợp TikTok Business đang tạm ngưng.')
       if (!['tiktok', 'tiktokshop'].includes(provider))
         fail(404, 'INTEGRATION_NOT_FOUND', 'Nhà cung cấp không được hỗ trợ.')
       for (const name of ['state', 'code', 'error'])

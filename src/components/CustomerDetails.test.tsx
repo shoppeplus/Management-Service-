@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Conversation, Customer } from '../types/inbox'
+import CustomerDetails from './CustomerDetails'
+
+const customer: Customer = {
+  id: 'CUS-001',
+  name: 'Mai Anh Nguyen',
+  phone: '',
+  email: '',
+  company: '',
+  membership: 'Standard',
+  location: '',
+  avatarColor: '#eee',
+}
+
+const conversation: Conversation = {
+  id: 'conv-001',
+  customerId: customer.id,
+  channel: 'telegram',
+  status: 'open',
+  priority: 'normal',
+  assigneeId: 'agent-1',
+  teamId: null,
+  subject: 'Hỗ trợ khách hàng',
+  unread: 0,
+  lastMessageAt: '2026-11-30T08:00:00.000Z',
+  dueAt: '2026-11-30T09:00:00.000Z',
+  sourceUrl: null,
+  tags: [],
+  mentioned: false,
+  bot: false,
+  messages: [
+    {
+      id: 'message-1',
+      type: 'incoming',
+      text: 'SĐT 090 123 4567, email mai@example.com',
+      sentAt: '2026-11-30T08:00:00.000Z',
+      delivery: 'sent',
+    },
+  ],
+}
+
+afterEach(cleanup)
+
+function renderDetails(messages = conversation.messages) {
+  const onOpenSales = vi.fn()
+  const onUpdateCustomer = vi.fn().mockResolvedValue(undefined)
+  render(
+    <CustomerDetails
+      customer={customer}
+      conversation={{ ...conversation, messages }}
+      onUpdateConversation={vi.fn().mockResolvedValue(undefined)}
+      onUpdateCustomer={onUpdateCustomer}
+      onOpenSales={onOpenSales}
+      onClose={vi.fn()}
+      onNotify={vi.fn()}
+      busy={false}
+      mode="demo"
+      canManageConversation
+      canEditCustomer
+      canCreateOrder
+    />,
+  )
+  return { onOpenSales, onUpdateCustomer }
+}
+
+describe('Customer details quick actions', () => {
+  it('places quick order in the customer details panel', async () => {
+    const user = userEvent.setup()
+    const { onOpenSales } = renderDetails()
+    const details = screen.getByRole('complementary', { name: 'Thông tin khách hàng' })
+
+    await user.click(within(details).getByRole('button', { name: 'Tạo đơn nhanh' }))
+
+    expect(onOpenSales).toHaveBeenCalledOnce()
+  })
+
+  it('extracts customer contact details locally and asks for confirmation before saving', async () => {
+    const user = userEvent.setup()
+    const { onUpdateCustomer } = renderDetails()
+
+    await user.click(screen.getByRole('button', { name: 'Tổng hợp từ chat' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Chỉnh sửa thông tin khách hàng' })
+    expect((within(dialog).getByLabelText('Số điện thoại') as HTMLInputElement).value).toBe(
+      '090 123 4567',
+    )
+    expect((within(dialog).getByLabelText('Email') as HTMLInputElement).value).toBe(
+      'mai@example.com',
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }))
+
+    expect(onUpdateCustomer).toHaveBeenCalledWith(
+      expect.objectContaining({ phone: '090 123 4567', email: 'mai@example.com' }),
+    )
+  })
+
+  it('shows a phone-first unlabeled address in the editable confirmation form', async () => {
+    const user = userEvent.setup()
+    renderDetails([
+      {
+        id: 'message-address',
+        type: 'incoming',
+        text: '0357902068 Đồng Hòa Đông Sơn Thanh Hóa',
+        sentAt: '2026-11-30T08:00:00.000Z',
+        delivery: 'sent',
+      },
+    ])
+
+    await user.click(screen.getByRole('button', { name: 'Tổng hợp từ chat' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Chỉnh sửa thông tin khách hàng' })
+    expect((within(dialog).getByLabelText('Địa chỉ') as HTMLInputElement).value).toBe(
+      'Đồng Hòa Đông Sơn Thanh Hóa',
+    )
+  })
+})

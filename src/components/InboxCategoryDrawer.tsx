@@ -2,12 +2,12 @@ import { ChevronRight, FolderTree, Package, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { Conversation } from '../types/inbox'
 import {
-  PRODUCT_CATEGORY_TREE,
   filterCategoryTree,
   formatVndInteger,
   inferConversationCategory,
   matchesCategoryFilter,
 } from '../lib/productCategories'
+import type { ProductCategoryNode } from '../lib/productCategories'
 import { useI18n } from '../i18n'
 
 interface InboxCategoryDrawerProps {
@@ -17,6 +17,9 @@ interface InboxCategoryDrawerProps {
   onSelectCategory: (category: string) => void
   onClose: () => void
   allowedCategories?: string[] | null
+  categoryTree: ProductCategoryNode[]
+  catalogLoading: boolean
+  catalogError: string
 }
 
 export function InboxCategoryDrawer({
@@ -26,6 +29,9 @@ export function InboxCategoryDrawer({
   onSelectCategory,
   onClose,
   allowedCategories = null,
+  categoryTree,
+  catalogLoading,
+  catalogError,
 }: InboxCategoryDrawerProps) {
   const { t, locale } = useI18n()
   const [search, setSearch] = useState('')
@@ -37,11 +43,11 @@ export function InboxCategoryDrawer({
   const isRestricted = Array.isArray(allowedCategories)
   const visibleTree = useMemo(() => {
     if (isRestricted && allowedCategories.length === 0) return []
-    return filterCategoryTree(PRODUCT_CATEGORY_TREE, search, allowedCategories)
-  }, [allowedCategories, isRestricted, search])
+    return filterCategoryTree(categoryTree, search, allowedCategories)
+  }, [allowedCategories, categoryTree, isRestricted, search])
 
   const countForCategory = (categoryName: string) =>
-    conversations.filter((conv) => matchesCategoryFilter(conv, categoryName)).length
+    conversations.filter((conv) => matchesCategoryFilter(conv, categoryName, categoryTree)).length
 
   if (!isOpen) return null
 
@@ -127,11 +133,49 @@ export function InboxCategoryDrawer({
             <span className="category-node-badge">{conversations.length}</span>
           </button>
 
-          {isRestricted && visibleTree.length === 0 && (
+          {catalogError && (
+            <p className="ops-form-error p-4 text-sm" role="alert">
+              {t(
+                'Không thể tải danh mục sản phẩm từ hệ thống.',
+                'Unable to load product categories from the system.',
+              )}{' '}
+              {catalogError}
+            </p>
+          )}
+
+          {catalogLoading && (
+            <p className="p-4 text-sm text-slate-500" role="status">
+              {t('Đang tải danh mục sản phẩm…', 'Loading product categories…')}
+            </p>
+          )}
+
+          {!catalogLoading && !catalogError && isRestricted && allowedCategories.length === 0 && (
             <p className="p-4 text-sm text-slate-500">
               {t(
                 'Tài khoản chưa được phân công ngành hàng nào. Liên hệ Admin (F0) để gán danh mục sản phẩm.',
                 'No product categories assigned yet. Contact Admin (F0) to assign your scope.',
+              )}
+            </p>
+          )}
+
+          {!catalogLoading &&
+            !catalogError &&
+            isRestricted &&
+            allowedCategories.length > 0 &&
+            visibleTree.length === 0 && (
+              <p className="p-4 text-sm text-slate-500">
+                {t(
+                  'Không tìm thấy danh mục phù hợp với phạm vi được phân công.',
+                  'No categories match the assigned scope.',
+                )}
+              </p>
+            )}
+
+          {!catalogLoading && !catalogError && !isRestricted && visibleTree.length === 0 && (
+            <p className="p-4 text-sm text-slate-500">
+              {t(
+                'Chưa có danh mục sản phẩm trong hệ thống.',
+                'No product categories are available in the system.',
               )}
             </p>
           )}
@@ -228,7 +272,13 @@ export function InboxCategoryDrawer({
   )
 }
 
-export function ConversationCategoryBadge({ conversation }: { conversation: Conversation }) {
-  const category = inferConversationCategory(conversation)
+export function ConversationCategoryBadge({
+  conversation,
+  categoryTree = [],
+}: {
+  conversation: Conversation
+  categoryTree?: ProductCategoryNode[]
+}) {
+  const category = inferConversationCategory(conversation, categoryTree)
   return <span className="conversation-category-tag">{category}</span>
 }

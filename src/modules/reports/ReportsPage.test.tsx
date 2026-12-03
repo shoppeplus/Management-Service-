@@ -211,9 +211,9 @@ describe('Reports route', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Phân tích thị trường' })).toBeDisabled()
     const adminNavigation = within(screen.getByRole('navigation', { name: 'Điều hướng chính' }))
-    expect(adminNavigation.getByRole('link', { name: 'Phân tích thị trường' })).toHaveAttribute(
+    expect(adminNavigation.getByRole('link', { name: 'Công việc & nhân sự' })).toHaveAttribute(
       'href',
-      '/market-intelligence',
+      '/admin/work',
     )
     expect(
       screen.queryByRole('navigation', { name: 'Các phân hệ vận hành' }),

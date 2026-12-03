@@ -1,6 +1,6 @@
 .integration-settings {
   display: grid;
-  gap: 14px;
+  gap: 10px;
   color: #4a4b60;
   font-size: 11px;
 }
@@ -51,9 +51,9 @@
 .integration-overview > div {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
-  padding: 10px 11px;
+  padding: 8px 10px;
   border: 1px solid #e8e7ef;
   border-radius: 8px;
   background: #fafafe;
@@ -66,6 +66,111 @@
   overflow-wrap: anywhere;
   color: #47495e;
   font-size: 11px;
+}
+.integration-catalog {
+  display: grid;
+  gap: 10px;
+}
+.integration-catalog-group {
+  display: grid;
+  gap: 6px;
+}
+.integration-catalog-group h4 {
+  margin: 0;
+  color: #55576d;
+  font-size: 11px;
+  font-weight: 700;
+}
+.integration-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 7px;
+}
+.integration-tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #e8e7ef;
+  border-radius: 9px;
+  background: #fff;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.integration-tile .integration-section-icon {
+  width: 28px;
+  height: 28px;
+  flex-basis: 28px;
+  border-radius: 7px;
+}
+.integration-tile:hover {
+  border-color: #cfc8e6;
+  background: #fcfbff;
+  box-shadow: 0 3px 12px rgb(57 44 103 / 6%);
+}
+.integration-tile:focus-visible {
+  outline: 3px solid rgb(120 101 197 / 25%);
+  outline-offset: 2px;
+}
+.integration-tile > svg {
+  color: #8b8da0;
+}
+.integration-tile-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.integration-tile-copy strong {
+  color: #45475d;
+  font-size: 11px;
+  font-weight: 700;
+}
+.integration-tile-copy > small {
+  color: #777b8d;
+  font-size: 9px;
+  line-height: 1.45;
+}
+.integration-tile-status {
+  min-height: 12px;
+}
+.modal.integration-settings-modal .modal-header {
+  padding: 14px 20px;
+}
+.modal.integration-settings-modal > .modal-body {
+  padding: 16px 18px;
+}
+.integration-detail-navigation {
+  display: grid;
+  gap: 11px;
+  padding: 2px 0;
+}
+.integration-detail-navigation > .button {
+  justify-self: start;
+}
+.integration-detail-navigation > div {
+  padding: 10px 12px;
+  border-left: 3px solid #8170bc;
+  border-radius: 6px;
+  background: #f8f7fc;
+}
+.integration-detail-navigation h4 {
+  margin: 0 0 3px;
+  color: #45475d;
+  font-size: 13px;
+}
+.integration-detail-navigation p {
+  margin: 0;
+  color: #777b8d;
+  font-size: 10px;
+  line-height: 1.5;
 }
 .integration-settings-section {
   padding: 13px;
@@ -116,18 +221,102 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
 }
+.integration-channel-grid.is-single-channel {
+  grid-template-columns: minmax(0, 1fr);
+}
 .integration-credential-grid {
   display: grid;
   align-items: start;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
   margin-top: 12px;
 }
 .integration-marketplace-grid {
   display: grid;
   align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.integration-credential-grid > .integration-credential-card,
+.integration-marketplace-grid > .integration-credential-card {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+.integration-credential-grid > .integration-credential-card > div:first-child,
+.integration-credential-grid > .integration-credential-card > .integration-credential-actions,
+.integration-marketplace-grid > .integration-credential-card > .integration-marketplace-heading,
+.integration-marketplace-grid > .integration-credential-card > .integration-credential-actions {
+  grid-column: 1 / -1;
+}
+.integration-tiktokshop-accounts {
+  display: grid;
+  gap: 9px;
+  padding: 14px;
+  border: 1px solid #e8e5f0;
+  border-radius: 12px;
+  background: #fff;
+}
+.integration-tiktokshop-accounts h5,
+.integration-tiktokshop-accounts p {
+  margin: 0;
+}
+.integration-tiktokshop-accounts ul {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.integration-tiktokshop-accounts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
+}
+
+.integration-tiktokshop-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 220px;
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--border-subtle, #e6e4f0);
+  border-radius: 8px;
+}
+
+.integration-tiktokshop-categories legend {
+  padding: 0 4px;
+  color: var(--text-secondary, #64748b);
+  font-size: 11px;
+}
+
+.integration-tiktokshop-categories label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-primary, #334155);
+  font-size: 12px;
+}
+.integration-tiktokshop-accounts li > span {
+  display: grid;
+  min-width: 0;
+}
+.integration-tiktokshop-accounts small {
+  overflow-wrap: anywhere;
+}
+.integration-telegram-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 8px;
+}
+.integration-telegram-layout > .integration-channel-grid {
+  align-content: stretch;
+}
+.integration-telegram-layout .integration-channel-row {
+  height: 100%;
+  align-content: space-between;
 }
 .integration-marketplace-heading {
   display: flex;
@@ -194,6 +383,14 @@
 .integration-credential-card input::placeholder {
   color: #9a98a8;
 }
+.integration-credential-card input:disabled {
+  border-color: #e5e2ed;
+  background: #f4f3f8;
+  color: #858294;
+  caret-color: transparent;
+  cursor: not-allowed;
+  user-select: none;
+}
 .integration-credential-card input:focus-visible,
 .integration-credential-card select:focus-visible {
   border-color: #7865c5;
@@ -234,7 +431,17 @@
   color: #9996a5;
 }
 .integration-telegram-card {
-  margin-bottom: 10px;
+  margin-bottom: 0;
+}
+.integration-telegram-card .integration-credential-actions {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.integration-telegram-card .integration-credential-actions .button {
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 8px;
+  font-size: 9px;
 }
 .integration-provider-row,
 .integration-channel-row {
@@ -268,6 +475,17 @@
 }
 .integration-channel-row small {
   width: 100%;
+}
+.integration-channel-sync-meta {
+  color: #9295a4;
+  font-size: 8px;
+}
+.integration-channel-sync {
+  width: 100%;
+  justify-content: center;
+  margin-top: auto;
+  padding: 5px 8px;
+  font-size: 10px;
 }
 .integration-status {
   display: inline-flex;
@@ -391,10 +609,20 @@
   .integration-channel-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .integration-telegram-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .integration-telegram-card .integration-credential-actions {
+    flex-wrap: wrap;
+  }
   .integration-credential-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .integration-marketplace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .integration-credential-grid > .integration-credential-card,
+  .integration-marketplace-grid > .integration-credential-card {
     grid-template-columns: minmax(0, 1fr);
   }
 }

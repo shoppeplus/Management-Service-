@@ -10,7 +10,9 @@ import {
 } from 'lucide-react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useI18n } from '../../i18n'
+import { APP_MODE } from '../../services/inboxService'
 import { EmptyState, Metrics, ModulePageHeader, SearchToolbar } from '../../components/OperationsUI'
+import DemoOrdersView from './ui/DemoOrdersView'
 import { dateTime, money, normalizeSearch } from '../../lib/operationDomain'
 import { InventoryApiError, inventoryService } from '../inventory/service'
 import type { InventorySnapshot } from '../inventory/types'
@@ -27,6 +29,11 @@ type OrderStatus = InventorySalesOrder['status']
 type SalesAction = 'confirm' | 'cancel' | 'fulfill' | 'return'
 
 export default function OrdersPage() {
+  if (APP_MODE === 'demo') return <DemoOrdersView />
+  return <LiveOrdersWorkspace />
+}
+
+function LiveOrdersWorkspace() {
   const { t, locale } = useI18n()
   const { pathname } = useLocation()
   const navigate = useNavigate()

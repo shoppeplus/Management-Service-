@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Building2,
@@ -12,10 +12,16 @@ import {
   Pencil,
   Phone,
   Plus,
+  ShoppingBag,
   ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react'
 import type { Conversation, ConversationPatch, Customer, CustomerPatch } from '../types/inbox'
+import {
+  extractCustomerProfileCandidates,
+  type CustomerProfileCandidates,
+} from '../lib/customerProfileExtraction'
 import { translateMessage, useI18n } from '../i18n'
 
 interface Props {
@@ -23,12 +29,14 @@ interface Props {
   conversation: Conversation
   onUpdateConversation: (patch: ConversationPatch) => Promise<void>
   onUpdateCustomer: (patch: CustomerPatch) => Promise<void>
+  onOpenSales: () => void
   onClose: () => void
   onNotify: (message: string, kind?: 'success' | 'error') => void
   busy: boolean
   mode: 'demo' | 'live'
   canManageConversation: boolean
   canEditCustomer: boolean
+  canCreateOrder: boolean
 }
 
 const dateLabel = (date: string, locale: 'vi' | 'en') =>
@@ -58,21 +66,25 @@ function EditCustomerModal({
   busy,
   onClose,
   onSave,
+  suggestions,
+  showSuggestions,
 }: {
   customer: Customer
   busy: boolean
   onClose: () => void
   onSave: (patch: CustomerPatch) => Promise<void>
+  suggestions: CustomerProfileCandidates
+  showSuggestions: boolean
 }) {
   const { t, label } = useI18n()
-  const [draft, setDraft] = useState<CustomerPatch>({
-    name: customer.name,
-    phone: customer.phone,
-    email: customer.email,
-    company: customer.company,
+  const [draft, setDraft] = useState<CustomerPatch>(() => ({
+    name: customer.name || suggestions.name || '',
+    phone: customer.phone || suggestions.phone || '',
+    email: customer.email || suggestions.email || '',
+    company: customer.company || suggestions.company || '',
     membership: customer.membership,
-    location: customer.location,
-  })
+    location: customer.location || suggestions.location || '',
+  }))
   const [error, setError] = useState<{ vi: string; en: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const closeRef = useRef(onClose)
@@ -111,6 +123,13 @@ function EditCustomerModal({
   }, [])
   const update = (key: keyof CustomerPatch, value: string) =>
     setDraft((old) => ({ ...old, [key]: value }))
+  const suggestionRows = [
+    { key: 'name', label: t('Họ và tên', 'Full name'), value: suggestions.name },
+    { key: 'phone', label: t('Điện thoại', 'Phone'), value: suggestions.phone },
+    { key: 'email', label: t('Email', 'Email'), value: suggestions.email },
+    { key: 'company', label: t('Công ty', 'Company'), value: suggestions.company },
+    { key: 'location', label: t('Địa chỉ', 'Address'), value: suggestions.location },
+  ] as const
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (saving || busy) return
@@ -185,6 +204,45 @@ function EditCustomerModal({
         </div>
         <form onSubmit={submit}>
           <div className="modal-body">
+            {showSuggestions && (
+              <div className="customer-extraction-suggestions">
+                <p>
+                  {t(
+                    'Thông tin được trích từ tin nhắn khách gần đây trên thiết bị này. Kiểm tra trước khi lưu.',
+                    'Details were extracted locally from recent customer messages. Review before saving.',
+                  )}
+                </p>
+                {suggestionRows.some(({ value }) => value) ? (
+                  <ul>
+                    {suggestionRows.map(
+                      ({ key, label: fieldLabel, value }) =>
+                        value && (
+                          <li key={key}>
+                            <span>
+                              <strong>{fieldLabel}</strong>
+                              {value}
+                            </span>
+                            <button
+                              type="button"
+                              className="customer-suggestion-use"
+                              onClick={() => update(key, value)}
+                            >
+                              {t('Dùng', 'Use')}
+                            </button>
+                          </li>
+                        ),
+                    )}
+                  </ul>
+                ) : (
+                  <span>
+                    {t(
+                      'Chưa tìm thấy thông tin có cấu trúc. Bạn có thể nhập thủ công bên dưới.',
+                      'No structured details found. You can enter them manually below.',
+                    )}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="form-grid">
               <label className="field">
                 {t('Họ và tên', 'Full name')}
@@ -279,18 +337,25 @@ export default function CustomerDetails({
   conversation,
   onUpdateConversation,
   onUpdateCustomer,
+  onOpenSales,
   onClose,
   onNotify,
   busy,
   mode,
   canManageConversation,
   canEditCustomer,
+  canCreateOrder,
 }: Props) {
   const { t, label, locale } = useI18n()
   const [editing, setEditing] = useState(false)
+  const [extracting, setExtracting] = useState(false)
   const [tag, setTag] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
+  const profileCandidates = useMemo(
+    () => extractCustomerProfileCandidates(conversation.messages),
+    [conversation.messages],
+  )
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 60_000)
     return () => window.clearInterval(interval)
@@ -468,6 +533,97 @@ export default function CustomerDetails({
           </div>
         </section>
         <section className="details-section">
+          <div className="section-heading">
+            <h3>{t('Hồ sơ khách hàng', 'Customer profile')}</h3>
+            {canEditCustomer && (
+              <button
+                className="icon-button"
+                aria-label={t('Chỉnh sửa hồ sơ khách hàng', 'Edit customer profile')}
+                title={t('Chỉnh sửa hồ sơ khách hàng', 'Edit customer profile')}
+                onClick={() => {
+                  setExtracting(false)
+                  setEditing(true)
+                }}
+              >
+                <Pencil size={14} />
+              </button>
+            )}
+          </div>
+          <div className="customer-profile">
+            <div className="customer-avatar" style={{ backgroundColor: customer.avatarColor }}>
+              {initials(customer.name)}
+            </div>
+            <div>
+              <strong>{customer.name}</strong>
+              <span className="customer-id">{customer.id}</span>
+              <span className={`membership-badge membership-${customer.membership.toLowerCase()}`}>
+                ✦{' '}
+                {t(
+                  `Thành viên ${label(customer.membership)}`,
+                  `${label(customer.membership)} member`,
+                )}
+              </span>
+            </div>
+          </div>
+          {(canCreateOrder || canEditCustomer) && (
+            <div className="customer-quick-actions">
+              {canCreateOrder && (
+                <button type="button" className="button button-primary" onClick={onOpenSales}>
+                  <ShoppingBag size={15} />
+                  {t('Tạo đơn nhanh', 'Create order')}
+                </button>
+              )}
+              {canEditCustomer && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => {
+                    setExtracting(true)
+                    setEditing(true)
+                  }}
+                >
+                  <Sparkles size={15} />
+                  {t('Tổng hợp từ chat', 'Extract from chat')}
+                </button>
+              )}
+            </div>
+          )}
+          <dl className="info-list">
+            <div className="info-row">
+              <dt>
+                <Phone size={14} /> {t('Điện thoại', 'Phone')}
+              </dt>
+              <dd>
+                {customer.phone ? (
+                  <a href={`tel:${customer.phone.replace(/[^+\d]/g, '')}`}>{customer.phone}</a>
+                ) : (
+                  '—'
+                )}
+              </dd>
+            </div>
+            <div className="info-row">
+              <dt>
+                <Mail size={14} /> {t('Email', 'Email')}
+              </dt>
+              <dd>
+                {customer.email ? <a href={`mailto:${customer.email}`}>{customer.email}</a> : '—'}
+              </dd>
+            </div>
+            <div className="info-row">
+              <dt>
+                <Building2 size={14} /> {t('Công ty', 'Company')}
+              </dt>
+              <dd>{customer.company || '—'}</dd>
+            </div>
+            <div className="info-row">
+              <dt>
+                <MapPin size={14} /> {t('Địa chỉ', 'Location')}
+              </dt>
+              <dd>{customer.location || '—'}</dd>
+            </div>
+          </dl>
+        </section>
+        <section className="details-section">
           <h3 className="section-heading">
             {t('Nhãn', 'Tags')} <span>{conversation.tags.length}</span>
           </h3>
@@ -516,71 +672,6 @@ export default function CustomerDetails({
           )}
         </section>
         <section className="details-section">
-          <div className="section-heading">
-            <h3>{t('Hồ sơ khách hàng', 'Customer profile')}</h3>
-            {canEditCustomer && (
-              <button
-                className="icon-button"
-                aria-label={t('Chỉnh sửa hồ sơ khách hàng', 'Edit customer profile')}
-                title={t('Chỉnh sửa hồ sơ khách hàng', 'Edit customer profile')}
-                onClick={() => setEditing(true)}
-              >
-                <Pencil size={14} />
-              </button>
-            )}
-          </div>
-          <div className="customer-profile">
-            <div className="customer-avatar" style={{ backgroundColor: customer.avatarColor }}>
-              {initials(customer.name)}
-            </div>
-            <div>
-              <strong>{customer.name}</strong>
-              <span className="customer-id">{customer.id}</span>
-              <span className="membership-badge">
-                ✦{' '}
-                {t(
-                  `Thành viên ${label(customer.membership)}`,
-                  `${label(customer.membership)} member`,
-                )}
-              </span>
-            </div>
-          </div>
-          <dl className="info-list">
-            <div className="info-row">
-              <dt>
-                <Phone size={14} /> {t('Điện thoại', 'Phone')}
-              </dt>
-              <dd>
-                {customer.phone ? (
-                  <a href={`tel:${customer.phone.replace(/[^+\d]/g, '')}`}>{customer.phone}</a>
-                ) : (
-                  '—'
-                )}
-              </dd>
-            </div>
-            <div className="info-row">
-              <dt>
-                <Mail size={14} /> {t('Email', 'Email')}
-              </dt>
-              <dd>
-                {customer.email ? <a href={`mailto:${customer.email}`}>{customer.email}</a> : '—'}
-              </dd>
-            </div>
-            <div className="info-row">
-              <dt>
-                <Building2 size={14} /> {t('Công ty', 'Company')}
-              </dt>
-              <dd>{customer.company || '—'}</dd>
-            </div>
-            <div className="info-row">
-              <dt>
-                <MapPin size={14} /> {t('Địa chỉ', 'Location')}
-              </dt>
-              <dd>{customer.location || '—'}</dd>
-            </div>
-          </dl>
-        </section>
-        <section className="details-section">
           <button
             className="section-heading history-toggle"
             aria-expanded={historyOpen}
@@ -620,8 +711,13 @@ export default function CustomerDetails({
         <EditCustomerModal
           customer={customer}
           busy={busy}
-          onClose={() => setEditing(false)}
+          onClose={() => {
+            setEditing(false)
+            setExtracting(false)
+          }}
           onSave={onUpdateCustomer}
+          suggestions={extracting ? profileCandidates : {}}
+          showSuggestions={extracting}
         />
       )}
     </aside>

@@ -99,11 +99,11 @@ const inventoryPermissions = [
 const moduleRules: Record<string, { all?: string[]; any?: string[]; admin?: boolean }> = {
   Admin: { all: ['operations.read', 'inbox.read'], admin: true },
   Inbox: { all: ['inbox.read'] },
-  Dashboard: { all: ['operations.read', 'inbox.read'] },
-  CRM: { all: ['operations.read', 'inbox.read', 'customers.manage', 'crm.manage'] },
-  'Customer Care': { all: ['operations.read', 'inbox.read', 'care.manage'] },
-  Orders: { all: ['operations.read', 'inbox.read', 'orders.manage'] },
-  Logistics: { all: ['operations.read', 'inbox.read', 'logistics.manage'] },
+  Dashboard: { all: ['operations.read'] },
+  CRM: { all: ['operations.read', 'customers.manage', 'crm.manage'] },
+  'Customer Care': { all: ['operations.read', 'care.manage'] },
+  Orders: { all: ['operations.read', 'orders.manage'] },
+  Logistics: { all: ['operations.read', 'logistics.manage'] },
   Inventory: { any: inventoryPermissions },
   Products: {
     any: [
@@ -120,8 +120,8 @@ const moduleRules: Record<string, { all?: string[]; any?: string[]; admin?: bool
       'salesOrder.return',
     ],
   },
-  'Market Intelligence': { all: ['operations.read', 'inbox.read'], admin: true },
-  Reports: { all: ['operations.read', 'inbox.read', 'accounting.read'] },
+  'Market Intelligence': { all: ['operations.read'], admin: true },
+  Reports: { all: ['operations.read', 'accounting.read'] },
   Accounting: { any: ['accounting.read', 'purchaseOrder.approve'] },
   'Team & Jobs': {
     any: [
@@ -133,12 +133,17 @@ const moduleRules: Record<string, { all?: string[]; any?: string[]; admin?: bool
       'jobs.execute',
     ],
   },
+  'Leader Plans': { all: ['jobs.read'] },
 }
+
+import { LEADER_PLANS_ENABLED } from './featureFlags'
 
 export const isAdministrator = (access: AppAccess) => ['owner', 'admin'].includes(access.role)
 
 export function canAccessModule(name: string, access: AppAccess) {
   if (name === 'Inventory' && access.role === 'accountant') return false
+  if (name === 'Dashboard' && !['owner', 'admin', 'manager'].includes(access.role)) return false
+  if (name === 'Leader Plans' && (!LEADER_PLANS_ENABLED || access.role !== 'manager')) return false
   const rule = moduleRules[name]
   if (!rule) return false
   if (rule.admin && !isAdministrator(access)) return false
@@ -187,6 +192,7 @@ export function getDefaultRoute(access: AppAccess) {
     Inventory: '/inventory',
     Accounting: '/accounting',
     'Team & Jobs': '/team-jobs',
+    'Leader Plans': '/leader-plans',
   }
   const destination = destinations.find((name) => canAccessModule(name, access))
   return destination ? routes[destination] : '/access-denied'

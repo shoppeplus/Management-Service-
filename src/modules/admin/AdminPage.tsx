@@ -4,7 +4,6 @@ import {
   BarChart3,
   Clock3,
   Headphones,
-  MessageSquare,
   RefreshCw,
   ShieldCheck,
   ShoppingBag,
@@ -52,46 +51,9 @@ export default function AdminPage() {
   const activeOrders = data.orders.filter((order) =>
     ['draft', 'confirmed', 'packing'].includes(order.status),
   )
-  const workloadByAssignee = new Map(
-    inbox.agents.map((agent) => [
-      agent.id,
-      { id: agent.id, name: agent.name, open: 0, unread: 0, tickets: 0, overdueTickets: 0 },
-    ]),
-  )
-  for (const agent of overview.agents) {
-    const workload = workloadByAssignee.get(agent.id) ?? {
-      id: agent.id,
-      name: agent.name,
-      open: 0,
-      unread: 0,
-      tickets: 0,
-      overdueTickets: 0,
-    }
-    workload.open = agent.open
-    workload.unread = agent.unread
-    workloadByAssignee.set(agent.id, workload)
-  }
-  const nowTime = now.getTime()
-  for (const ticket of openTickets) {
-    const id = ticket.assigneeId ?? 'unassigned'
-    const workload = workloadByAssignee.get(id) ?? {
-      id,
-      name: inbox.agents.find((agent) => agent.id === id)?.name ?? id,
-      open: 0,
-      unread: 0,
-      tickets: 0,
-      overdueTickets: 0,
-    }
-    workload.tickets += 1
-    if (Date.parse(ticket.dueAt) < nowTime) workload.overdueTickets += 1
-    workloadByAssignee.set(id, workload)
-  }
-  const workloadAgents = [...workloadByAssignee.values()].sort(
-    (left, right) => right.open + right.tickets - (left.open + left.tickets),
-  )
   const count = (value: number) => value.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB')
   const translatedStatus = (status: string) => operationLabel(status, locale)
-  const attention = overview.attention
+  const attention = overview.attention.filter((item) => item.kind !== 'conversation')
   const pageTitles: Record<AdminSection, { vi: string; en: string }> = {
     overview: { vi: 'Quản trị doanh nghiệp', en: 'Business administration' },
     sales: { vi: 'Báo cáo bán hàng', en: 'Sales reports' },
@@ -172,16 +134,6 @@ export default function AdminPage() {
       detail: t(`${activeOrders.length} đơn đang xử lý`, `${activeOrders.length} in progress`),
       icon: ShoppingBag,
       tone: 'blue',
-    },
-    {
-      title: t('Hội thoại cần theo dõi', 'Conversations to monitor'),
-      value: count(overview.workload.openConversations),
-      detail: t(
-        `${overview.workload.unreadConversations} chưa đọc · ${overview.workload.unassignedConversations} chưa phân công`,
-        `${overview.workload.unreadConversations} unread · ${overview.workload.unassignedConversations} unassigned`,
-      ),
-      icon: MessageSquare,
-      tone: 'amber',
     },
     {
       title: t('Yêu cầu chăm sóc mở', 'Open care requests'),
@@ -298,49 +250,6 @@ export default function AdminPage() {
           >
             <article className="admin-department-card">
               <header>
-                <span className="dashboard-icon dashboard-tone-purple">
-                  <MessageSquare size={18} />
-                </span>
-                <div>
-                  <h2>{t('Tin nhắn & chăm sóc', 'Messaging & customer care')}</h2>
-                  <p>{t('Trạng thái hiện tại', 'Current status')}</p>
-                </div>
-                {departmentState(
-                  overview.workload.overdueConversations > 0 ||
-                    overview.workload.unreadConversations > 0 ||
-                    overview.workload.overdueTickets > 0,
-                )}
-              </header>
-              <dl>
-                <div>
-                  <dt>{t('Hội thoại đang mở', 'Open conversations')}</dt>
-                  <dd>{count(overview.workload.openConversations)}</dd>
-                </div>
-                <div>
-                  <dt>{t('Tin chưa đọc', 'Unread')}</dt>
-                  <dd>{count(overview.workload.unreadConversations)}</dd>
-                </div>
-                <div>
-                  <dt>{t('Ticket quá hạn', 'Overdue care requests')}</dt>
-                  <dd>{count(overview.workload.overdueTickets)}</dd>
-                </div>
-              </dl>
-              <div
-                className="admin-status-list"
-                aria-label={t('Tin nhắn theo kênh', 'Messages by channel')}
-              >
-                {overview.channels.map((channel) => (
-                  <span key={channel.channel}>
-                    {translatedStatus(channel.channel)} <strong>{count(channel.messages)}</strong>
-                  </span>
-                ))}
-                {!overview.channels.length && (
-                  <span>{t('Chưa có tin nhắn trong kỳ', 'No messages in period')}</span>
-                )}
-              </div>
-            </article>
-            <article className="admin-department-card">
-              <header>
                 <span className="dashboard-icon dashboard-tone-blue">
                   <ShoppingBag size={18} />
                 </span>
@@ -414,55 +323,9 @@ export default function AdminPage() {
           <section className="admin-lower-grid">
             <article className="admin-report-panel">
               <header>
-                <h2>{t('Phân bổ công việc theo nhân viên', 'Workload by teammate')}</h2>
-                <p>
-                  {t(
-                    'Hội thoại mở và ticket đang được giao',
-                    'Open conversations and assigned care requests',
-                  )}
-                </p>
-              </header>
-              <div className="admin-report-table-wrap">
-                <table className="admin-report-table">
-                  <thead>
-                    <tr>
-                      <th>{t('Nhân viên', 'Teammate')}</th>
-                      <th>{t('Hội thoại', 'Conversations')}</th>
-                      <th>{t('Chưa đọc', 'Unread')}</th>
-                      <th>{t('Ticket mở', 'Open tickets')}</th>
-                      <th>{t('Ticket quá hạn', 'Overdue tickets')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {workloadAgents.map((agent) => (
-                      <tr key={agent.id}>
-                        <th scope="row">
-                          {agent.id === 'unassigned'
-                            ? t('Chưa phân công', 'Unassigned')
-                            : agent.name}
-                        </th>
-                        <td>{count(agent.open)}</td>
-                        <td>{count(agent.unread)}</td>
-                        <td>{count(agent.tickets)}</td>
-                        <td>{count(agent.overdueTickets)}</td>
-                      </tr>
-                    ))}
-                    {!workloadAgents.length && (
-                      <tr>
-                        <td colSpan={5}>
-                          {t('Chưa có dữ liệu công việc.', 'No workload data yet.')}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </article>
-            <article className="admin-report-panel">
-              <header>
                 <h2>{t('Cần lưu ý', 'Needs attention')}</h2>
                 <p>
-                  {t('Việc quá hạn, chưa đọc hoặc có sự cố', 'Overdue, unread or exceptional work')}
+                  {t('Công việc quá hạn hoặc có sự cố', 'Overdue work or operational exceptions')}
                 </p>
               </header>
               <ul className="admin-attention-list">

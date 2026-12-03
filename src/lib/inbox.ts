@@ -1,5 +1,6 @@
 import type { Channel, ConversationStatus, InboxData, InboxView, Priority } from '../types/inbox'
 import { matchesCategoryFilter } from './productCategories'
+import type { ProductCategoryNode } from './productCategories'
 
 export const CURRENT_AGENT_ID = 'agent-linh'
 export const CHANNELS: { id: Channel; label: string; color: string; short: string }[] = [
@@ -54,7 +55,11 @@ const normalize = (value: string) =>
     .replace(/đ/g, 'd')
     .replace(/Đ/g, 'D')
     .toLowerCase()
-export function filterConversations(data: InboxData, filters: InboxFilters) {
+export function filterConversations(
+  data: InboxData,
+  filters: InboxFilters,
+  categoryTree?: ProductCategoryNode[],
+) {
   const query = normalize(filters.search.trim())
   return data.conversations
     .filter((c) => {
@@ -71,7 +76,7 @@ export function filterConversations(data: InboxData, filters: InboxFilters) {
       if (
         filters.category &&
         filters.category !== 'all' &&
-        !matchesCategoryFilter(c, filters.category)
+        !matchesCategoryFilter(c, filters.category, categoryTree)
       )
         return false
       if (

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { Conversation, InboxData } from '../types/inbox'
 import { filterConversations } from './inbox'
 import type { InboxFilters } from './inbox'
+import { productCategoryTreeFromProducts } from './productCategories'
+import { isConversationInCategoryScope } from './useUserCategoryScope'
 
 function conversation(id: string, patch: Partial<Conversation> = {}): Conversation {
   return {
@@ -101,6 +103,101 @@ describe('Inbox conversation filtering', () => {
     expect(ids(data, { status: 'pending', channel: 'email', assignee: 'agent-huy' })).toEqual([
       'match',
     ])
+  })
+
+  it('filters conversations by the inferred product category', () => {
+    const data = dataset([
+      conversation('electronics', { subject: 'Camera cần bảo hành' }),
+      conversation('cosmetics', { subject: 'Tư vấn serum dưỡng da' }),
+    ])
+
+    expect(ids(data, { category: 'Điện tử' })).toEqual(['electronics'])
+    expect(ids(data, { category: 'Mỹ phẩm' })).toEqual(['cosmetics'])
+  })
+
+  it('filters Live catalog categories by product name or SKU and preserves known parent categories', () => {
+    const categoryTree = productCategoryTreeFromProducts([
+      {
+        id: 'camera',
+        sku: 'CAM-001',
+        name: 'Camera an ninh thông minh',
+        price: 250000,
+        stock: 7,
+        category: 'Cameras & Security',
+      },
+      {
+        id: 'locks',
+        sku: 'LOCK-001',
+        name: 'Khóa vân tay thông minh',
+        price: 350000,
+        stock: 3,
+        category: 'Smart Locks & Home',
+      },
+      {
+        id: 'rice',
+        sku: 'RICE-001',
+        name: 'Gạo hữu cơ sạch',
+        price: 50000,
+        stock: 20,
+        category: 'Thực phẩm',
+      },
+    ])
+    const data = dataset([
+      conversation('camera', { subject: 'Tư vấn Camera an ninh thông minh' }),
+      conversation('rice', {
+        messages: [
+          {
+            id: 'rice-message',
+            type: 'incoming',
+            text: 'Mã RICE-001 bị lỗi',
+            sentAt: '2026-11-17T09:00:00.000Z',
+            delivery: 'read',
+          },
+        ],
+      }),
+      conversation('unrelated', { subject: 'Yêu cầu hỗ trợ chung' }),
+    ])
+
+    expect(categoryTree.find((category) => category.name === 'Điện tử')?.children).toHaveLength(2)
+    expect(
+      filterConversations(data, { ...defaults, category: 'Camera & An ninh' }, categoryTree).map(
+        (item) => item.id,
+      ),
+    ).toEqual(['camera'])
+    expect(
+      filterConversations(data, { ...defaults, category: 'Thực phẩm' }, categoryTree).map(
+        (item) => item.id,
+      ),
+    ).toEqual(['rice'])
+    expect(
+      isConversationInCategoryScope(
+        data.conversations[0]!,
+        { isTenantWide: false, categories: ['Điện tử'] },
+        categoryTree,
+      ),
+    ).toBe(true)
+  })
+
+  it('includes conversations assigned to the signed-in account or its team', () => {
+    const assigned = conversation('assigned', {
+      assigneeId: 'staff-1',
+      subject: 'Uncategorized request',
+    })
+
+    expect(
+      isConversationInCategoryScope(assigned, {
+        isTenantWide: false,
+        categories: [],
+        userIds: ['manager-1', 'staff-1'],
+      }),
+    ).toBe(true)
+    expect(
+      isConversationInCategoryScope(assigned, {
+        isTenantWide: false,
+        categories: [],
+        userIds: ['manager-1'],
+      }),
+    ).toBe(false)
   })
 
   it('keeps closed conversations only in Archive and includes resolved conversations in All', () => {

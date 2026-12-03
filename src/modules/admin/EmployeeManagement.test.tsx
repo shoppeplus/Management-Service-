@@ -101,7 +101,7 @@ describe('admin employee management', () => {
         name: 'Nguyễn Văn Kho',
         email: 'stock@example.com',
         password: 'secure-password-123',
-        role: 'receiver',
+        role: 'staff',
       }),
     )
   })

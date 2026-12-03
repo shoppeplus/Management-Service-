@@ -9,6 +9,7 @@ export const labels: Record<string, string> = {
   Inventory: 'Quản lý kho',
   'Market Intelligence': 'Phân tích thị trường',
   'Team & Jobs': 'Nhóm & Công việc',
+  'Leader Plans': 'Kế hoạch Leader',
   Login: 'Đăng nhập',
   Logistics: 'Vận chuyển',
   'Customer Care': 'Chăm sóc khách hàng',
