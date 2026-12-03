@@ -1,47 +1,43 @@
-# Chốt phạm vi phát hành ver 1.0 và ver 1.1
+# Phạm vi review: ver 1.0 và ver 1.1
+ TikTok Shop (ver 1.0) và AI Support (ver 1.1).
 
-## Căn cứ
+## Ver 1.0 — TikTok Shop
 
-`Common_rule.docx`, `plan_24-11.docx` và `Estimate.docx` trong thư mục này là tài liệu đầu vào của ver 1.0. Tài liệu này ghi nhận quyết định phát hành mới nhất và là phụ lục ưu tiên khi phân loại các hạng mục chưa được chốt trong tài liệu gốc.
+**Luồng chính:** Kết nối Shop → gắn danh mục → phân Shop cho nhân viên → đồng bộ Inbox
+→ nhân viên gửi phản hồi.
 
-Trong `plan_24-11.docx`, mục III.3 yêu cầu thảo luận riêng trước khi triển khai chatbot. Vì vậy, nội dung chatbot ở đó là đề xuất chờ chốt, không phải tiêu chí bàn giao ver 1.0.
+- Kết nối nhiều Shop bằng Seller authorization; credential được mã hóa và hỗ trợ refresh.
+- Gắn nhiều danh mục cho mỗi Shop; Admin/Leader phân Shop theo team và phạm vi được cấp.
+- Đồng bộ thủ công tối đa 100 hội thoại mỗi lượt; lưu tin nhắn văn bản vào Inbox.
+- Gửi phản hồi văn bản qua TikTok Customer Service API.
+- Đồng bộ catalog/SKU, ánh xạ SKU TikTok với SKU nội bộ và gán sản phẩm cho Shop.
+- Nhập đơn đủ điều kiện thành đơn nháp; chống nhập trùng và bỏ qua đơn thiếu ánh xạ SKU.
+- TikTok Business giữ mã nguồn cũ nhưng không tham gia luồng sử dụng hiện hành.
 
-## Ver 1.0 — phạm vi phát hành
+## Ver 1.1 — AI Support
 
-- Dashboard và phân quyền F0/F1/F2 theo danh mục.
-- TikTok Shop: kết nối nhiều Shop bằng cơ chế ủy quyền thật; gắn danh mục và phân Shop; đồng bộ thủ công hội thoại/tin nhắn thật vào Inbox và gửi phản hồi qua Customer Service API.
-- Đồng bộ catalog/SKU và nhập đơn TikTok Shop thành đơn nháp theo luồng hiện có.
-- Luồng đơn hàng, giao vận và các bảng nền tảng đã có mà những chức năng trên phụ thuộc vào.
-- TikTok Business không thuộc luồng sử dụng ver 1.0; giữ lại mã nguồn cũ nhưng không kích hoạt trong giao diện/luồng xử lý hiện hành.
+**Luồng chính:** Admin cấu hình Gemini/kho tri thức → nhân viên bật AI cho hội thoại →
+AI tạo gợi ý → nhân viên xem/chỉnh sửa và tự gửi.
 
-## Ver 1.1 — để ngoài gói ver 1.0
+- Gợi ý dựa trên nội dung hội thoại và catalog thuộc phạm vi người dùng.
+- Trích xuất thông tin khách/đơn và hỗ trợ bàn giao hội thoại cho người xử lý.
+- `VITE_AI_ASSISTANT_ENABLED` mặc định bật nếu không đặt thành `false`.
 
-- Trợ lý AI Inbox: Gemini, Auto-Reply, kho tri thức, debounce và escalation.
-- Các thay đổi mới về kế hoạch nhân viên và các phần mở rộng kho/vận hành được phát triển cho ver 1.1.
+## Migration liên quan
 
-Các bảng nền tảng kho đã tồn tại và được ver 1.0 sử dụng không bị xóa hay viết lại chỉ vì các phần mở rộng kho được xếp vào ver 1.1.
+- `001`–`020`: nền tảng hiện có.
+- `021`: phân cấp team và scopes, dùng cho việc phân quyền Shop.
+- `022`, `027`–`030`: TikTok Shop — ver 1.0.
+- `023`–`025`, `031`: Inbox Assistant — ver 1.1.
 
-## Phân loại migration đang có trong worktree
+Migration runner chạy mọi file SQL trong `server/migrations/`; cần chọn đúng migration
+khi đóng gói riêng từng version.
 
-| Migration | Phạm vi |
-| --- | --- |
-| `001`–`021` | Nền tảng hiện có; giữ nguyên |
-| `022_tiktokshop_accounts.sql` | Ver 1.0 — tài khoản TikTok Shop |
-| `023_inbox_ai_assistant.sql` | Ver 1.1 — AI Inbox |
-| `024_inbox_ai_immediate_reply.sql` | Ver 1.1 — AI Inbox |
-| `025_disable_ai_auto_replies.sql` | Ver 1.1 — AI Inbox |
-| `026_employee_plans.sql` | Ver 1.1 — kế hoạch nhân viên |
-| `027_tiktokshop_tags_and_assignments.sql` | Ver 1.0 — tag và phân Shop |
-| `028_conversation_shop_scope.sql` | Ver 1.0 — gắn hội thoại với Shop |
-| `029_tiktokshop_product_and_order_scope.sql` | Ver 1.0 — phạm vi sản phẩm/đơn |
-| `030_tiktokshop_catalog_and_order_imports.sql` | Ver 1.0 — catalog và nhập đơn |
-| `031_inbox_assistant_modes.sql` | Ver 1.1 — chế độ trợ lý Inbox |
+## Code để Nam review
 
-Migration runner nạp mọi file SQL có trong `server/migrations/`. Vì vậy, gói/PR ver 1.0 chỉ được chứa migration ver 1.0 trong bảng trên; không đưa `023`–`026` hoặc `031` vào gói đó. Không sửa các migration `001`–`021` đã có.
-
-## Điều kiện chấp nhận kết nối TikTok Shop
-
-- Dùng Seller authorization và thông tin xác thực được mã hóa/lưu ở backend; không coi dữ liệu localStorage hoặc event giả là kết nối thật.
-- Đồng bộ Inbox được khởi chạy từ màn hình quản lý từng Shop; không dùng webhook nhận giả hoặc endpoint trả dữ liệu mẫu. Mỗi lần đồng bộ giới hạn 100 hội thoại và có thể chạy lại để lấy phần còn lại.
-- API Customer Service cần được TikTok cấp quyền phù hợp cho ứng dụng và Shop. Khi chưa có tài khoản/ủy quyền thật, chỉ kiểm thử bằng phản hồi API giả lập; chưa thể xác nhận end-to-end trên TikTok production.
-- Khi API lỗi hoặc thiếu quyền, hiển thị lỗi rõ ràng và không chuyển sang dữ liệu Demo.
+- TikTok Shop: [server/modules/integrations](../server/modules/integrations/),
+  [ChannelConnections.tsx](../src/components/ChannelConnections.tsx),
+  [TikTokShopSyncManager.tsx](../src/components/settings/TikTokShopSyncManager.tsx).
+- AI Support: [InboxPage.tsx](../src/modules/inbox/ui/InboxPage.tsx),
+  [AiAssistantBar.tsx](../src/components/inbox/AiAssistantBar.tsx),
+  [server/modules/inbox-assistant](../server/modules/inbox-assistant/).
