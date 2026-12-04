@@ -268,17 +268,30 @@
   list-style: none;
 }
 .integration-tiktokshop-accounts li {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.integration-tiktokshop-account-header {
   display: flex;
+  grid-column: 1 / -1;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
+}
+.integration-tiktokshop-account-header > span {
+  display: grid;
+  min-width: 0;
 }
 
 .integration-tiktokshop-categories {
   display: flex;
   flex-wrap: wrap;
+  grid-column: 1 / -1;
   gap: 8px 12px;
-  min-width: 220px;
+  min-width: 0;
   margin: 0;
   padding: 6px 9px;
   border: 1px solid var(--border-subtle, #e6e4f0);
@@ -298,8 +311,7 @@
   color: var(--text-primary, #334155);
   font-size: 12px;
 }
-.integration-tiktokshop-accounts li > span {
-  display: grid;
+.integration-tiktokshop-accounts li > section {
   min-width: 0;
 }
 .integration-tiktokshop-accounts small {
@@ -623,6 +635,9 @@
   }
   .integration-credential-grid > .integration-credential-card,
   .integration-marketplace-grid > .integration-credential-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .integration-tiktokshop-accounts li {
     grid-template-columns: minmax(0, 1fr);
   }
 }

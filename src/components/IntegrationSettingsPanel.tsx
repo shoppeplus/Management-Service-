@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Bot,
@@ -113,6 +113,8 @@ export default function IntegrationSettingsPanel({ onManageChannels }: Props) {
   const [credentialBusy, setCredentialBusy] = useState<IntegrationProvider | null>(null)
   const [credentialError, setCredentialError] = useState('')
   const [credentialNotice, setCredentialNotice] = useState('')
+  const oauthPopupRef = useRef<Window | null>(null)
+  const oauthCallbackOriginRef = useRef<string | null>(null)
   const [drafts, setDrafts] = useState<CredentialDrafts>({
     geminiKey: '',
     geminiModel: 'gemini-3.8-flash',
@@ -206,18 +208,26 @@ export default function IntegrationSettingsPanel({ onManageChannels }: Props) {
 
   useEffect(() => {
     const handleOAuthMessage = (event: MessageEvent<unknown>) => {
-      if (event.origin !== window.location.origin || !isRecord(event.data)) return
+      if (
+        event.source !== oauthPopupRef.current ||
+        event.origin !== oauthCallbackOriginRef.current ||
+        !isRecord(event.data)
+      )
+        return
       if (
         event.data.type !== 'SMARTSALES_REAL_TIKTOK_OAUTH_CALLBACK' ||
         event.data.provider !== 'tiktokshop'
       )
         return
+      oauthPopupRef.current = null
+      oauthCallbackOriginRef.current = null
       if (event.data.ok !== true) {
         setCredentialError(
           typeof event.data.error === 'string'
             ? event.data.error
             : t('Kết nối TikTok Shop thất bại.', 'TikTok Shop authorization failed.'),
         )
+        setCredentialBusy(null)
         return
       }
 
@@ -389,11 +399,16 @@ export default function IntegrationSettingsPanel({ onManageChannels }: Props) {
             ),
           )
       }
-      const authorizationUrl = await integrationSettingsService.authorize(provider, credentials)
-      if (popup) popup.location.href = authorizationUrl
-      else window.location.assign(authorizationUrl)
+      const authorization = await integrationSettingsService.authorize(provider, credentials)
+      if (popup) {
+        oauthPopupRef.current = popup
+        oauthCallbackOriginRef.current = authorization.callbackOrigin
+        popup.location.href = authorization.authorizationUrl
+      } else window.location.assign(authorization.authorizationUrl)
     } catch (cause) {
       popup?.close()
+      oauthPopupRef.current = null
+      oauthCallbackOriginRef.current = null
       setCredentialError(
         errorMessage(cause, t('Không bắt đầu được OAuth.', 'Unable to start OAuth.')),
       )
@@ -444,6 +459,11 @@ export default function IntegrationSettingsPanel({ onManageChannels }: Props) {
     const nextCategories = checked
       ? [...categories, category]
       : categories.filter((item) => item !== category)
+    setTikTokShopAccounts((current) =>
+      current.map((item) =>
+        item.shopId === account.shopId ? { ...item, categories: nextCategories } : item,
+      ),
+    )
     setCredentialBusy('tiktokshop')
     setCredentialError('')
     setCredentialNotice('')
@@ -464,6 +484,9 @@ export default function IntegrationSettingsPanel({ onManageChannels }: Props) {
         ),
       )
     } catch (cause) {
+      setTikTokShopAccounts((current) =>
+        current.map((item) => (item.shopId === account.shopId ? { ...item, categories } : item)),
+      )
       setCredentialError(
         errorMessage(
           cause,
@@ -985,10 +1008,24 @@ export default function IntegrationSettingsPanel({ onManageChannels }: Props) {
                     <ul>
                       {tiktokShopAccounts.map((account) => (
                         <li key={account.shopId}>
-                          <span>
-                            <strong>{account.accountName}</strong>
-                            <small>{account.shopId}</small>
-                          </span>
+                          <div className="integration-tiktokshop-account-header">
+                            <span>
+                              <strong>{account.accountName}</strong>
+                              <small>{account.shopId}</small>
+                            </span>
+                            <button
+                              className="button button-secondary"
+                              type="button"
+                              aria-label={t(
+                                `Ngắt kết nối ${account.accountName}`,
+                                `Disconnect ${account.accountName}`,
+                              )}
+                              disabled={credentialBusy !== null}
+                              onClick={() => void removeTikTokShopAccount(account.shopId)}
+                            >
+                              {t('Ngắt kết nối', 'Disconnect')}
+                            </button>
+                          </div>
                           <fieldset className="integration-tiktokshop-categories">
                             <legend>{t('Danh mục Shop', 'Shop categories')}</legend>
                             {PRODUCT_CATEGORY_TREE.map((category) => (
@@ -1017,18 +1054,6 @@ export default function IntegrationSettingsPanel({ onManageChannels }: Props) {
                             shopId={account.shopId}
                             accountName={account.accountName}
                           />
-                          <button
-                            className="button button-secondary"
-                            type="button"
-                            aria-label={t(
-                              `Ngắt kết nối ${account.accountName}`,
-                              `Disconnect ${account.accountName}`,
-                            )}
-                            disabled={credentialBusy !== null}
-                            onClick={() => void removeTikTokShopAccount(account.shopId)}
-                          >
-                            {t('Ngắt kết nối', 'Disconnect')}
-                          </button>
                         </li>
                       ))}
                     </ul>

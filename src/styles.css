@@ -5240,7 +5240,8 @@ html[lang='vi'] .status-tabs button {
   letter-spacing: -0.01em;
 }
 .team-jobs-create-form > .grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
 }
 .team-jobs-create-form input,
 .team-jobs-create-form select,
@@ -5278,6 +5279,7 @@ html[lang='vi'] .status-tabs button {
   box-shadow: 0 0 0 3px #8b80e61a;
 }
 .team-jobs-create-form textarea {
+  min-height: 82px;
   resize: vertical;
 }
 .team-jobs-create-form > button[type='submit'] {
@@ -5327,9 +5329,205 @@ html[lang='vi'] .status-tabs button {
 .team-jobs-warning {
   border-radius: 12px;
 }
+
+.team-shop-assignment-panel {
+  width: min(100%, 1440px);
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid #e4e7ef !important;
+  border-radius: 14px !important;
+  background: linear-gradient(180deg, #fff 0%, #fdfdff 100%) !important;
+  box-shadow: 0 3px 12px #28213c08;
+}
+.team-shop-assignment-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #eceef3;
+}
+.team-shop-assignment-heading {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 11px;
+}
+.team-shop-assignment-heading-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #e5e1f7;
+  border-radius: 9px;
+  background: #f5f3fc;
+  color: #6257d8;
+}
+.team-shop-assignment-heading h2 {
+  margin: 0;
+  color: #34394d;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+.team-shop-assignment-heading p {
+  max-width: 760px;
+  margin: 4px 0 0;
+  color: #7b8192;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.team-shop-assignment-refresh {
+  display: inline-flex;
+  min-height: 36px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border: 1px solid #dde1eb;
+  border-radius: 9px;
+  background: #fff;
+  color: #596174;
+  font-size: 12px;
+  font-weight: 650;
+  transition:
+    border-color 0.16s ease,
+    color 0.16s ease,
+    background 0.16s ease;
+}
+.team-shop-assignment-refresh:hover:not(:disabled) {
+  border-color: #cbc5e8;
+  background: #fafaff;
+  color: #6257d0;
+}
+.team-shop-assignment-refresh:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+.team-shop-assignment-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.team-shop-assignment-error {
+  border: 1px solid #f1c6cc;
+  background: #fff7f8;
+  color: #a84a55;
+}
+.team-shop-assignment-success {
+  border: 1px solid #bfdfd4;
+  background: #f4fbf8;
+  color: #397962;
+}
+.team-shop-assignment-empty {
+  margin: 0;
+  padding: 18px;
+  border: 1px dashed #dde1eb;
+  border-radius: 10px;
+  background: #fafbfe;
+  color: #858b9b;
+  font-size: 12px;
+  text-align: center;
+}
+.team-shop-assignment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.team-shop-assignment-shop {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #e7e9f1;
+  border-radius: 10px;
+  background: #fff;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.team-shop-assignment-shop:hover {
+  border-color: #d8d4ed;
+  box-shadow: 0 3px 10px #28213c08;
+}
+.team-shop-assignment-shop-name {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px;
+  color: #34394d;
+  font-size: 13px;
+  font-weight: 700;
+}
+.team-shop-assignment-shop-name code {
+  max-width: 180px;
+  overflow: hidden;
+  color: #8a90a0;
+  font-size: 10px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-shop-assignment-categories {
+  margin: 4px 0 10px;
+  color: #858b9b;
+  font-size: 11px;
+}
+.team-shop-assignment-members {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.team-shop-assignment-member {
+  display: flex;
+  min-width: 0;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+  border: 1px solid #eceef3;
+  border-radius: 8px;
+  background: #fafbfe;
+  color: #505667;
+  cursor: pointer;
+  font-size: 12px;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease;
+}
+.team-shop-assignment-member:hover {
+  border-color: #d7d2ed;
+  background: #f8f7fd;
+}
+.team-shop-assignment-member input {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  accent-color: #6257d8;
+}
+.team-shop-assignment-member > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (max-width: 1100px) {
   .team-jobs-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .team-jobs-create-form > .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .team-shop-assignment-members {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 767px) {
@@ -5362,6 +5560,16 @@ html[lang='vi'] .status-tabs button {
   .team-jobs-panel {
     padding: 16px;
   }
+  .team-shop-assignment-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .team-shop-assignment-refresh {
+    align-self: flex-start;
+  }
+  .team-shop-assignment-members {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 420px) {
   .team-jobs-page {
@@ -5386,5 +5594,15 @@ html[lang='vi'] .status-tabs button {
   }
   .team-jobs-metric-label {
     font-size: 11px;
+  }
+  .team-shop-assignment-heading p {
+    font-size: 11px;
+  }
+  .team-shop-assignment-members {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .team-shop-assignment-shop-name {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }

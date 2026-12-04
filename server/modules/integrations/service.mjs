@@ -529,7 +529,8 @@ export function createIntegrationSettings(
     )
       fail(422, 'INTEGRATION_CREDENTIAL_REJECTED', 'TikTok Shop không trả về shop được cấp quyền.')
     const accounts = shops.map((shop) => {
-      const shopId = shop?.shop_id == null ? '' : String(shop.shop_id)
+      const shopId =
+        shop?.shop_id == null ? (shop?.id == null ? '' : String(shop.id)) : String(shop.shop_id)
       const shopCipher =
         typeof shop?.cipher === 'string'
           ? shop.cipher
@@ -542,7 +543,10 @@ export function createIntegrationSettings(
       return {
         shopId: cleanClientKey(shopId, 'TikTok Shop ID'),
         shopCipher: cleanClientKey(shopCipher, 'TikTok Shop cipher'),
-        accountName: safeAccountName(shop.shop_name || shopId, `TikTok Shop ${shopId}`),
+        accountName: safeAccountName(
+          shop.shop_name || shop.name || shopId,
+          `TikTok Shop ${shopId}`,
+        ),
       }
     })
     return {
@@ -1143,7 +1147,10 @@ export function createIntegrationSettings(
       }
       const state = saveOAuthState(actor, provider, credentials)
       authorizationUrl.searchParams.set('state', state)
-      return { authorizationUrl: authorizationUrl.href }
+      return {
+        authorizationUrl: authorizationUrl.href,
+        callbackOrigin: new URL(redirectUri).origin,
+      }
     },
     async completeOAuth(provider, params) {
       if (provider === 'tiktok' && !tiktokBusinessEnabled)

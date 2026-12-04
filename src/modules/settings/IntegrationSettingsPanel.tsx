@@ -487,8 +487,8 @@ export default function IntegrationSettingsPanel({ onManageChannels }: Props) {
     setCredentialError('')
     setCredentialNotice('')
     try {
-      const authorizationUrl = await integrationSettingsService.authorize(provider, credentials)
-      window.location.assign(authorizationUrl)
+      const authorization = await integrationSettingsService.authorize(provider, credentials)
+      window.location.assign(authorization.authorizationUrl)
     } catch (cause) {
       setCredentialError(
         errorMessage(cause, t('Không bắt đầu được OAuth.', 'Unable to start OAuth.')),

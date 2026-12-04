@@ -2,13 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   BarChart3,
+  BriefcaseBusiness,
+  CalendarDays,
   Clock3,
   Headphones,
   RefreshCw,
   ShieldCheck,
   ShoppingBag,
+  Truck,
+  Users,
 } from 'lucide-react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { useI18n } from '../../i18n'
 import { APP_MODE } from '../../services/inboxService'
 import { notifyAuthenticationExpired } from '../../services/authSession'
@@ -18,7 +22,10 @@ import { dateTime, money } from '../../lib/operationDomain'
 import { operationLabel } from '../../lib/operationLabels'
 import { useAppAccess } from '../../lib/access'
 import { buildDashboard } from '../../lib/dashboardMetrics'
-import type { DashboardPeriod } from '../../lib/dashboardMetrics'
+import type { DashboardCustomRange, DashboardPeriod } from '../../lib/dashboardMetrics'
+import { employeeOverviewService } from '../employee-overview/service'
+import { periodStartFor } from '../employee-overview/domain'
+import type { EmployeeOverview } from '../employee-overview/types'
 import '../dashboard/dashboard.css'
 import '../inventory/inventory.css'
 import './admin.css'
@@ -32,10 +39,16 @@ export default function AdminPage() {
   const { pathname } = useLocation()
   const { inbox, data, refresh } = useOperations()
   const [days, setDays] = useState<DashboardPeriod>(30)
+  const [customRange, setCustomRange] = useState<DashboardCustomRange | null>(null)
+  const [customStart, setCustomStart] = useState('')
+  const [customEnd, setCustomEnd] = useState('')
   const [now, setNow] = useState(() => new Date())
   const [updatedAt, setUpdatedAt] = useState(() => new Date())
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState('')
+  const [employeeOverview, setEmployeeOverview] = useState<EmployeeOverview | null>(null)
+  const [employeeError, setEmployeeError] = useState('')
+  const [employeeReloadToken, setEmployeeReloadToken] = useState(0)
   const refreshLock = useRef(false)
   const isLive = APP_MODE === 'live'
   const sectionName = pathname.replace(/\/+$/, '').split('/').pop() || 'overview'
@@ -44,7 +57,11 @@ export default function AdminPage() {
     ? (sectionName as AdminSection)
     : 'overview'
   const isTeamPage = section === 'team'
-  const overview = useMemo(() => buildDashboard(inbox, data, days, now), [inbox, data, days, now])
+  const dashboardPeriod = customRange ?? days
+  const overview = useMemo(
+    () => buildDashboard(inbox, data, dashboardPeriod, now),
+    [customRange, days, inbox, data, now],
+  )
   const openTickets = data.tickets.filter(
     (ticket) => ticket.status !== 'resolved' && ticket.status !== 'closed',
   )
@@ -98,6 +115,7 @@ export default function AdminPage() {
       const current = new Date()
       setNow(current)
       setUpdatedAt(current)
+      setEmployeeReloadToken((token) => token + 1)
     } catch (cause) {
       setRefreshError(
         cause instanceof Error
@@ -111,11 +129,75 @@ export default function AdminPage() {
   }, [refresh, t])
 
   useEffect(() => {
+    let active = true
+    setEmployeeError('')
+    void employeeOverviewService
+      .getOverview('general', 'week', periodStartFor('week'))
+      .then((result) => {
+        if (active) setEmployeeOverview(result)
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setEmployeeOverview(null)
+          setEmployeeError(
+            cause instanceof Error
+              ? cause.message
+              : t('Không thể tải hiệu suất nhân sự.', 'Unable to load employee performance.'),
+          )
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [employeeReloadToken, t])
+
+  useEffect(() => {
     const timer = setInterval(() => {
       if (!document.hidden) void refreshData()
     }, 30_000)
     return () => clearInterval(timer)
   }, [refreshData])
+
+  const comparison = (current: number, previous: number) => {
+    if (previous === 0) {
+      return current === 0 ? t('Không đổi', 'No change') : t('Mới trong kỳ', 'New this period')
+    }
+    const percentage = ((current - previous) / previous) * 100
+    return `${percentage >= 0 ? '+' : '−'}${Math.abs(percentage).toFixed(1)}%`
+  }
+  const overdueJobs = employeeOverview?.taskSummary.overdue ?? 0
+  const careCompletionRate = data.tickets.length
+    ? Math.round(
+        (data.tickets.filter((ticket) => ticket.status === 'resolved' || ticket.status === 'closed')
+          .length /
+          data.tickets.length) *
+          100,
+      )
+    : 0
+  const employeeCompletionRate = employeeOverview?.taskSummary.total
+    ? Math.round(
+        ((employeeOverview.taskSummary.completed ?? 0) / employeeOverview.taskSummary.total) * 100,
+      )
+    : 0
+  const sparkline = (values: number[]) => {
+    if (!values.length) return null
+    const width = 96
+    const height = 24
+    const maximum = Math.max(1, ...values)
+    const minimum = 0
+    const points = values
+      .map((value, index) => {
+        const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width
+        const y = height - ((value - minimum) / (maximum - minimum)) * height
+        return `${x.toFixed(1)},${y.toFixed(1)}`
+      })
+      .join(' ')
+    return (
+      <svg className="admin-sparkline" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+        <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" />
+      </svg>
+    )
+  }
 
   const cards = [
     {
@@ -127,6 +209,9 @@ export default function AdminPage() {
       ),
       icon: BarChart3,
       tone: 'purple',
+      href: '/orders',
+      comparison: comparison(overview.summary.orderValue, overview.previous.orderValue),
+      spark: sparkline(overview.trend.map((point) => point.orderValue)),
     },
     {
       title: t('Đơn hàng trong kỳ', 'Orders in period'),
@@ -134,6 +219,22 @@ export default function AdminPage() {
       detail: t(`${activeOrders.length} đơn đang xử lý`, `${activeOrders.length} in progress`),
       icon: ShoppingBag,
       tone: 'blue',
+      href: '/orders',
+      comparison: comparison(overview.summary.orderCount, overview.previous.orderCount),
+      spark: sparkline(overview.trend.map((point) => point.orderCount)),
+    },
+    {
+      title: t('Đơn đã giao thành công', 'Delivered successfully'),
+      value: count(overview.summary.deliveredCount),
+      detail: t(
+        `${money(overview.summary.deliveredValue, locale)} giá trị đơn đã giao`,
+        `${money(overview.summary.deliveredValue, locale)} delivered order value`,
+      ),
+      icon: Truck,
+      tone: 'green',
+      href: '/orders',
+      comparison: comparison(overview.summary.deliveredCount, overview.previous.deliveredCount),
+      spark: sparkline(overview.trend.map((point) => point.orderCount)),
     },
     {
       title: t('Yêu cầu chăm sóc mở', 'Open care requests'),
@@ -144,6 +245,24 @@ export default function AdminPage() {
       ),
       icon: Headphones,
       tone: 'green',
+      href: '/care',
+      comparison: t('Hiện tại', 'Current'),
+      spark: null,
+    },
+    {
+      title: t('Công việc quá hạn', 'Overdue work'),
+      value: count(overdueJobs),
+      detail: employeeError
+        ? t('Chưa tải được dữ liệu nhân sự', 'Employee data unavailable')
+        : t(
+            `${employeeCompletionRate}% công việc hoàn thành`,
+            `${employeeCompletionRate}% work completed`,
+          ),
+      icon: BriefcaseBusiness,
+      tone: 'amber',
+      href: '/team-jobs',
+      comparison: t('Tuần hiện tại', 'Current week'),
+      spark: null,
     },
   ]
 
@@ -189,13 +308,52 @@ export default function AdminPage() {
               <button
                 type="button"
                 key={period}
-                aria-pressed={period === days}
-                onClick={() => setDays(period)}
+                aria-pressed={customRange === null && period === days}
+                onClick={() => {
+                  setCustomRange(null)
+                  setDays(period)
+                }}
               >
                 {period} {t('ngày', 'days')}
               </button>
             ))}
           </div>
+          <div
+            className="admin-custom-range"
+            aria-label={t('Khoảng thời gian tùy chỉnh', 'Custom date range')}
+          >
+            <CalendarDays size={14} aria-hidden="true" />
+            <input
+              type="date"
+              aria-label={t('Từ ngày', 'Start date')}
+              value={customStart}
+              max={customEnd || undefined}
+              onChange={(event) => setCustomStart(event.target.value)}
+            />
+            <span>–</span>
+            <input
+              type="date"
+              aria-label={t('Đến ngày', 'End date')}
+              value={customEnd}
+              min={customStart || undefined}
+              onChange={(event) => setCustomEnd(event.target.value)}
+            />
+            <button
+              type="button"
+              disabled={!customStart || !customEnd || customEnd < customStart}
+              onClick={() => setCustomRange({ start: customStart, end: customEnd })}
+            >
+              {t('Áp dụng', 'Apply')}
+            </button>
+          </div>
+          {customRange && (
+            <span className="dashboard-date-range">
+              <CalendarDays size={14} />
+              {customRange.start}
+              <span>–</span>
+              {customRange.end}
+            </span>
+          )}
           <span className="dashboard-updated">
             <Clock3 size={13} />
             {t('Cập nhật', 'Updated')}{' '}
@@ -231,24 +389,30 @@ export default function AdminPage() {
       ) : (
         <>
           <section className="dashboard-metrics" aria-label={t('Chỉ số chính', 'Key metrics')}>
-            {cards.map(({ title, value, detail, icon: Icon, tone }) => (
-              <article className="dashboard-metric" key={title}>
-                <div className="dashboard-metric-heading">
-                  <span>{title}</span>
-                  <span className={`dashboard-icon dashboard-tone-${tone}`}>
-                    <Icon size={18} />
-                  </span>
-                </div>
-                <strong className="dashboard-metric-value">{value}</strong>
-                <p>{detail}</p>
-              </article>
-            ))}
+            {cards.map(
+              ({ title, value, detail, icon: Icon, tone, href, comparison: change, spark }) => (
+                <Link className="dashboard-metric admin-kpi-card" key={title} to={href}>
+                  <div className="dashboard-metric-heading">
+                    <span>{title}</span>
+                    <span className={`dashboard-icon dashboard-tone-${tone}`}>
+                      <Icon size={18} />
+                    </span>
+                  </div>
+                  <strong className="dashboard-metric-value">{value}</strong>
+                  <p>{detail}</p>
+                  <div className="admin-kpi-footer">
+                    <span className="admin-kpi-comparison">{change}</span>
+                    {spark}
+                  </div>
+                </Link>
+              ),
+            )}
           </section>
           <section
             className="admin-departments"
             aria-label={t('Tình hình bộ phận', 'Department status')}
           >
-            <article className="admin-department-card">
+            <Link className="admin-department-card" to="/orders">
               <header>
                 <span className="dashboard-icon dashboard-tone-blue">
                   <ShoppingBag size={18} />
@@ -257,7 +421,7 @@ export default function AdminPage() {
                   <h2>{t('Bán hàng', 'Sales')}</h2>
                   <p>{t('Đơn trong kỳ và trạng thái đang làm', 'Period orders and active work')}</p>
                 </div>
-                {departmentState(overview.attention.some((item) => item.kind === 'shipment'))}
+                {departmentState(activeOrders.length >= 20)}
               </header>
               <dl>
                 <div>
@@ -290,19 +454,17 @@ export default function AdminPage() {
                     </span>
                   ))}
               </div>
-            </article>
-            <article className="admin-department-card">
+            </Link>
+            <Link className="admin-department-card" to="/care">
               <header>
                 <span className="dashboard-icon dashboard-tone-amber">
                   <Headphones size={18} />
                 </span>
                 <div>
-                  <h2>{t('Công việc đang thực hiện', 'Work in progress')}</h2>
-                  <p>{t('Phân công và hạn xử lý', 'Assignments and due dates')}</p>
+                  <h2>{t('Chăm sóc khách hàng', 'Customer care')}</h2>
+                  <p>{t('Yêu cầu mở và mức độ quá hạn', 'Open requests and overdue SLA')}</p>
                 </div>
-                {departmentState(
-                  overview.workload.overdueTickets > 0 || overview.workload.shipmentExceptions > 0,
-                )}
+                {departmentState(overview.workload.overdueTickets > 0 || openTickets.length >= 20)}
               </header>
               <dl>
                 <div>
@@ -310,15 +472,97 @@ export default function AdminPage() {
                   <dd>{count(openTickets.length)}</dd>
                 </div>
                 <div>
-                  <dt>{t('Đơn cần xử lý', 'Orders to process')}</dt>
+                  <dt>{t('Yêu cầu quá hạn', 'Overdue requests')}</dt>
+                  <dd>{count(overview.workload.overdueTickets)}</dd>
+                </div>
+                <div>
+                  <dt>{t('Tỷ lệ hoàn thành', 'Completion rate')}</dt>
+                  <dd>{careCompletionRate}%</dd>
+                </div>
+              </dl>
+            </Link>
+            <Link className="admin-department-card" to="/logistics">
+              <header>
+                <span className="dashboard-icon dashboard-tone-red">
+                  <Truck size={18} />
+                </span>
+                <div>
+                  <h2>{t('Kho vận', 'Logistics')}</h2>
+                  <p>{t('Vận chuyển và sự cố giao hàng', 'Shipping and delivery exceptions')}</p>
+                </div>
+                {departmentState(overview.workload.shipmentExceptions > 0)}
+              </header>
+              <dl>
+                <div>
+                  <dt>{t('Đơn đang xử lý', 'Orders in progress')}</dt>
                   <dd>{count(overview.workload.ordersToProcess)}</dd>
                 </div>
                 <div>
                   <dt>{t('Sự cố giao hàng', 'Delivery exceptions')}</dt>
                   <dd>{count(overview.workload.shipmentExceptions)}</dd>
                 </div>
+                <div>
+                  <dt>{t('Sản phẩm tồn thấp', 'Low-stock products')}</dt>
+                  <dd>{count(overview.workload.lowStockProducts.length)}</dd>
+                </div>
               </dl>
-            </article>
+            </Link>
+            <Link className="admin-department-card" to="/team-jobs">
+              <header>
+                <span className="dashboard-icon dashboard-tone-purple">
+                  <BriefcaseBusiness size={18} />
+                </span>
+                <div>
+                  <h2>{t('Quản lý công việc', 'Work management')}</h2>
+                  <p>{t('Công việc theo tuần hiện tại', 'Current week assignments')}</p>
+                </div>
+                {departmentState(overdueJobs > 0)}
+              </header>
+              <dl>
+                <div>
+                  <dt>{t('Tổng công việc', 'Total jobs')}</dt>
+                  <dd>{count(employeeOverview?.taskSummary.total ?? 0)}</dd>
+                </div>
+                <div>
+                  <dt>{t('Hoàn thành', 'Completed')}</dt>
+                  <dd>{count(employeeOverview?.taskSummary.completed ?? 0)}</dd>
+                </div>
+                <div>
+                  <dt>{t('Quá hạn', 'Overdue')}</dt>
+                  <dd>{count(overdueJobs)}</dd>
+                </div>
+              </dl>
+            </Link>
+            <Link className="admin-department-card" to="/admin/employees">
+              <header>
+                <span className="dashboard-icon dashboard-tone-blue">
+                  <Users size={18} />
+                </span>
+                <div>
+                  <h2>{t('Nhân sự', 'People')}</h2>
+                  <p>{t('Nhân viên đang có quyền làm việc', 'Employees with active access')}</p>
+                </div>
+                {departmentState(false)}
+              </header>
+              <dl>
+                <div>
+                  <dt>{t('Nhân viên', 'Employees')}</dt>
+                  <dd>
+                    {count(
+                      employeeOverview?.groups.flatMap((group) => group.employees).length ?? 0,
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('Công việc hoàn thành', 'Jobs completed')}</dt>
+                  <dd>{count(employeeOverview?.taskSummary.completed ?? 0)}</dd>
+                </div>
+                <div>
+                  <dt>{t('Tỷ lệ hoàn thành', 'Completion rate')}</dt>
+                  <dd>{employeeCompletionRate}%</dd>
+                </div>
+              </dl>
+            </Link>
           </section>
           <section className="admin-lower-grid">
             <article className="admin-report-panel">
@@ -353,6 +597,48 @@ export default function AdminPage() {
                   </li>
                 )}
               </ul>
+            </article>
+            <article className="admin-report-panel admin-timeline-panel">
+              <header>
+                <h2>{t('Hoạt động gần đây', 'Recent activity')}</h2>
+                <p>
+                  {t(
+                    'Cập nhật theo dữ liệu vận hành thực tế',
+                    'Updates from live operational data',
+                  )}
+                </p>
+              </header>
+              {overview.activity.length ? (
+                <ol className="admin-timeline">
+                  {overview.activity.slice(0, 8).map((event) => {
+                    const href =
+                      event.entity === 'order'
+                        ? `/orders?id=${encodeURIComponent(event.entityId)}`
+                        : event.entity === 'ticket'
+                          ? `/care?id=${encodeURIComponent(event.entityId)}`
+                          : event.entity === 'shipment'
+                            ? `/logistics?id=${encodeURIComponent(event.entityId)}`
+                            : `/customers?id=${encodeURIComponent(event.entityId)}`
+                    return (
+                      <li key={event.id}>
+                        <Link to={href}>
+                          <span className="admin-timeline-dot" />
+                          <div>
+                            <strong>{event.description}</strong>
+                            <time dateTime={event.createdAt}>
+                              {dateTime(event.createdAt, locale)}
+                            </time>
+                          </div>
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ol>
+              ) : (
+                <p className="admin-empty-attention">
+                  {t('Chưa có hoạt động gần đây.', 'No recent activity available.')}
+                </p>
+              )}
             </article>
           </section>
           <p className="admin-readonly-note">

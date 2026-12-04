@@ -26,6 +26,7 @@ describe('Integration settings API', () => {
     const fetchImpl = vi.fn(async () =>
       Response.json({
         authorizationUrl: 'https://services.tiktokshop.com/open/authorize?state=opaque',
+        callbackOrigin: 'https://service.example',
       }),
     )
     const service = createIntegrationSettingsService({
@@ -33,12 +34,29 @@ describe('Integration settings API', () => {
       fetchImpl,
     })
 
-    await expect(service.authorize('tiktokshop')).resolves.toBe(
-      'https://services.tiktokshop.com/open/authorize?state=opaque',
-    )
+    await expect(service.authorize('tiktokshop')).resolves.toEqual({
+      authorizationUrl: 'https://services.tiktokshop.com/open/authorize?state=opaque',
+      callbackOrigin: 'https://service.example',
+    })
     expect(fetchImpl).toHaveBeenCalledWith(
       'https://service.example/api/v1/integrations/settings/tiktokshop/authorize',
       expect.objectContaining({ method: 'POST', body: '{}' }),
+    )
+  })
+
+  it('rejects an insecure OAuth callback origin', async () => {
+    const service = createIntegrationSettingsService({
+      baseUrl: 'https://service.example',
+      fetchImpl: vi.fn(async () =>
+        Response.json({
+          authorizationUrl: 'https://services.tiktokshop.com/open/authorize?state=opaque',
+          callbackOrigin: 'http://service.example',
+        }),
+      ),
+    })
+
+    await expect(service.authorize('tiktokshop')).rejects.toBeInstanceOf(
+      IntegrationSettingsApiError,
     )
   })
 

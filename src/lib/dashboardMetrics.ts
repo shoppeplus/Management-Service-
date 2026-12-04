@@ -1,12 +1,20 @@
 import type { Channel, Conversation, InboxData } from '../types/inbox'
-import type { AuditEvent, OperationsData, Order, OrderStatus, Product } from '../modules/operations/types'
+import type {
+  AuditEvent,
+  OperationsData,
+  Order,
+  OrderStatus,
+  Product,
+} from '../modules/operations/types'
 
 export type DashboardPeriod = 7 | 30 | 90
+export type DashboardCustomRange = { start: string; end: string }
 
 export interface DashboardSummary {
   orderCount: number
   orderValue: number
   deliveredValue: number
+  deliveredCount: number
   incomingMessages: number
   activeCustomers: number
 }
@@ -77,6 +85,10 @@ function dateOffset(date: Date, days: number) {
   return next
 }
 
+function localMidnight(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate())
+}
+
 function validOrder(order: Order) {
   return order.status !== 'cancelled' && order.status !== 'returned'
 }
@@ -90,6 +102,7 @@ function emptySummary(): DashboardSummary {
     orderCount: 0,
     orderValue: 0,
     deliveredValue: 0,
+    deliveredCount: 0,
     incomingMessages: 0,
     activeCustomers: 0,
   }
@@ -103,20 +116,54 @@ function emptySummary(): DashboardSummary {
 export function buildDashboard(
   inbox: InboxData,
   data: OperationsData,
-  days: DashboardPeriod,
+  period: DashboardPeriod | DashboardCustomRange,
   now = new Date(),
 ): DashboardData {
   const currentTime = now.getTime()
   if (!Number.isFinite(currentTime)) throw new Error('A valid dashboard date is required.')
-  if (![7, 30, 90].includes(days)) throw new Error('Dashboard period must be 7, 30, or 90 days.')
-
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const start = dateOffset(today, 1 - days)
-  const previousStart = dateOffset(start, -days)
+  let start: Date
+  let end: Date
+  let days: number
+  if (typeof period === 'number') {
+    if (![7, 30, 90].includes(period)) {
+      throw new Error('Dashboard period must be 7, 30, or 90 days.')
+    }
+    days = period
+    end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
+    start = dateOffset(localMidnight(end), 1 - days)
+  } else {
+    const startMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(period.start)
+    const endMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(period.end)
+    if (!startMatch || !endMatch) throw new Error('A valid dashboard date range is required.')
+    start = new Date(Number(startMatch[1]), Number(startMatch[2]) - 1, Number(startMatch[3]))
+    end = new Date(
+      Number(endMatch[1]),
+      Number(endMatch[2]) - 1,
+      Number(endMatch[3]),
+      23,
+      59,
+      59,
+      999,
+    )
+    if (
+      !Number.isFinite(start.getTime()) ||
+      !Number.isFinite(end.getTime()) ||
+      start > end ||
+      localDate(start) !== period.start ||
+      localDate(end) !== period.end
+    ) {
+      throw new Error('A valid dashboard date range is required.')
+    }
+    days =
+      Math.round((localMidnight(end).getTime() - localMidnight(start).getTime()) / 86400000) + 1
+  }
+  if (days < 1 || days > 366) throw new Error('Dashboard range must contain 1 to 366 days.')
+  const endTime = Math.min(end.getTime(), currentTime)
   const previousEnd = dateOffset(start, -1)
+  const previousStart = dateOffset(previousEnd, -(days - 1))
   const inCurrent = (value: string) => {
     const time = timestamp(value)
-    return time !== null && time >= start.getTime() && time <= currentTime
+    return time !== null && time >= start.getTime() && time <= endTime
   }
   const inPrevious = (value: string) => {
     const time = timestamp(value)
@@ -136,6 +183,7 @@ export function buildDashboard(
       if (validOrder(order)) target.orderValue += order.total
       if (order.status === 'delivered' && order.paymentStatus !== 'refunded') {
         target.deliveredValue += order.total
+        target.deliveredCount += 1
       }
     }
   }
@@ -281,7 +329,7 @@ export function buildDashboard(
     previous,
     period: {
       start: localDate(start),
-      end: localDate(today),
+      end: localDate(end),
       previousStart: localDate(previousStart),
       previousEnd: localDate(previousEnd),
     },

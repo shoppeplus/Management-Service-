@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nContext } from '../../i18n/context'
@@ -360,14 +360,29 @@ describe('Integration settings', () => {
     const section = within(
       await screen.findByRole('region', { name: 'Connected TikTok Shop accounts' }),
     )
-    await user.click(section.getByLabelText('Mỹ phẩm'))
+    const categoryCheckbox = section.getByLabelText('Mỹ phẩm')
+    let resolveSave: ((result: { shopId: string; categories: string[] }) => void) | undefined
+    const savePromise = new Promise<{ shopId: string; categories: string[] }>((resolve) => {
+      resolveSave = resolve
+    })
+    vi.mocked(integrationSettingsService.setTikTokShopCategories).mockReturnValue(savePromise)
+    await user.click(categoryCheckbox)
+    expect(categoryCheckbox).toBeChecked()
 
-    await waitFor(() =>
-      expect(integrationSettingsService.setTikTokShopCategories).toHaveBeenCalledWith(
-        'shop-1',
-        ['Mỹ phẩm'],
-      ),
+    await act(async () => {
+      resolveSave?.({ shopId: 'shop-1', categories: ['Mỹ phẩm'] })
+      await savePromise
+    })
+    expect(integrationSettingsService.setTikTokShopCategories).toHaveBeenCalledWith('shop-1', [
+      'Mỹ phẩm',
+    ])
+
+    vi.mocked(integrationSettingsService.setTikTokShopCategories).mockRejectedValueOnce(
+      new Error('Save failed'),
     )
+    await user.click(categoryCheckbox)
+    await waitFor(() => expect(categoryCheckbox).toBeChecked())
+    expect(await screen.findByText('Save failed')).toBeInTheDocument()
   })
 
   it('saves explicit product links for a connected Shop', async () => {
@@ -444,6 +459,82 @@ describe('Integration settings', () => {
     expect(screen.queryByLabelText('TikTok Shop App Secret')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('TikTok Shop access token')).not.toBeInTheDocument()
     expect(screen.getByText(/tokens are encrypted on the server/i)).toBeInTheDocument()
+  })
+
+  it('returns a cross-origin TikTok Shop callback to the opener and confirms the connected shop', async () => {
+    const user = userEvent.setup()
+    const callbackOrigin = 'https://process-barrack-finance.ngrok-free.dev'
+    const authorizationUrl = 'https://services.tiktokshop.com/open/authorize?state=opaque'
+    const popup = { location: { href: 'about:blank' }, close: vi.fn() } as unknown as Window
+    const connectedShop = {
+      shopId: 'shop-1',
+      accountName: 'Seller Shop',
+      connected: true as const,
+      categories: [],
+    }
+
+    vi.spyOn(window, 'open').mockReturnValue(popup)
+    vi.mocked(integrationSettingsService.status).mockResolvedValue({
+      canSaveCredentials: true,
+      encryptionKeyConfigured: true,
+      providers: {
+        gemini: { configured: false, source: 'server', model: 'gemini-3.8-flash' },
+        telegram: { configured: false, source: 'server' },
+        shopee: { configured: false, source: 'server' },
+        lazada: { configured: false, source: 'server' },
+        tiktok: { configured: false, source: 'server' },
+        tiktokshop: { configured: false, source: 'server', oauthReady: true },
+      },
+    })
+    vi.mocked(integrationSettingsService.authorize).mockResolvedValue({
+      authorizationUrl,
+      callbackOrigin,
+    })
+    vi.mocked(integrationSettingsService.listTikTokShopAccounts)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([connectedShop])
+    vi.mocked(inboxService.listConnections).mockResolvedValue([])
+
+    renderPanel()
+    await user.click(await screen.findByRole('button', { name: 'Configure TikTok Shop' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Authorize TikTok Shop with OAuth' }),
+    )
+    await waitFor(() => expect(popup.location.href).toBe(authorizationUrl))
+
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: {
+            type: 'SMARTSALES_REAL_TIKTOK_OAUTH_CALLBACK',
+            provider: 'tiktokshop',
+            ok: true,
+            accountName: connectedShop.accountName,
+          },
+          origin: 'https://untrusted.example',
+          source: popup,
+        }),
+      )
+    })
+    expect(integrationSettingsService.listTikTokShopAccounts).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: {
+            type: 'SMARTSALES_REAL_TIKTOK_OAUTH_CALLBACK',
+            provider: 'tiktokshop',
+            ok: true,
+            accountName: connectedShop.accountName,
+          },
+          origin: callbackOrigin,
+          source: popup,
+        }),
+      )
+    })
+
+    expect(await screen.findByText('Seller Shop connected.')).toBeInTheDocument()
+    expect(await screen.findByText('Seller Shop')).toBeInTheDocument()
   })
 
   it('explains why credentials cannot be saved when server encryption is unavailable', async () => {

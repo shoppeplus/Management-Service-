@@ -117,14 +117,9 @@ export default function TeamJobsPage() {
   const assignableShopUsers = useMemo(
     () =>
       allowTeamManage
-        ? tenantUsers.filter(
-            (user) => user.active && hierarchyTierForRole(user.role) !== 'F0',
-          )
+        ? tenantUsers.filter((user) => user.active && hierarchyTierForRole(user.role) !== 'F0')
         : assignments
-            .filter(
-              (item) =>
-                item.userActive && hierarchyTierForRole(item.userRole) === 'F2',
-            )
+            .filter((item) => item.userActive && hierarchyTierForRole(item.userRole) === 'F2')
             .map((item) => ({
               id: item.userId,
               name: item.userName,

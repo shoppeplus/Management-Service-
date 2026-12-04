@@ -330,7 +330,8 @@ describe('integration settings', () => {
     expect(JSON.stringify(status)).not.toContain('tiktok-app-secret-value')
     expect(JSON.stringify(status)).not.toContain('34567')
 
-    const { authorizationUrl } = service.beginOAuth(owner, 'tiktokshop', {})
+    const { authorizationUrl, callbackOrigin } = service.beginOAuth(owner, 'tiktokshop', {})
+    expect(callbackOrigin).toBe(new URL(redirectUris.tiktokshop).origin)
     expect(new URL(authorizationUrl).searchParams.get('service_id')).toBe('987654321')
   })
 
@@ -370,14 +371,14 @@ describe('integration settings', () => {
           data: {
             shops: [
               {
-                shop_id: 'shop-123',
-                shop_name: 'Connected Shop',
-                shop_cipher: 'shop-cipher-123456',
+                id: 'shop-123',
+                name: 'Connected Shop',
+                cipher: 'shop-cipher-123456',
               },
               {
-                shop_id: 'shop-456',
-                shop_name: 'Second Shop',
-                shop_cipher: 'shop-cipher-654321',
+                id: 'shop-456',
+                name: 'Second Shop',
+                cipher: 'shop-cipher-654321',
               },
             ],
           },

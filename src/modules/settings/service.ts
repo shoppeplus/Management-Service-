@@ -387,15 +387,21 @@ export function createIntegrationSettingsService({
         method: 'POST',
         body: credentials,
       })
-      if (!isRecord(value) || typeof value.authorizationUrl !== 'string')
+      if (
+        !isRecord(value) ||
+        typeof value.authorizationUrl !== 'string' ||
+        typeof value.callbackOrigin !== 'string'
+      )
         throw new IntegrationSettingsApiError(
           502,
           'INVALID_AUTHORIZATION_RESULT',
           'Máy chủ không trả về liên kết OAuth hợp lệ.',
         )
       let authorizationUrl: URL
+      let callbackOrigin: URL
       try {
         authorizationUrl = new URL(value.authorizationUrl)
+        callbackOrigin = new URL(value.callbackOrigin)
       } catch {
         throw new IntegrationSettingsApiError(
           502,
@@ -403,6 +409,20 @@ export function createIntegrationSettingsService({
           'Máy chủ không trả về liên kết OAuth hợp lệ.',
         )
       }
+      if (
+        callbackOrigin.protocol !== 'https:' ||
+        callbackOrigin.username ||
+        callbackOrigin.password ||
+        callbackOrigin.pathname !== '/' ||
+        callbackOrigin.search ||
+        callbackOrigin.hash ||
+        callbackOrigin.origin !== value.callbackOrigin
+      )
+        throw new IntegrationSettingsApiError(
+          502,
+          'INVALID_AUTHORIZATION_RESULT',
+          'Máy chủ không trả về nguồn callback OAuth an toàn.',
+        )
       if (
         authorizationUrl.protocol !== 'https:' ||
         authorizationUrl.username ||
@@ -415,7 +435,10 @@ export function createIntegrationSettingsService({
           'INVALID_AUTHORIZATION_RESULT',
           'Máy chủ không trả về liên kết OAuth an toàn.',
         )
-      return authorizationUrl.href
+      return {
+        authorizationUrl: authorizationUrl.href,
+        callbackOrigin: callbackOrigin.origin,
+      }
     },
     async listTikTokShopAccounts() {
       return parseTikTokShopAccounts(await request(`${settingsPath('tiktokshop')}/accounts`))

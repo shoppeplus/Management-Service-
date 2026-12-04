@@ -173,6 +173,37 @@ describe('dashboard calendar windows and sales totals', () => {
     expect(dashboard.trend[6]).toMatchObject({ date: '2026-11-17', orderCount: 1 })
   })
 
+  it('supports a custom inclusive range and calculates an equal-length previous range', () => {
+    const data = operations()
+    data.orders = [
+      order('custom-current', { createdAt: new Date(2026, 10, 12, 10).toISOString() }),
+      order('custom-start', { createdAt: new Date(2026, 10, 10, 0).toISOString() }),
+      order('custom-end', { createdAt: new Date(2026, 10, 12, 23, 59).toISOString() }),
+      order('custom-previous', { createdAt: new Date(2026, 10, 7, 10).toISOString() }),
+      order('custom-outside', { createdAt: new Date(2026, 10, 13, 0).toISOString() }),
+    ]
+
+    const dashboard = buildDashboard(
+      inbox(),
+      data,
+      {
+        start: '2026-11-10',
+        end: '2026-11-12',
+      },
+      now,
+    )
+
+    expect(dashboard.period).toEqual({
+      start: '2026-11-10',
+      end: '2026-11-12',
+      previousStart: '2026-11-07',
+      previousEnd: '2026-11-09',
+    })
+    expect(dashboard.summary.orderCount).toBe(3)
+    expect(dashboard.previous.orderCount).toBe(1)
+    expect(dashboard.trend).toHaveLength(3)
+  })
+
   it('counts all recorded order statuses but excludes cancellation/return values and refunded delivered values', () => {
     const data = operations()
     data.orders = [
@@ -243,6 +274,7 @@ describe('dashboard calendar windows and sales totals', () => {
       orderCount: 0,
       orderValue: 0,
       deliveredValue: 0,
+      deliveredCount: 0,
       incomingMessages: 0,
       activeCustomers: 0,
     })
