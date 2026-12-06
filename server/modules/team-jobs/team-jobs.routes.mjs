@@ -8,9 +8,23 @@ const decodeId = (value, fail) => {
   }
 }
 
+const serviceCache = new WeakMap()
+
+const getTeamJobsService = (db) => {
+  let service = serviceCache.get(db)
+  if (!service) {
+    service = createTeamJobs(db)
+    serviceCache.set(db, service)
+  }
+  return service
+}
+
 export async function handleRoute({ request, url, actor, db, readJson, send, fail }) {
+  if (!url.pathname.startsWith('/api/v1/team/') && !url.pathname.startsWith('/api/v1/jobs')) {
+    return false
+  }
   const { method } = request
-  const teamJobs = createTeamJobs(db)
+  const teamJobs = getTeamJobsService(db)
 
   if (url.pathname === '/api/v1/team/scope' && method === 'GET') {
     send(200, { scope: teamJobs.getMyScope(actor) })

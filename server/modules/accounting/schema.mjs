@@ -74,7 +74,16 @@ export const createJournalSchema = z
     memo: safeText('Diễn giải chứng từ', 1, 1000),
     sourceType: z
       .enum(
-        ['sale', 'payment', 'refund', 'purchase', 'expense', 'tax_invoice', 'inventory', 'adjustment'],
+        [
+          'sale',
+          'payment',
+          'refund',
+          'purchase',
+          'expense',
+          'tax_invoice',
+          'inventory',
+          'adjustment',
+        ],
         { errorMap: () => ({ message: 'Loại chứng từ nguồn không hợp lệ.' }) },
       )
       .nullable()

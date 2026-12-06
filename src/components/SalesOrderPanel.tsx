@@ -263,13 +263,13 @@ export function SalesOrderCreateForm({
                   <p className="inv-note">
                     {line.skuId
                       ? t(
-                        `Giá bán: ${money(data.skus.find((sku) => sku.id === line.skuId)?.price ?? 0, locale)} · Khả dụng: ${available(line.skuId, line.locationId)}`,
-                        `Price: ${money(data.skus.find((sku) => sku.id === line.skuId)?.price ?? 0, locale)} · Available: ${available(line.skuId, line.locationId)}`,
-                      )
+                          `Giá bán: ${money(data.skus.find((sku) => sku.id === line.skuId)?.price ?? 0, locale)} · Khả dụng: ${available(line.skuId, line.locationId)}`,
+                          `Price: ${money(data.skus.find((sku) => sku.id === line.skuId)?.price ?? 0, locale)} · Available: ${available(line.skuId, line.locationId)}`,
+                        )
                       : t(
-                        'Giá bán được lấy từ danh mục sản phẩm.',
-                        'The selling price is taken from the product catalog.',
-                      )}
+                          'Giá bán được lấy từ danh mục sản phẩm.',
+                          'The selling price is taken from the product catalog.',
+                        )}
                   </p>
                   {lines.length > 1 && (
                     <button
@@ -393,10 +393,10 @@ export function SalesActionForm({
       )
       setStockInsufficient(
         kind === 'confirm' &&
-        data.permissions.includes('purchaseRequest.create') &&
-        restockLines.length > 0 &&
-        cause instanceof InventoryApiError &&
-        cause.code === 'INSUFFICIENT_STOCK',
+          data.permissions.includes('purchaseRequest.create') &&
+          restockLines.length > 0 &&
+          cause instanceof InventoryApiError &&
+          cause.code === 'INSUFFICIENT_STOCK',
       )
     } finally {
       setBusy(false)
@@ -433,23 +433,23 @@ export function SalesActionForm({
           <p>
             {kind === 'confirm'
               ? t(
-                'Máy chủ sẽ giữ đủ toàn bộ các dòng hàng. Nếu một dòng thiếu hàng, toàn bộ xác nhận sẽ bị hủy.',
-                'The server reserves every line together. If any line is short, the entire confirmation is rolled back.',
-              )
+                  'Máy chủ sẽ giữ đủ toàn bộ các dòng hàng. Nếu một dòng thiếu hàng, toàn bộ xác nhận sẽ bị hủy.',
+                  'The server reserves every line together. If any line is short, the entire confirmation is rolled back.',
+                )
               : kind === 'fulfill'
                 ? t(
-                  'Lệnh này tạo, duyệt và ghi sổ phiếu xuất bằng lượng đã giữ của đơn bán.',
-                  'This creates, approves and posts an issue from the stock reserved for this order.',
-                )
+                    'Lệnh này tạo, duyệt và ghi sổ phiếu xuất bằng lượng đã giữ của đơn bán.',
+                    'This creates, approves and posts an issue from the stock reserved for this order.',
+                  )
                 : returning
                   ? t(
-                    'Chỉ nhận lại hàng còn được phép trả, theo phiếu xuất và giá vốn gốc.',
-                    'Only remaining returnable quantities can be received against the original issue and carrying value.',
-                  )
+                      'Chỉ nhận lại hàng còn được phép trả, theo phiếu xuất và giá vốn gốc.',
+                      'Only remaining returnable quantities can be received against the original issue and carrying value.',
+                    )
                   : t(
-                    'Hủy đơn sẽ giải phóng lượng hàng còn giữ.',
-                    'Cancelling releases the stock still reserved.',
-                  )}
+                      'Hủy đơn sẽ giải phóng lượng hàng còn giữ.',
+                      'Cancelling releases the stock still reserved.',
+                    )}
           </p>
           {['fulfill', 'return'].includes(kind) &&
             order.lines.map((line) => {

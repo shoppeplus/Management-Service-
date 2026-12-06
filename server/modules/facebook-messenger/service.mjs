@@ -220,7 +220,9 @@ export function createFacebookMessenger(
       const code = Number.isSafeInteger(result?.error?.code) ? result.error.code : null
       fail(
         response.status === 401 || code === 190 ? 401 : 502,
-        response.status === 401 || code === 190 ? 'FACEBOOK_REAUTH_REQUIRED' : 'FACEBOOK_API_FAILED',
+        response.status === 401 || code === 190
+          ? 'FACEBOOK_REAUTH_REQUIRED'
+          : 'FACEBOOK_API_FAILED',
         code === 10 || code === 200
           ? 'Facebook từ chối quyền Page hoặc quyền Messenger. Kiểm tra quyền ứng dụng và quyền MESSAGING trên Trang.'
           : 'Facebook từ chối yêu cầu. Kiểm tra quyền ứng dụng, Page và trạng thái hội thoại.',
@@ -302,7 +304,9 @@ export function createFacebookMessenger(
           connectionId,
           tenantId,
           accountName,
-          page.webhookSubscribed ? 'Facebook Page Messenger · Webhook' : 'Facebook Page Messenger · Webhook chưa đăng ký',
+          page.webhookSubscribed
+            ? 'Facebook Page Messenger · Webhook'
+            : 'Facebook Page Messenger · Webhook chưa đăng ký',
           timestamp,
           timestamp,
         )
@@ -540,9 +544,19 @@ export function createFacebookMessenger(
     },
     pageForWebhook(pageId) {
       const page = cleanId(pageId, 'Facebook Page ID')
-      const row = db
-        .prepare('SELECT tenant_id,page_id,account_name FROM facebook_pages WHERE page_id=?')
-        .get(page)
+      const rows = db
+        .prepare(
+          'SELECT tenant_id,page_id,account_name FROM facebook_pages WHERE page_id=? LIMIT 2',
+        )
+        .all(page)
+      if (rows.length > 1) {
+        fail(
+          409,
+          'AMBIGUOUS_WEBHOOK_TENANT',
+          'Facebook Page ID đang được gắn cho nhiều workspace khác nhau.',
+        )
+      }
+      const row = rows[0]
       return row
         ? { tenantId: row.tenant_id, pageId: row.page_id, accountName: row.account_name }
         : null

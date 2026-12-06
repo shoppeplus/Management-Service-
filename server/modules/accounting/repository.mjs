@@ -87,11 +87,7 @@ export function createAccountingRepository(db, { stamp }) {
       )
     },
     findAccountByCode(tenantId, code) {
-      return get(
-        'SELECT id FROM accounting_accounts WHERE tenant_id=? AND code=?',
-        tenantId,
-        code,
-      )
+      return get('SELECT id FROM accounting_accounts WHERE tenant_id=? AND code=?', tenantId, code)
     },
     findReversalByOriginalId(tenantId, journalId) {
       return get(

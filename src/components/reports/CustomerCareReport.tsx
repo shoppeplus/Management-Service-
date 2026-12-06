@@ -1,11 +1,4 @@
-import {
-  AlertTriangle,
-  Clock3,
-  Headphones,
-  MessageSquare,
-  ShieldCheck,
-  Users,
-} from 'lucide-react'
+import { AlertTriangle, Clock3, Headphones, MessageSquare, ShieldCheck, Users } from 'lucide-react'
 import { CHANNELS } from '../../lib/inbox'
 import { useI18n } from '../../i18n'
 import { dateTime } from '../../lib/operationDomain'

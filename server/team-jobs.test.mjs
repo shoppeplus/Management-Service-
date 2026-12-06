@@ -87,13 +87,7 @@ describe('Team hierarchy, product scopes, work jobs, and brute-force lockout', (
       `INSERT INTO tiktokshop_account_categories(
         tenant_id,shop_id,category,assigned_by,created_at
       ) VALUES(?,?,?,?,?)`,
-    ).run(
-      'tenant-a',
-      'shop-visible',
-      'Mỹ phẩm',
-      owner.userId,
-      currentTime.toISOString(),
-    )
+    ).run('tenant-a', 'shop-visible', 'Mỹ phẩm', owner.userId, currentTime.toISOString())
     expect(teamJobs.getMyScope(leader1)).toMatchObject({
       tier: 'F1',
       teamMemberIds: ['member-1'],

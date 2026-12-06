@@ -259,7 +259,10 @@ export default function ChannelConnections({
       } | null
       if (!payload || payload.type !== 'SMARTSALES_REAL_TIKTOK_OAUTH_CALLBACK') return
       if (payload.provider === 'tiktok' && !tiktokBusinessEnabled) {
-        onNotify(t('Tích hợp TikTok Business đang tạm ngưng.', 'TikTok Business is currently disabled.'), 'error')
+        onNotify(
+          t('Tích hợp TikTok Business đang tạm ngưng.', 'TikTok Business is currently disabled.'),
+          'error',
+        )
         return
       }
 

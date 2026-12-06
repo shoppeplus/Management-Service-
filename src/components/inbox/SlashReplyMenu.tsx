@@ -21,7 +21,11 @@ export function SlashReplyMenu({ visible, query, onSelect }: SlashReplyMenuProps
   )
   if (!visible || !replies.length) return null
   return (
-    <div className="slash-reply-menu" role="listbox" aria-label={t('Mẫu trả lời nhanh', 'Quick replies')}>
+    <div
+      className="slash-reply-menu"
+      role="listbox"
+      aria-label={t('Mẫu trả lời nhanh', 'Quick replies')}
+    >
       {replies.map((reply) => (
         <button
           key={reply.id}

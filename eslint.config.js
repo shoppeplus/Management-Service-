@@ -5,7 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules'] },
+  { ignores: ['dist', 'node_modules', '.vite'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -45,9 +45,31 @@ export default tseslint.config(
                 '../*/*Form',
                 '../*/*Reports',
                 '../*/*Management',
+                '../../*/ui/*',
+                '../../*/ui',
+                '../../*/domain',
+                '../../*/context',
               ],
               message:
                 'Quy tắc 1 (AGENTS.md): Cấm import ngang file/component nội bộ giữa các module. Chỉ được import types.ts, service.ts hoặc dùng shared components/lib.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['server/modules/**/*.mjs'],
+    ignores: ['server/modules/**/*.test.mjs'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../*/repository.mjs', '../*/plan-repository.mjs', '../*/*.routes.mjs'],
+              message:
+                'Quy tắc 1 (AGENTS.md): Không import trực tiếp repository/routes nội bộ của module backend khác.',
             },
           ],
         },

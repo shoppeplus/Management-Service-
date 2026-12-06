@@ -67,9 +67,7 @@ const normaliseEvent = (pageId, event) => {
           .join(' ')
       : ''
   const text =
-    typeof message.text === 'string' && message.text.trim()
-      ? message.text.trim()
-      : attachmentText
+    typeof message.text === 'string' && message.text.trim() ? message.text.trim() : attachmentText
   const timestamp = Number(event.timestamp)
   if (!text || !Number.isFinite(timestamp) || timestamp <= 0) return null
   return {
@@ -111,7 +109,9 @@ const server = createServer(async (request, response) => {
     respond(response, error.message === 'BODY_TOO_LARGE' ? 413 : 400, 'Invalid request')
     return
   }
-  if (!facebook.verifyWebhookSignature(rawBody, request.headers['x-hub-signature-256'], appSecret)) {
+  if (
+    !facebook.verifyWebhookSignature(rawBody, request.headers['x-hub-signature-256'], appSecret)
+  ) {
     respond(response, 401, 'Invalid signature')
     return
   }

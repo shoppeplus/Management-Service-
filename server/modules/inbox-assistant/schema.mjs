@@ -5,7 +5,12 @@ const fail = (status, code, message) => {
   throw new DomainError(status, code, message)
 }
 
-const id = z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9._-]+$/)
+const id = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[A-Za-z0-9._-]+$/)
 
 const parse = (schema, input, message) => {
   const result = schema.safeParse(input)

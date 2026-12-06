@@ -10,9 +10,7 @@ export function resolveFeatureFlags(env: FeatureFlagEnv) {
   const v11Enabled =
     env.VITE_V1_1_ENABLED !== undefined ? env.VITE_V1_1_ENABLED === 'true' : isTestEnv
   const aiAssistantEnabled =
-    env.VITE_AI_ASSISTANT_ENABLED !== undefined
-      ? env.VITE_AI_ASSISTANT_ENABLED === 'true'
-      : true
+    env.VITE_AI_ASSISTANT_ENABLED !== undefined ? env.VITE_AI_ASSISTANT_ENABLED === 'true' : true
   return {
     aiAssistantEnabled,
     leaderPlansEnabled: v11Enabled,

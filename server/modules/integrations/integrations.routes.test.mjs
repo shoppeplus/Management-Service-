@@ -176,7 +176,8 @@ describe('TikTok Shop account routes', () => {
 
     await expect(
       handleRoute({
-        request: { method: 'PUT', json: async () => ({ productIds: ['sku-1'] }) },
+        request: { method: 'PUT' },
+        readJson: async () => ({ productIds: ['sku-1'] }),
         url,
         actor,
         integrations,
@@ -222,10 +223,8 @@ describe('TikTok Shop account routes', () => {
 
     await expect(
       handleRoute({
-        request: {
-          method: 'PUT',
-          json: async () => ({ categories: ['Mỹ phẩm'] }),
-        },
+        request: { method: 'PUT' },
+        readJson: async () => ({ categories: ['Mỹ phẩm'] }),
         url: new URL(
           'http://localhost/api/v1/integrations/settings/tiktokshop/accounts/shop%2D123/categories',
         ),
@@ -252,7 +251,8 @@ describe('TikTok Shop account routes', () => {
 
     await expect(
       handleRoute({
-        request: { method: 'PUT', json: async () => ({ productIds: ['invalid id'] }) },
+        request: { method: 'PUT' },
+        readJson: async () => ({ productIds: ['invalid id'] }),
         url: new URL(
           'http://localhost/api/v1/integrations/settings/tiktokshop/accounts/shop-1/products',
         ),
@@ -264,7 +264,8 @@ describe('TikTok Shop account routes', () => {
 
     await expect(
       handleRoute({
-        request: { method: 'PUT', json: async () => ({ categories: ['invalid\u0000category'] }) },
+        request: { method: 'PUT' },
+        readJson: async () => ({ categories: ['invalid\u0000category'] }),
         url: new URL(
           'http://localhost/api/v1/integrations/settings/tiktokshop/accounts/shop-1/categories',
         ),
@@ -276,7 +277,8 @@ describe('TikTok Shop account routes', () => {
 
     await expect(
       handleRoute({
-        request: { method: 'POST', json: async () => ({ userId: 42 }) },
+        request: { method: 'POST' },
+        readJson: async () => ({ userId: 42 }),
         url: new URL(
           'http://localhost/api/v1/integrations/settings/tiktokshop/accounts/shop-1/assignments',
         ),
@@ -318,7 +320,8 @@ describe('TikTok Shop account routes', () => {
 
     await expect(
       handleRoute({
-        request: { method: 'POST', json: async () => ({ userId: 'member-a' }) },
+        request: { method: 'POST' },
+        readJson: async () => ({ userId: 'member-a' }),
         url: new URL(
           'http://localhost/api/v1/integrations/settings/tiktokshop/accounts/shop%2D123/assignments',
         ),
@@ -395,7 +398,8 @@ describe('TikTok Shop account routes', () => {
 
     await expect(
       handleRoute({
-        request: { method: 'PUT', json: async () => ({ mappings }) },
+        request: { method: 'PUT' },
+        readJson: async () => ({ mappings }),
         url: new URL(
           'http://localhost/api/v1/integrations/settings/tiktokshop/accounts/shop-1/catalog/mappings',
         ),
@@ -411,10 +415,8 @@ describe('TikTok Shop account routes', () => {
 
     await expect(
       handleRoute({
-        request: {
-          method: 'PUT',
-          json: async () => ({ mappings, unexpected: true }),
-        },
+        request: { method: 'PUT' },
+        readJson: async () => ({ mappings, unexpected: true }),
         url: new URL(
           'http://localhost/api/v1/integrations/settings/tiktokshop/accounts/shop-1/catalog/mappings',
         ),
@@ -453,10 +455,8 @@ describe('TikTok Shop account routes', () => {
     }
     const send = vi.fn()
     const args = {
-      request: {
-        method: 'POST',
-        json: async () => ({ warehouseId: 'warehouse-a' }),
-      },
+      request: { method: 'POST' },
+      readJson: async () => ({ warehouseId: 'warehouse-a' }),
       url: new URL(
         'http://localhost/api/v1/integrations/settings/tiktokshop/accounts/shop-1/orders/sync',
       ),
@@ -476,10 +476,8 @@ describe('TikTok Shop account routes', () => {
     await expect(
       handleRoute({
         ...args,
-        request: {
-          method: 'POST',
-          json: async () => ({ warehouseId: 'warehouse-a', extra: true }),
-        },
+        request: { method: 'POST' },
+        readJson: async () => ({ warehouseId: 'warehouse-a', extra: true }),
       }),
     ).rejects.toMatchObject({ status: 400, code: 'INVALID_FIELDS' })
     expect(integrations.syncTikTokShopOrders).not.toHaveBeenCalled()

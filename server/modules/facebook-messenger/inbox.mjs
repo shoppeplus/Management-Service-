@@ -150,7 +150,9 @@ export function importFacebookMessengerMessages(
           message.direction,
           message.text,
           message.sentAt,
-          message.direction === 'incoming' ? message.participantName : accountName || page.account_name,
+          message.direction === 'incoming'
+            ? message.participantName
+            : accountName || page.account_name,
           syncAt,
         )
       if (!inserted.changes) continue

@@ -1,4 +1,7 @@
 import type { Channel, InboxData, Priority } from '../../types/inbox'
+import type { CarrierId, ShipmentStatus } from '../../types/logistics'
+
+export type { CarrierId, ShipmentStatus }
 
 export type CustomerLifecycle = 'lead' | 'active' | 'inactive'
 export interface CustomerNote {
@@ -78,9 +81,6 @@ export interface CreateOrderInput {
   recipientPhone: string
   note: string
 }
-export type ShipmentStatus =
-  'ready' | 'in_transit' | 'delivered' | 'exception' | 'returned' | 'cancelled'
-export type CarrierId = 'manual' | 'demo-express' | 'demo-economy'
 export interface TrackingEvent {
   id: string
   status: ShipmentStatus
@@ -163,7 +163,7 @@ export interface OperationsData {
   auditEvents: AuditEvent[]
 }
 export interface OperationsService {
-  load(): Promise<OperationsData>
+  load(prefetchedInbox?: InboxData): Promise<OperationsData>
   updateCustomerProfile(
     customerId: string,
     patch: Partial<Pick<CustomerProfile, 'status' | 'ownerId' | 'source' | 'tags'>>,

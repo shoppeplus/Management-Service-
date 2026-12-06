@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -105,45 +105,18 @@ describe('Inventory schema upgrades', () => {
         { id: 'priced-sku', price: 150000, price_known: 1 },
         { id: 'sku', price: 0, price_known: 0 },
       ])
-      expect(db.prepare('SELECT COUNT(*) AS total FROM schema_migrations').get().total).toBe(31)
+      const expectedMigrations = readdirSync(new URL('./migrations/', import.meta.url))
+        .filter((file) => file.endsWith('.sql'))
+        .sort()
+      expect(db.prepare('SELECT COUNT(*) AS total FROM schema_migrations').get().total).toBe(
+        expectedMigrations.length,
+      )
       expect(
         db
           .prepare('SELECT version FROM schema_migrations ORDER BY version')
           .all()
           .map((row) => row.version),
-      ).toEqual([
-        '001_inventory.sql',
-        '002_inventory_quality.sql',
-        '003_inventory_returns.sql',
-        '004_purchase_orders_reservations.sql',
-        '005_inventory_sales.sql',
-        '006_quotation_catalog.sql',
-        '007_accounts.sql',
-        '008_auth_activity.sql',
-        '009_permission_overrides.sql',
-        '010_business_operations.sql',
-        '011_telegram_sync_cursor.sql',
-        '012_market_intelligence.sql',
-        '013_integration_credentials.sql',
-        '014_marketplace_credentials.sql',
-        '015_remove_serpapi_credentials.sql',
-        '016_user_activity.sql',
-        '017_accounting_ledger.sql',
-        '018_stock_restock_requests.sql',
-        '019_accountant_role.sql',
-        '020_tiktok_oauth.sql',
-        '021_team_hierarchy_and_scopes.sql',
-        '022_tiktokshop_accounts.sql',
-        '023_inbox_ai_assistant.sql',
-        '024_inbox_ai_immediate_reply.sql',
-        '025_disable_ai_auto_replies.sql',
-        '026_employee_plans.sql',
-        '027_tiktokshop_tags_and_assignments.sql',
-        '028_conversation_shop_scope.sql',
-        '029_tiktokshop_product_and_order_scope.sql',
-        '030_tiktokshop_catalog_and_order_imports.sql',
-        '031_inbox_assistant_modes.sql',
-      ])
+      ).toEqual(expectedMigrations)
       expect(
         db
           .prepare(

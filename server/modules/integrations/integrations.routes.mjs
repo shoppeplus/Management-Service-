@@ -135,7 +135,7 @@ export async function handleRoute({
       throw fail(400, 'INVALID_PATH', 'Đường dẫn yêu cầu không hợp lệ.')
     }
     try {
-      input = await request.json()
+      input = await readJson()
     } catch {
       throw fail(400, 'INVALID_REQUEST', 'Yêu cầu liên kết SKU TikTok Shop không hợp lệ.')
     }
@@ -162,7 +162,7 @@ export async function handleRoute({
       throw fail(400, 'INVALID_PATH', 'Đường dẫn yêu cầu không hợp lệ.')
     }
     try {
-      input = await request.json()
+      input = await readJson()
     } catch {
       throw fail(400, 'INVALID_REQUEST', 'Yêu cầu đồng bộ đơn TikTok Shop không hợp lệ.')
     }
@@ -201,7 +201,7 @@ export async function handleRoute({
     }
     let input
     try {
-      input = await request.json()
+      input = await readJson()
     } catch {
       throw fail(400, 'INVALID_REQUEST', 'Yêu cầu gán sản phẩm TikTok Shop không hợp lệ.')
     }
@@ -224,7 +224,7 @@ export async function handleRoute({
       throw fail(400, 'INVALID_PATH', 'Đường dẫn yêu cầu không hợp lệ.')
     }
     try {
-      input = await request.json()
+      input = await readJson()
     } catch {
       throw fail(400, 'INVALID_REQUEST', 'Yêu cầu danh mục TikTok Shop không hợp lệ.')
     }
@@ -247,7 +247,7 @@ export async function handleRoute({
       throw fail(400, 'INVALID_PATH', 'Đường dẫn yêu cầu không hợp lệ.')
     }
     try {
-      input = await request.json()
+      input = await readJson()
     } catch {
       throw fail(400, 'INVALID_REQUEST', 'Yêu cầu phân công TikTok Shop không hợp lệ.')
     }

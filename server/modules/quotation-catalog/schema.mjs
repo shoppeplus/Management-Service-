@@ -17,11 +17,7 @@ export const quotationCatalogFilterSchema = z
 
 export function parseQuotationCatalogFilters(filters) {
   if (!filters || typeof filters !== 'object' || Array.isArray(filters)) {
-    fail(
-      400,
-      'INVALID_FILTER',
-      'Báo giá chỉ hỗ trợ lọc kho; doanh nghiệp lấy từ phiên đăng nhập.',
-    )
+    fail(400, 'INVALID_FILTER', 'Báo giá chỉ hỗ trợ lọc kho; doanh nghiệp lấy từ phiên đăng nhập.')
   }
   const result = quotationCatalogFilterSchema.safeParse(filters)
   if (!result.success) {

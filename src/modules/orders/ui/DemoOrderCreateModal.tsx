@@ -190,9 +190,7 @@ export default function DemoOrderCreateModal({
                   type="button"
                   className="button button-secondary"
                   disabled={disabled}
-                  onClick={() =>
-                    setLines((prev) => prev.filter((item) => item.key !== line.key))
-                  }
+                  onClick={() => setLines((prev) => prev.filter((item) => item.key !== line.key))}
                 >
                   <Trash2 size={14} />
                   {t('Xóa dòng', 'Remove line')}
@@ -205,7 +203,10 @@ export default function DemoOrderCreateModal({
             className="button button-secondary"
             disabled={disabled}
             onClick={() =>
-              setLines((prev) => [...prev, { key: nextKey.current++, productId: '', quantity: '1' }])
+              setLines((prev) => [
+                ...prev,
+                { key: nextKey.current++, productId: '', quantity: '1' },
+              ])
             }
           >
             <Plus size={14} />

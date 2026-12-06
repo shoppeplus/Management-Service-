@@ -70,12 +70,12 @@ export function createTeamJobs(db, { now = () => new Date() } = {}) {
       if (shopIds.length > 0) {
         categories.push(
           ...db
-           .prepare(
-             `SELECT DISTINCT category FROM tiktokshop_account_categories
+            .prepare(
+              `SELECT DISTINCT category FROM tiktokshop_account_categories
               WHERE tenant_id=? AND shop_id IN (${shopIds.map(() => '?').join(',')})`,
-           )
-           .all(actor.tenantId, ...shopIds)
-           .map((row) => row.category),
+            )
+            .all(actor.tenantId, ...shopIds)
+            .map((row) => row.category),
         )
       }
       const uniqueCategories = [...new Set(categories)].sort((left, right) =>

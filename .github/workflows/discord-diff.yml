@@ -7,6 +7,8 @@ on:
 jobs:
   notify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout code (lấy lịch sử git để tính diff)
         uses: actions/checkout@v4
@@ -16,22 +18,32 @@ jobs:
       - name: Tạo thống kê Git Diff & Gửi sang Discord
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          AUTHOR: ${{ github.actor }}
+          BRANCH: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          COMMIT_URL: ${{ github.event.head_commit.url }}
         run: |
-          # 1. Lấy thông tin commit & diff stat
-          AUTHOR="${{ github.actor }}"
-          BRANCH="${{ github.ref_name }}"
-          REPO="${{ github.repository }}"
-          COMMIT_MSG="${{ github.event.head_commit.message }}"
-          COMMIT_URL="${{ github.event.head_commit.url }}"
+          if [ -z "$DISCORD_WEBHOOK" ]; then
+            echo "DISCORD_WEBHOOK is not configured; skipping notification."
+            exit 0
+          fi
 
-          # Lấy danh sách file và số dòng thay đổi (+ / -)
+          # 1. Lấy danh sách file và số dòng thay đổi (+ / -), giới hạn độ dài cho Discord embed
           DIFF_STAT=$(git diff --stat HEAD~1 HEAD 2>/dev/null || echo "First commit or no diff available")
+          if [ "${#DIFF_STAT}" -gt 950 ]; then
+            DIFF_STAT="${DIFF_STAT:0:950}..."
+          fi
+          MSG_SAFE="$COMMIT_MSG"
+          if [ "${#MSG_SAFE}" -gt 950 ]; then
+            MSG_SAFE="${MSG_SAFE:0:950}..."
+          fi
 
           # 2. Tạo payload gửi Discord
           JSON_PAYLOAD=$(jq -n \
             --arg title "🚀 [$REPO] Cập nhật code mới trên nhánh \`$BRANCH\`" \
             --arg author "$AUTHOR" \
-            --arg msg "$COMMIT_MSG" \
+            --arg msg "$MSG_SAFE" \
             --arg url "$COMMIT_URL" \
             --arg diff "$DIFF_STAT" \
             '{
@@ -50,4 +62,4 @@ jobs:
             }')
 
           # 3. Gửi Webhook
-          curl -H "Content-Type: application/json" -X POST -d "$JSON_PAYLOAD" "$DISCORD_WEBHOOK"
+          curl -fsS -H "Content-Type: application/json" -X POST -d "$JSON_PAYLOAD" "$DISCORD_WEBHOOK"

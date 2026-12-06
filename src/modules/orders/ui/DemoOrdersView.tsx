@@ -132,10 +132,7 @@ export default function DemoOrdersView() {
           <SearchToolbar
             value={search}
             onChange={setSearch}
-            placeholder={t(
-              'Tìm mã đơn, khách hàng, SĐT…',
-              'Search order, customer or phone…',
-            )}
+            placeholder={t('Tìm mã đơn, khách hàng, SĐT…', 'Search order, customer or phone…')}
           >
             <select
               aria-label={t('Lọc trạng thái đơn hàng', 'Filter order status')}

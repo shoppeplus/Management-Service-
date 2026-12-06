@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto'
-
 function priorityFromMetadata(metadataJson) {
   const parsed = metadataJson ? JSON.parse(metadataJson) : {}
   const metadata = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}

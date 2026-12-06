@@ -1,4 +1,4 @@
-﻿import { once } from 'node:events'
+import { once } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { request as httpRequest } from 'node:http'
 import { openDatabase } from './database.mjs'
@@ -153,32 +153,28 @@ describe('Inventory HTTP API with migrated database', () => {
     expect(await callback.text()).toContain('Không thể kết nối')
   })
 
-  it('disables legacy TikTok Business authorization, portal, and exchange routes by default', async () => {
-    const previousFlag = process.env.TIKTOK_BUSINESS_ENABLED
-    delete process.env.TIKTOK_BUSINESS_ENABLED
-    try {
-      const authorizeResponse = await request('/tiktokshop/live/authorize', {
-        method: 'POST',
-        headers: { ...authorize(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: 'tiktok_business' }),
-      })
-      expect(authorizeResponse.response.status).toBe(404)
-      expect(authorizeResponse.body.error.code).toBe('INTEGRATION_DISABLED')
+  it('rejects removed legacy /tiktokshop/live/* routes for both unauthenticated and authenticated callers', async () => {
+    const unauthenticatedStatus = await request('/tiktokshop/live/status')
+    expect(unauthenticatedStatus.response.status).toBe(401)
 
-      const portalResponse = await request('/tiktokshop/live/oauth-portal?type=business')
-      expect(portalResponse.response.status).toBe(404)
+    const authorizeResponse = await request('/tiktokshop/live/authorize', {
+      method: 'POST',
+      headers: { ...authorize(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'tiktok_business' }),
+    })
+    expect(authorizeResponse.response.status).toBe(404)
 
-      const exchangeResponse = await request('/tiktokshop/live/exchange-business', {
-        method: 'POST',
-        headers: { ...authorize(), 'Content-Type': 'application/json' },
-        body: '{}',
-      })
-      expect(exchangeResponse.response.status).toBe(404)
-      expect(exchangeResponse.body.error.code).toBe('INTEGRATION_DISABLED')
-    } finally {
-      if (previousFlag === undefined) delete process.env.TIKTOK_BUSINESS_ENABLED
-      else process.env.TIKTOK_BUSINESS_ENABLED = previousFlag
-    }
+    const portalResponse = await request('/tiktokshop/live/oauth-portal?type=business', {
+      headers: authorize(),
+    })
+    expect(portalResponse.response.status).toBe(404)
+
+    const exchangeResponse = await request('/tiktokshop/live/exchange-business', {
+      method: 'POST',
+      headers: { ...authorize(), 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    expect(exchangeResponse.response.status).toBe(404)
   })
 
   it('limits market research status and history to authenticated administrators', async () => {

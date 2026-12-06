@@ -758,7 +758,9 @@ export function createBusiness(
       if (!isProductCategoryInScope(product.category, scope.categories)) return false
       const assignedShops = linkedProducts.get(product.id)
       if (scope.shopIds.size > 0)
-        return Boolean(assignedShops && [...assignedShops].some((shopId) => scope.shopIds.has(shopId)))
+        return Boolean(
+          assignedShops && [...assignedShops].some((shopId) => scope.shopIds.has(shopId)),
+        )
       return !assignedShops
     })
     const productIds = new Set(scopedProducts.map((product) => product.id))
@@ -944,7 +946,8 @@ export function createBusiness(
   }
   const updateConversation = (actor, id, patch) => {
     allowed(patch, ['status', 'priority', 'assigneeId', 'teamId', 'unread', 'tags', 'dueAt'])
-    const tagsOnly = Object.keys(patch).length > 0 && Object.keys(patch).every((key) => key === 'tags')
+    const tagsOnly =
+      Object.keys(patch).length > 0 && Object.keys(patch).every((key) => key === 'tags')
     requirePermission(
       actor,
       tagsOnly && ['owner', 'admin', 'manager'].includes(actor.role)
@@ -1568,10 +1571,7 @@ export function createBusiness(
         fail(404, 'NOT_FOUND', 'TikTok Shop nguồn của đơn hàng đã ngắt kết nối.')
       if (!orderScope.isTenantWide && !orderScope.shopIds.has(sourceShopId))
         fail(404, 'NOT_FOUND', 'Đơn hàng không thuộc Shop được giao.')
-      if (
-        conversation?.channel === 'tiktok' &&
-        sourceShopId !== conversation.shop_id
-      )
+      if (conversation?.channel === 'tiktok' && sourceShopId !== conversation.shop_id)
         fail(422, 'INVALID_INPUT', 'TikTok Shop nguồn không khớp với hội thoại.')
     }
     const clientRequestId =
@@ -2037,9 +2037,7 @@ export function createBusiness(
         isTenantWide: scope.isTenantWide,
         categories: [...scope.categories],
         shopIds: [...scope.shopIds],
-        conversationCategory: conversation
-          ? inferConversationCategory(conversation, false)
-          : null,
+        conversationCategory: conversation ? inferConversationCategory(conversation, false) : null,
       }
     },
     operations: operationsSnapshot,

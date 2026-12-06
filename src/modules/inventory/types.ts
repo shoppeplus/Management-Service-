@@ -1,4 +1,5 @@
 import type { InventorySalesOrder } from './salesTypes'
+export type { InventorySalesOrder }
 
 export interface Warehouse {
   id: string

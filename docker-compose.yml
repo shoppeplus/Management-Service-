@@ -1,0 +1,22 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: smartsales-api:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      INVENTORY_HOST: 0.0.0.0
+      INVENTORY_PORT: 3002
+      INVENTORY_DB_PATH: /app/var/inventory.sqlite
+    ports:
+      - '3002:3002'
+    volumes:
+      - smartsales_data:/app/var
+
+volumes:
+  smartsales_data:

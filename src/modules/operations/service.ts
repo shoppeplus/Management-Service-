@@ -178,9 +178,9 @@ export function createDemoOperationsService(
     data.customerProfiles.find((profile) => profile.customerId === customerId) ??
     reject('Không tìm thấy hồ sơ chăm sóc khách hàng.', 'Customer care profile not found.')
   return {
-    async load() {
+    async load(prefetchedInbox) {
       await queue
-      const references = await inbox.load()
+      const references = prefetchedInbox ?? (await inbox.load())
       return clone(read(references))
     },
     updateCustomerProfile(customerId, patch) {
@@ -698,7 +698,12 @@ export function createApiOperationsService(
   baseUrl: string,
   inbox: InboxService = defaultInboxService,
 ): OperationsService {
-  const request = async (path: string, method = 'GET', body?: unknown) => {
+  const request = async (
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    prefetchedInbox?: InboxData,
+  ) => {
     try {
       if (!['http:', 'https:'].includes(new URL(baseUrl).protocol)) throw new Error()
     } catch {
@@ -733,7 +738,7 @@ export function createApiOperationsService(
       } catch {
         reject('API vận hành trả về JSON không hợp lệ.', 'Operations API returned invalid JSON.')
       }
-      assertOperationsData(data, await inbox.load())
+      assertOperationsData(data, prefetchedInbox ?? (await inbox.load()))
       return data
     } catch (error) {
       if (error instanceof TypeError || (error instanceof Error && error.name === 'AbortError'))
@@ -748,7 +753,7 @@ export function createApiOperationsService(
   }
   const encoded = encodeURIComponent
   return {
-    load: () => request(''),
+    load: (prefetchedInbox) => request('', 'GET', undefined, prefetchedInbox),
     updateCustomerProfile: (customerId, patch) =>
       request(`/customers/${encoded(customerId)}/profile`, 'PATCH', patch),
     addCustomerNote: (customerId, text) =>

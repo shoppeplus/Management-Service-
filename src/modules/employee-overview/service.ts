@@ -12,6 +12,7 @@ import type {
   UpdateEmployeePlanInput,
 } from './types'
 
+export { periodStartFor } from './domain'
 export class EmployeeOverviewApiError extends Error {
   constructor(
     public status: number,

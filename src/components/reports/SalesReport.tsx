@@ -1,11 +1,4 @@
-import {
-  AlertTriangle,
-  CheckCircle2,
-  DollarSign,
-  Package,
-  ShoppingBag,
-  Truck,
-} from 'lucide-react'
+import { AlertTriangle, CheckCircle2, DollarSign, Package, ShoppingBag, Truck } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { dateTime, money } from '../../lib/operationDomain'
 import { operationLabel } from '../../lib/operationLabels'

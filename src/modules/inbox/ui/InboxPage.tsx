@@ -242,11 +242,23 @@ export default function InboxPage() {
     if (!AI_ASSISTANT_ENABLED || APP_MODE !== 'live' || assistantSettings?.mode !== 'auto_reply')
       return
     let active = true
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let failureCount = 0
+    const schedule = () => {
+      if (!active) return
+      const delay = Math.min(5000 * 2 ** failureCount, 60000)
+      timer = setTimeout(() => void processJobs(), delay)
+    }
     const processJobs = async () => {
-      if (pendingMutation.current) return
+      if (!active) return
+      if (document.hidden || pendingMutation.current) {
+        schedule()
+        return
+      }
       try {
         const result = await inboxAssistantService.processDueJobs()
         if (!active) return
+        failureCount = 0
         if (result.escalatedCount > 0) {
           setAssistantEscalations(await inboxAssistantService.listEscalations())
           notify(
@@ -269,19 +281,31 @@ export default function InboxPage() {
           if (active) setData(refreshed)
         }
       } catch (cause) {
-        if (active) notify(errorText(cause), 'error')
+        failureCount = Math.min(failureCount + 1, 4)
+        if (active && failureCount === 1) notify(errorText(cause), 'error')
+      } finally {
+        schedule()
       }
     }
-    const interval = setInterval(() => void processJobs(), 5000)
+    const onVisibilityChange = () => {
+      if (!document.hidden && active) {
+        if (timer) clearTimeout(timer)
+        schedule()
+      }
+    }
+    schedule()
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       active = false
-      clearInterval(interval)
+      if (timer) clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [assistantSettings?.mode, notify, t])
   useEffect(() => {
     if (!AI_ASSISTANT_ENABLED || APP_MODE !== 'live') return
     let active = true
     const refreshEscalations = async () => {
+      if (document.hidden) return
       try {
         const escalations = await inboxAssistantService.listEscalations()
         if (active) setAssistantEscalations(escalations)

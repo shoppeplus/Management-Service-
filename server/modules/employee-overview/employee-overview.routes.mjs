@@ -14,9 +14,21 @@ const periodQuery = (url) => ({
   viewMode: url.searchParams.get('viewMode'),
 })
 
+const serviceCache = new WeakMap()
+
+const getOverviewService = (db) => {
+  let service = serviceCache.get(db)
+  if (!service) {
+    service = createEmployeeOverview(db)
+    serviceCache.set(db, service)
+  }
+  return service
+}
+
 export async function handleRoute({ request, url, actor, db, readJson, send, fail }) {
+  if (!url.pathname.startsWith('/api/v1/employee-overview')) return false
   const { method } = request
-  const overview = createEmployeeOverview(db)
+  const overview = getOverviewService(db)
   if (url.pathname === '/api/v1/employee-overview' && method === 'GET') {
     send(200, overview.getOverview(actor, periodQuery(url)))
     return true

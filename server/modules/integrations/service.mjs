@@ -1326,7 +1326,12 @@ export function createIntegrationSettings(
         if (provider === 'tiktokshop')
           storeTikTokShopAccounts(row.tenant_id, savedCredentials, authorizedShops)
       })
-      return { provider, accountName }
+      return {
+        provider,
+        accountName,
+        openId: savedCredentials.openId || '',
+        shopCipher: savedCredentials.shopCipher || '',
+      }
     },
     async test(actor, provider, input) {
       requireAdmin(actor)

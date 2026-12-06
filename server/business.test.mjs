@@ -656,9 +656,9 @@ describe('SQLite business data', () => {
     insertConversation('conversation-other-shop', 'shop-unassigned')
     const member = { tenantId: actor.tenantId, userId: memberId, role: 'staff' }
 
-    expect(
-      business.inbox(member).conversations.map((conversation) => conversation.shopId),
-    ).toEqual(['shop-assigned'])
+    expect(business.inbox(member).conversations.map((conversation) => conversation.shopId)).toEqual(
+      ['shop-assigned'],
+    )
     expect(() =>
       business.updateConversation(member, 'conversation-other-shop', { status: 'pending' }),
     ).toThrow('Không tìm thấy hội thoại.')
@@ -676,14 +676,24 @@ describe('SQLite business data', () => {
       'Shop Member',
       'staff',
     )
-    db.prepare(
-      'UPDATE inventory_skus SET category=? WHERE tenant_id=? AND id=?',
-    ).run('Mỹ phẩm', actor.tenantId, skuId)
+    db.prepare('UPDATE inventory_skus SET category=? WHERE tenant_id=? AND id=?').run(
+      'Mỹ phẩm',
+      actor.tenantId,
+      skuId,
+    )
     db.prepare(
       `INSERT INTO inventory_skus(
         id,tenant_id,sku,name,category,price,price_known,created_at
       ) VALUES(?,?,?,?,?,?,1,?)`,
-    ).run(otherSkuId, actor.tenantId, 'SHOP-2-SKU', 'Other Shop Serum', 'Mỹ phẩm', 120000, timestamp)
+    ).run(
+      otherSkuId,
+      actor.tenantId,
+      'SHOP-2-SKU',
+      'Other Shop Serum',
+      'Mỹ phẩm',
+      120000,
+      timestamp,
+    )
 
     for (const shopId of ['shop-one', 'shop-two']) {
       db.prepare(
@@ -758,12 +768,7 @@ describe('SQLite business data', () => {
         recipientPhone: customer.phone,
         note: '',
       })
-    const memberOrder = createShopOrder(
-      member,
-      undefined,
-      skuId,
-      'shop-one-conversation',
-    ).orders[0]
+    const memberOrder = createShopOrder(member, undefined, skuId, 'shop-one-conversation').orders[0]
     const otherOrder = createShopOrder(actor, 'shop-two', otherSkuId).orders[0]
 
     expect(memberOrder).toMatchObject({ sourceShopId: 'shop-one' })
@@ -771,8 +776,8 @@ describe('SQLite business data', () => {
     expect(() =>
       business.changeOrderStatus(member, otherOrder.id, { status: 'confirmed' }),
     ).toThrow('Không tìm thấy đơn hàng.')
-    expect(() =>
-      createShopOrder(member, 'shop-two', otherSkuId),
-    ).toThrow('Đơn hàng không thuộc Shop được giao.')
+    expect(() => createShopOrder(member, 'shop-two', otherSkuId)).toThrow(
+      'Đơn hàng không thuộc Shop được giao.',
+    )
   })
 })

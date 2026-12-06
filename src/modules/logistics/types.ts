@@ -1,4 +1,4 @@
-import type { CarrierId, ShipmentStatus } from '../operations/types'
+import type { CarrierId, ShipmentStatus } from '../../types/logistics'
 
 export interface LogisticsFeeQuoteInput {
   fromProvince: string

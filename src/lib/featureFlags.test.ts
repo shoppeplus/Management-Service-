@@ -14,9 +14,7 @@ describe('resolveFeatureFlags', () => {
   })
 
   it('allows enabling AI Assistant or full Ver 1.1 scope via environment flags', () => {
-    expect(
-      resolveFeatureFlags({ MODE: 'production', VITE_AI_ASSISTANT_ENABLED: 'true' }),
-    ).toEqual({
+    expect(resolveFeatureFlags({ MODE: 'production', VITE_AI_ASSISTANT_ENABLED: 'true' })).toEqual({
       aiAssistantEnabled: true,
       leaderPlansEnabled: false,
     })

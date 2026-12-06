@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.vite/
 .env
 .env.*
 !.env.example
@@ -12,4 +13,3 @@ var/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
-Tai_Lieu

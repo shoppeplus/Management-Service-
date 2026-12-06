@@ -20,6 +20,18 @@ function decodeConversationId(value) {
   }
 }
 
+const serviceCache = new WeakMap()
+
+const getAssistantService = (db, business, integrations) => {
+  const cached = serviceCache.get(db)
+  if (cached && cached.business === business && cached.integrations === integrations) {
+    return cached.instance
+  }
+  const instance = createInboxAssistant(db, { business, integrations })
+  serviceCache.set(db, { business, integrations, instance })
+  return instance
+}
+
 export async function handleRoute({
   request,
   url,
@@ -30,8 +42,9 @@ export async function handleRoute({
   readJson,
   send,
 }) {
+  if (!url.pathname.startsWith(basePath)) return false
   const { method } = request
-  const assistant = createInboxAssistant(db, { business, integrations })
+  const assistant = getAssistantService(db, business, integrations)
 
   if (url.pathname === `${basePath}/escalations` && method === 'GET') {
     send(200, assistant.listEscalations(actor))
