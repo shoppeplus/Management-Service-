@@ -47,6 +47,12 @@ function dataset(conversations: Conversation[]): InboxData {
         membership: 'Gold',
         location: 'Đà Nẵng',
         avatarColor: '#ece8ff',
+        firstInboundAt: null,
+        tenure: 'unknown',
+        daysSinceFirstInbound: null,
+        potentialStatus: 'unrated',
+        potentialUpdatedBy: null,
+        potentialUpdatedAt: null,
       },
       {
         id: 'customer-2',
@@ -57,11 +63,18 @@ function dataset(conversations: Conversation[]): InboxData {
         membership: 'Standard',
         location: 'Hà Nội',
         avatarColor: '#edf5ff',
+        firstInboundAt: null,
+        tenure: 'unknown',
+        daysSinceFirstInbound: null,
+        potentialStatus: 'unrated',
+        potentialUpdatedBy: null,
+        potentialUpdatedAt: null,
       },
     ],
     conversations,
     agents: [],
     teams: [],
+    newCustomerWindowDays: 14,
   }
 }
 
@@ -71,11 +84,41 @@ const defaults: InboxFilters = {
   channel: 'all',
   assignee: 'all',
   view: 'all',
+  tenure: 'all',
+  potentialStatus: 'all',
 }
 const ids = (data: InboxData, patch: Partial<InboxFilters> = {}) =>
   filterConversations(data, { ...defaults, ...patch }).map((item) => item.id)
 
 describe('Inbox conversation filtering', () => {
+  it('filters by tenure at the configured threshold and by potential rating', () => {
+    const data = dataset([
+      conversation('new-customer'),
+      conversation('existing-customer', { customerId: 'customer-2' }),
+    ])
+    data.customers[0].firstInboundAt = '2026-11-10T12:00:00.000Z'
+    data.customers[0].potentialStatus = 'potential'
+    data.customers[1].firstInboundAt = '2026-10-01T12:00:00.000Z'
+    data.customers[1].tenure = 'existing'
+    data.customers[1].daysSinceFirstInbound = 47
+    data.customers[1].potentialStatus = 'non_potential'
+    const now = '2026-11-17T12:00:00.000Z'
+
+    expect(
+      filterConversations(data, { ...defaults, tenure: 'new' }, undefined, now).map(
+        (item) => item.id,
+      ),
+    ).toEqual(['new-customer'])
+    expect(
+      filterConversations(
+        data,
+        { ...defaults, potentialStatus: 'non_potential' },
+        undefined,
+        now,
+      ).map((item) => item.id),
+    ).toEqual(['existing-customer'])
+  })
+
   it('searches Vietnamese names without case, diacritics, or surrounding whitespace', () => {
     const data = dataset([
       conversation('duong'),
@@ -240,6 +283,48 @@ describe('Inbox conversation filtering', () => {
     const originalOrder = data.conversations.map((item) => item.id)
     expect(ids(data)).toEqual(['unread-new', 'unread-old', 'read-new', 'read-old'])
     expect(data.conversations.map((item) => item.id)).toEqual(originalOrder)
+  })
+
+  it('sorts potential customers before unrated and non-potential customers', () => {
+    const data = dataset([
+      conversation('potential-read', {
+        customerId: 'customer-1',
+        lastMessageAt: '2026-11-17T12:00:00.000Z',
+      }),
+      conversation('potential-unread', {
+        customerId: 'customer-1',
+        unread: 1,
+        lastMessageAt: '2026-11-16T09:00:00.000Z',
+      }),
+      conversation('unrated-read', {
+        customerId: 'customer-2',
+        lastMessageAt: '2026-11-17T12:00:00.000Z',
+      }),
+      conversation('unrated-unread', {
+        customerId: 'customer-2',
+        unread: 1,
+        lastMessageAt: '2026-11-16T09:00:00.000Z',
+      }),
+      conversation('non-potential', {
+        customerId: 'customer-3',
+        unread: 1,
+        lastMessageAt: '2026-11-17T12:00:00.000Z',
+      }),
+    ])
+    data.customers[0].potentialStatus = 'potential'
+    data.customers.push({
+      ...data.customers[1],
+      id: 'customer-3',
+      potentialStatus: 'non_potential',
+    })
+
+    expect(ids(data)).toEqual([
+      'potential-unread',
+      'potential-read',
+      'unrated-unread',
+      'unrated-read',
+      'non-potential',
+    ])
   })
 
   it('returns an empty list when no customer or message matches', () => {

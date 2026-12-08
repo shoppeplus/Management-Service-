@@ -46,6 +46,66 @@ describe('Demo inbox service', () => {
     expect((await service.load()).customers).toHaveLength(11)
   })
 
+  it('persists potential ratings and the configurable new-customer window', async () => {
+    const service = createDemoInboxService({ storage: memoryStorage(), now: fixedNow })
+
+    const rating = await service.updateCustomerPotential('CUS-001', 'potential')
+    expect(rating).toMatchObject({
+      potentialStatus: 'potential',
+      potentialUpdatedBy: 'agent-linh',
+      potentialUpdatedAt: fixedNow().toISOString(),
+    })
+    expect(await service.updateNewCustomerWindowDays(7)).toBe(7)
+    expect((await service.load()).newCustomerWindowDays).toBe(7)
+    await expect(service.updateNewCustomerWindowDays(0)).rejects.toThrow('1 đến 365')
+  })
+
+  it('refreshes Demo tenure on load and after resetting conversations', async () => {
+    let currentTime = fixedNow()
+    const service = createDemoInboxService({
+      storage: memoryStorage(),
+      now: () => currentTime,
+    })
+    const initial = await service.load()
+    const customer = initial.customers.find((item) => item.firstInboundAt !== null)
+    if (!customer?.firstInboundAt) throw new Error('Expected demo customer inbound history.')
+
+    const firstInboundMs = Date.parse(customer.firstInboundAt)
+    currentTime = new Date(firstInboundMs + 13 * 24 * 60 * 60 * 1000)
+    expect((await service.load()).customers.find((item) => item.id === customer.id)?.tenure).toBe(
+      'new',
+    )
+
+    currentTime = new Date(firstInboundMs + 14 * 24 * 60 * 60 * 1000)
+    const reset = await service.resetConversations()
+    expect(reset.customers.find((item) => item.id === customer.id)).toMatchObject({
+      firstInboundAt: customer.firstInboundAt,
+      tenure: 'existing',
+    })
+  })
+
+  it('upgrades saved Demo snapshots that predate customer classification', async () => {
+    const storage = memoryStorage()
+    const oldSnapshot = createDemoData() as unknown as Record<string, unknown>
+    const oldCustomers = oldSnapshot.customers as Record<string, unknown>[]
+    for (const customer of oldCustomers) {
+      delete customer.firstInboundAt
+      delete customer.tenure
+      delete customer.daysSinceFirstInbound
+      delete customer.potentialStatus
+      delete customer.potentialUpdatedBy
+      delete customer.potentialUpdatedAt
+    }
+    delete oldSnapshot.newCustomerWindowDays
+    storage.setItem(DEMO_STORAGE_KEY, JSON.stringify(oldSnapshot))
+
+    const upgraded = await createDemoInboxService({ storage, now: fixedNow }).load()
+
+    expect(upgraded.newCustomerWindowDays).toBe(14)
+    expect(upgraded.customers[0].firstInboundAt).not.toBeNull()
+    expect(upgraded.customers[0].potentialStatus).toBe('unrated')
+  })
+
   it('rejects invalid customer creation and does not claim success when persistence fails', async () => {
     const storage = memoryStorage()
     const service = createDemoInboxService({ storage })
@@ -463,6 +523,33 @@ describe('Live inbox adapter', () => {
         method: 'POST',
         credentials: 'include',
         body: JSON.stringify({ text: 'Xin chào' }),
+      }),
+    )
+  })
+
+  it('sends live Facebook Messenger replies through the Facebook adapter endpoint', async () => {
+    const seed = createDemoData()
+    const conversation = { ...seed.conversations[0], channel: 'messenger' as const }
+    const inbox = {
+      ...seed,
+      conversations: [conversation, ...seed.conversations.slice(1)],
+    }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(inbox), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(conversation), { status: 201 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const service = createApiInboxService('https://api.example.com/api')
+    await service.load()
+
+    await service.sendMessage(conversation.id, { type: 'outgoing', text: 'Xin chào' })
+
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `https://api.example.com/api/integrations/settings/facebook/conversations/${encodeURIComponent(conversation.id)}/messages`,
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        body: JSON.stringify({ type: 'outgoing', text: 'Xin chào' }),
       }),
     )
   })

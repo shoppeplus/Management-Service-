@@ -7,8 +7,22 @@ import type {
   Message,
   Priority,
 } from '../types/inbox'
+import {
+  classifyCustomerTenure,
+  DEFAULT_NEW_CUSTOMER_WINDOW_DAYS,
+} from '../lib/customerClassification'
 
-const customers: Customer[] = [
+type CustomerSeed = Omit<
+  Customer,
+  | 'firstInboundAt'
+  | 'tenure'
+  | 'daysSinceFirstInbound'
+  | 'potentialStatus'
+  | 'potentialUpdatedBy'
+  | 'potentialUpdatedAt'
+>
+
+const customers: CustomerSeed[] = [
   {
     id: 'CUS-001',
     name: 'Mai Anh Nguyen',
@@ -504,9 +518,29 @@ export function createDemoData(): InboxData {
       '10:42',
     ),
   ]
+  const newCustomerWindowDays = DEFAULT_NEW_CUSTOMER_WINDOW_DAYS
+  const snapshotAt = new Date().toISOString()
+  const classifiedCustomers: Customer[] = customers.map((customer) => {
+    const firstInboundAt =
+      conversations
+        .filter((conversation) => conversation.customerId === customer.id)
+        .flatMap((conversation) => conversation.messages)
+        .filter((item) => item.type === 'incoming')
+        .map((item) => item.sentAt)
+        .sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null
+    return {
+      ...customer,
+      firstInboundAt,
+      ...classifyCustomerTenure(firstInboundAt, snapshotAt, newCustomerWindowDays),
+      potentialStatus: 'unrated',
+      potentialUpdatedBy: null,
+      potentialUpdatedAt: null,
+    }
+  })
   return structuredClone({
-    customers,
+    customers: classifiedCustomers,
     conversations,
+    newCustomerWindowDays,
     agents: [
       { id: 'agent-linh', name: 'Linh Nguyen', initials: 'LN', color: '#dedcf5' },
       { id: 'agent-minh', name: 'Minh Trần', initials: 'MT', color: '#d8e8df' },

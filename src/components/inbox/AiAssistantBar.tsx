@@ -1,77 +1,114 @@
-import { AlertCircle, Bot, Check, ChevronDown, Sparkles } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { APP_MODE } from '../../services/inboxService'
+import { AlertCircle, Bot, Check, ChevronDown, LoaderCircle, Sparkles, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n'
-import { Modal } from '../shared'
+import { AI_MODE_LABELS } from './aiModeLabels'
+import { AiBusinessSettingsSection } from './AiAssistantSections'
 import './inbox-assistant.css'
 import type {
-  AssistantMode,
-  AssistantSuggestion,
   AssistantControls,
+  AssistantMode,
   ConversationForAssistant,
-} from '../../modules/inbox/types'
+} from '../../types/inboxAssistant'
 
 interface AiAssistantBarProps {
   assistant: AssistantControls
   conversation: ConversationForAssistant
+  canMessage: boolean
   onSelectConversation: (conversationId: string) => void
-  onUseSuggestion: (reply: string) => void
-  onCreateDraft?: (suggestion: AssistantSuggestion) => void
-}
-
-const modeLabels: Record<AssistantMode, { vi: string; en: string }> = {
-  off: { vi: 'Tắt', en: 'Off' },
-  copilot: { vi: 'Copilot', en: 'Copilot' },
-  auto_reply: { vi: 'Tự động trả lời', en: 'Auto-reply' },
+  onInsertSuggestion: (text: string) => void
+  onBeforeOpen?: () => void
 }
 
 export function AiAssistantBar({
   assistant,
   conversation,
+  canMessage,
   onSelectConversation,
-  onUseSuggestion,
-  onCreateDraft,
+  onInsertSuggestion,
+  onBeforeOpen,
 }: AiAssistantBarProps) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
-  const [suggestion, setSuggestion] = useState<AssistantSuggestion | null>(null)
-  const [generating, setGenerating] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
+  const [generatingSuggestion, setGeneratingSuggestion] = useState(false)
+  const [suggestionApplied, setSuggestionApplied] = useState(false)
+  const [resolvingEscalationId, setResolvingEscalationId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [mode, setMode] = useState<AssistantMode>(assistant.settings?.mode ?? 'off')
   const [knowledgeBase, setKnowledgeBase] = useState(assistant.settings?.knowledgeBase ?? '')
+  const anchorRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setMode(assistant.settings?.mode ?? 'off')
     setKnowledgeBase(assistant.settings?.knowledgeBase ?? '')
   }, [assistant.settings])
 
+  useEffect(() => {
+    setError('')
+    setSuggestionApplied(false)
+  }, [conversation.id])
+
+  const closePopover = useCallback((restoreFocus = false) => {
+    setOpen(false)
+    if (restoreFocus) triggerRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    popoverRef.current?.focus()
+    const onPointerDown = (event: PointerEvent) => {
+      if (!anchorRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        closePopover(true)
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open, closePopover])
+
   const conversationSettings = assistant.conversationSettings
   const handoverTag = conversation.tags.some((tag) => tag.toLowerCase() === 'ngắt chuỗi')
   const paused = Boolean(conversationSettings?.paused || handoverTag)
   const isEnabled = Boolean(conversationSettings?.enabled)
+  const globalMode = assistant.settings?.mode ?? 'off'
+  const statusTone =
+    globalMode === 'off' || !isEnabled ? 'is-off' : paused ? 'is-paused' : 'is-active'
+  const suggestionDisabledReason = assistant.loading
+    ? t('Đang tải trạng thái AI…', 'Loading AI status…')
+    : !assistant.settings
+      ? t('Không thể tải cài đặt AI.', 'AI settings could not be loaded.')
+      : globalMode === 'off'
+        ? t('Hãy bật AI toàn doanh nghiệp trước.', 'Enable business-wide AI first.')
+        : !conversationSettings
+          ? t('Không thể tải trạng thái hội thoại.', 'Conversation AI status could not be loaded.')
+          : !isEnabled
+            ? t('Hãy bật AI cho hội thoại này trước.', 'Enable AI for this conversation first.')
+            : paused
+              ? t(
+                  'AI đang tạm dừng khi nhân viên tiếp quản.',
+                  'AI is paused while a teammate has taken over.',
+                )
+              : !assistant.settings.geminiConfigured
+                ? t('Cần cấu hình Gemini trước.', 'Configure Gemini first.')
+                : ''
 
-  const generate = async () => {
-    setError('')
-    setGenerating(true)
-    try {
-      setSuggestion(await assistant.onGenerate())
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : t('Không thể tạo gợi ý AI.', 'Unable to generate an AI suggestion.'),
-      )
-    } finally {
-      setGenerating(false)
+  const togglePopover = () => {
+    if (open) {
+      closePopover(false)
+      return
     }
-  }
-
-  const openAssistant = () => {
+    onBeforeOpen?.()
     setOpen(true)
-    setSuggestion(null)
     setError('')
-    if (APP_MODE === 'demo') void generate()
   }
 
   const saveSettings = async () => {
@@ -103,128 +140,104 @@ export function AiAssistantBar({
     }
   }
 
+  const resolveEscalation = async (escalationId: string) => {
+    setError('')
+    setResolvingEscalationId(escalationId)
+    try {
+      await assistant.onResolveEscalation(escalationId)
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : t('Không thể cập nhật bàn giao.', 'Unable to update the handoff.'),
+      )
+    } finally {
+      setResolvingEscalationId(null)
+    }
+  }
+
+  const suggestReply = async () => {
+    setError('')
+    setGeneratingSuggestion(true)
+    setSuggestionApplied(false)
+    try {
+      const suggestion = await assistant.onSuggestReply()
+      onInsertSuggestion(suggestion)
+      setSuggestionApplied(true)
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : t('Không thể tạo gợi ý trả lời.', 'Unable to generate a reply suggestion.'),
+      )
+    } finally {
+      setGeneratingSuggestion(false)
+    }
+  }
+
   return (
-    <>
+    <div className="dropdown-anchor ai-support-anchor" ref={anchorRef}>
       <button
+        ref={triggerRef}
         type="button"
-        className="icon-button ai-copilot-button"
-        aria-label="AI Copilot"
-        title={t('Trợ lý AI Copilot', 'AI Copilot assistant')}
-        onClick={openAssistant}
+        className={`icon-button ai-support-button ${open ? 'is-open' : ''}`}
+        aria-label="AI Support"
+        title={t('Trợ lý AI Support', 'AI Support assistant')}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={togglePopover}
       >
-        <Sparkles size={16} />
-        <span>AI Copilot</span>
+        <Sparkles size={15} />
+        <span className="ai-support-label">AI Support</span>
+        <span className={`ai-status-dot ${statusTone}`} aria-hidden="true" />
         {assistant.escalations.length > 0 && (
           <span className="ai-escalation-count">{assistant.escalations.length}</span>
         )}
+        <ChevronDown size={13} className="ai-support-chevron" aria-hidden="true" />
       </button>
+
       {open && (
-        <Modal title="AI Copilot" onClose={() => setOpen(false)} className="ai-assistant-modal">
-          <div className="ai-assistant-content">
-            {APP_MODE === 'demo' && (
-              <p className="ai-demo-note">Demo · rule-based sample analysis</p>
-            )}
-            <div className="ai-assistant-context">
-              <Bot size={16} />
-              <span>
+        <div
+          ref={popoverRef}
+          className="ai-assistant-popover"
+          role="dialog"
+          aria-label="AI Support"
+          tabIndex={-1}
+        >
+          <div className="ai-popover-header">
+            <div className="ai-popover-title">
+              <Sparkles size={15} />
+              <strong>AI Support</strong>
+              <span className="ai-context-pill">
+                <Bot size={12} />
                 {conversation.channel}
-                {conversation.shopId ? ` · Shop ${conversation.shopId}` : ''}
-              </span>
-              {conversation.sourceUrl && /^https?:\/\//i.test(conversation.sourceUrl) && (
-                <a href={conversation.sourceUrl} target="_blank" rel="noreferrer">
-                  {t('Nguồn quảng cáo', 'Ad source')}
-                </a>
-              )}
-              <ChevronDown size={14} />
-              <span>
+                {conversation.shopId ? ` · #${conversation.shopId}` : ''}
+                {' · '}
                 {assistant.settings
-                  ? modeLabels[assistant.settings.mode].vi
+                  ? t(
+                      AI_MODE_LABELS[assistant.settings.mode].vi,
+                      AI_MODE_LABELS[assistant.settings.mode].en,
+                    )
                   : t('Đang tải…', 'Loading…')}
               </span>
             </div>
+            <button
+              type="button"
+              className="icon-button ai-popover-close"
+              aria-label={t('Đóng AI Support', 'Close AI Support')}
+              onClick={() => closePopover(true)}
+            >
+              <X size={15} />
+            </button>
+          </div>
 
-            {assistant.escalations.length > 0 && (
-              <section
-                className="ai-escalations"
-                aria-label={t('Bàn giao cần tiếp nhận', 'Escalations needing attention')}
-              >
-                <h3>{t('Bàn giao cần tiếp nhận', 'Escalations needing attention')}</h3>
-                {assistant.escalations.map((escalation) => (
-                  <button
-                    key={escalation.id}
-                    type="button"
-                    className="ai-escalation-item"
-                    onClick={() => {
-                      onSelectConversation(escalation.conversationId)
-                      setOpen(false)
-                    }}
-                  >
-                    <span>
-                      <strong>{escalation.category || t('Chưa phân loại', 'Uncategorized')}</strong>
-                      <small>{escalation.reason}</small>
-                    </span>
-                    <span className="ai-escalation-status">
-                      {escalation.status === 'waiting_leader'
-                        ? t('Chờ Leader', 'Waiting for leader')
-                        : t('Chờ Member', 'Waiting for member')}
-                    </span>
-                  </button>
-                ))}
-              </section>
-            )}
-
-            {assistant.canConfigure && (
-              <section
-                className="ai-global-settings"
-                aria-label={t('Cài đặt AI doanh nghiệp', 'Business AI settings')}
-              >
-                <h3>{t('Cài đặt AI doanh nghiệp', 'Business AI settings')}</h3>
-                <label>
-                  {t('Chế độ', 'Mode')}
-                  <select
-                    value={mode}
-                    onChange={(event) => setMode(event.target.value as AssistantMode)}
-                  >
-                    {(Object.keys(modeLabels) as AssistantMode[]).map((value) => (
-                      <option key={value} value={value}>
-                        {t(modeLabels[value].vi, modeLabels[value].en)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {t('Kho tri thức đã xác minh', 'Verified knowledge base')}
-                  <textarea
-                    value={knowledgeBase}
-                    maxLength={12000}
-                    rows={3}
-                    onChange={(event) => setKnowledgeBase(event.target.value)}
-                    placeholder={t(
-                      'Chỉ nhập thông tin đã được doanh nghiệp xác minh.',
-                      'Enter only business-verified information.',
-                    )}
-                  />
-                </label>
-                {assistant.settings && !assistant.settings.geminiConfigured && mode !== 'off' && (
-                  <p className="ai-assistant-warning">
-                    <AlertCircle size={14} />
-                    {t(
-                      'Cần lưu Gemini API key trong Cài đặt tích hợp trước khi bật AI.',
-                      'Save a Gemini API key in Integration Settings before enabling AI.',
-                    )}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  disabled={savingSettings || assistant.loading}
-                  onClick={() => void saveSettings()}
-                >
-                  {savingSettings
-                    ? t('Đang lưu…', 'Saving…')
-                    : t('Lưu cài đặt AI', 'Save AI settings')}
-                </button>
-              </section>
+          <div className="ai-assistant-content">
+            {conversation.sourceUrl && /^https?:\/\//i.test(conversation.sourceUrl) && (
+              <div className="ai-assistant-meta">
+                <a href={conversation.sourceUrl} target="_blank" rel="noreferrer">
+                  {t('Nguồn quảng cáo', 'Ad source')}
+                </a>
+              </div>
             )}
 
             <div className="ai-conversation-controls">
@@ -263,60 +276,90 @@ export function AiAssistantBar({
               </button>
             </div>
 
-            {suggestion && (
-              <section className="ai-suggestion" aria-label={t('Gợi ý trả lời', 'Suggested reply')}>
-                <div className="ai-suggestion-heading">
-                  <Sparkles size={15} />
-                  <strong>{t('Gợi ý trả lời', 'Suggested reply')}</strong>
-                </div>
-                <p>{suggestion.reply}</p>
-                {suggestion.handoff && (
-                  <p className="ai-assistant-warning">
-                    <AlertCircle size={14} />
-                    {suggestion.handoffReason ||
-                      t('Cần nhân viên tiếp nhận.', 'A teammate should take over.')}
-                  </p>
-                )}
-                {(suggestion.extraction.items.length > 0 ||
-                  suggestion.extraction.phone ||
-                  suggestion.extraction.address) && (
-                  <div className="ai-extraction">
-                    <strong>
-                      {t('Thông tin đơn hàng nhận diện được', 'Order details detected')}
-                    </strong>
-                    {suggestion.extraction.phone && <span>{suggestion.extraction.phone}</span>}
-                    {suggestion.extraction.address && <span>{suggestion.extraction.address}</span>}
-                    {suggestion.extraction.items.map((item) => {
-                      const product = suggestion.products.find(
-                        (candidate) => candidate.id === item.productId,
-                      )
-                      return (
-                        <span key={item.productId}>
-                          {product?.name ?? item.productId} × {item.quantity}
-                        </span>
-                      )
-                    })}
-                    {onCreateDraft && (
+            {canMessage && (
+              <div className="ai-suggestion-section">
+                <button
+                  type="button"
+                  className="button button-secondary ai-suggestion-button"
+                  disabled={Boolean(suggestionDisabledReason) || generatingSuggestion}
+                  onClick={() => void suggestReply()}
+                >
+                  {generatingSuggestion ? (
+                    <LoaderCircle size={14} className="spin" />
+                  ) : suggestionApplied ? (
+                    <Check size={14} />
+                  ) : (
+                    <Sparkles size={14} />
+                  )}
+                  {generatingSuggestion
+                    ? t('Đang tạo gợi ý…', 'Generating suggestion…')
+                    : suggestionApplied
+                      ? t('Đã chèn gợi ý', 'Suggestion inserted')
+                      : t('Gợi ý trả lời', 'Suggest a reply')}
+                </button>
+                {suggestionDisabledReason ? (
+                  <small className="ai-suggestion-help">{suggestionDisabledReason}</small>
+                ) : suggestionApplied ? (
+                  <small className="ai-suggestion-help" role="status">
+                    {t(
+                      'Đã thêm vào ô trả lời. Vui lòng kiểm tra trước khi gửi.',
+                      'Added to the reply box. Review it before sending.',
+                    )}
+                  </small>
+                ) : null}
+              </div>
+            )}
+
+            {assistant.escalations.length > 0 && (
+              <section
+                className="ai-escalations"
+                aria-label={t('Bàn giao cần tiếp nhận', 'Escalations needing attention')}
+              >
+                <h3>
+                  {t('Bàn giao cần tiếp nhận', 'Escalations needing attention')} (
+                  {assistant.escalations.length})
+                </h3>
+                <div className="ai-escalations-list">
+                  {assistant.escalations.map((escalation) => (
+                    <div key={escalation.id} className="ai-escalation-item">
                       <button
                         type="button"
-                        className="button button-secondary"
-                        onClick={() => onCreateDraft(suggestion)}
+                        className="ai-escalation-open"
+                        onClick={() => {
+                          onSelectConversation(escalation.conversationId)
+                          closePopover(false)
+                        }}
                       >
-                        {t('Tạo đơn nháp', 'Create draft order')}
+                        <span>
+                          <strong>
+                            {escalation.category || t('Chưa phân loại', 'Uncategorized')}
+                          </strong>
+                          <small>{escalation.reason}</small>
+                        </span>
+                        <span className="ai-escalation-status">
+                          {escalation.status === 'waiting_leader'
+                            ? t('Chờ Leader', 'Waiting for leader')
+                            : t('Chờ Member', 'Waiting for member')}
+                        </span>
                       </button>
-                    )}
-                  </div>
-                )}
-                {suggestion.products.length > 0 && (
-                  <ul className="ai-grounded-products">
-                    {suggestion.products.map((product) => (
-                      <li key={product.id}>
-                        {product.name} · {product.price.toLocaleString('vi-VN')}₫ ·{' '}
-                        {t('Tồn khả dụng', 'Available')}: {product.available}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                      <button
+                        type="button"
+                        className="ai-escalation-resolve"
+                        aria-label={t('Đánh dấu đã xử lý', 'Mark as handled')}
+                        title={t('Đánh dấu đã xử lý', 'Mark as handled')}
+                        disabled={resolvingEscalationId !== null}
+                        onClick={() => void resolveEscalation(escalation.id)}
+                      >
+                        {resolvingEscalationId === escalation.id ? (
+                          <LoaderCircle size={13} className="spin" />
+                        ) : (
+                          <Check size={13} />
+                        )}
+                        <span>{t('Đã xử lý', 'Handled')}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </section>
             )}
 
@@ -326,39 +369,21 @@ export function AiAssistantBar({
                 {error}
               </p>
             )}
-            <div className="ai-assistant-actions">
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={
-                  generating ||
-                  assistant.loading ||
-                  !conversationSettings?.enabled ||
-                  paused ||
-                  assistant.settings?.mode === 'off'
-                }
-                onClick={() => void generate()}
-              >
-                {generating ? t('Đang tạo…', 'Generating…') : t('Tạo gợi ý', 'Generate suggestion')}
-              </button>
-              {suggestion && (
-                <button
-                  type="button"
-                  className="button button-primary"
-                  disabled={suggestion.handoff}
-                  onClick={() => {
-                    onUseSuggestion(suggestion.reply)
-                    setOpen(false)
-                  }}
-                >
-                  <Check size={15} />
-                  {t('Dùng gợi ý trả lời', 'Use suggested reply')}
-                </button>
-              )}
-            </div>
+
+            {assistant.canConfigure && (
+              <AiBusinessSettingsSection
+                assistant={assistant}
+                mode={mode}
+                knowledgeBase={knowledgeBase}
+                savingSettings={savingSettings}
+                onModeChange={setMode}
+                onKnowledgeBaseChange={setKnowledgeBase}
+                onSave={() => void saveSettings()}
+              />
+            )}
           </div>
-        </Modal>
+        </div>
       )}
-    </>
+    </div>
   )
 }

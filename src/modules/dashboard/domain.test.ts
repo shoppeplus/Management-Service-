@@ -30,9 +30,16 @@ const order = (id: string, productIds: string[]): Order => ({
 
 const operations = (): OperationsData => ({
   schemaVersion: 1,
+  newCustomerWindowDays: 14,
   customerProfiles: [
     {
       customerId: 'customer-in',
+      firstInboundAt: null,
+      tenure: 'unknown',
+      daysSinceFirstInbound: null,
+      potentialStatus: 'unrated',
+      potentialUpdatedBy: null,
+      potentialUpdatedAt: null,
       status: 'active',
       ownerId: null,
       source: 'manual',
@@ -43,6 +50,12 @@ const operations = (): OperationsData => ({
     },
     {
       customerId: 'customer-out',
+      firstInboundAt: null,
+      tenure: 'unknown',
+      daysSinceFirstInbound: null,
+      potentialStatus: 'unrated',
+      potentialUpdatedBy: null,
+      potentialUpdatedAt: null,
       status: 'active',
       ownerId: null,
       source: 'manual',

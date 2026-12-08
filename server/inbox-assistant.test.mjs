@@ -1,8 +1,10 @@
 // @vitest-environment node
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openDatabase } from './database.mjs'
 import { createBusiness } from './modules/business/service.mjs'
+import { handleRoute as handleInboxAssistantRoute } from './modules/inbox-assistant/inbox-assistant.routes.mjs'
+import { parseAssistantSettings } from './modules/inbox-assistant/schema.mjs'
 import { createInboxAssistant } from './modules/inbox-assistant/service.mjs'
 import { createInventory } from './modules/inventory/service.mjs'
 
@@ -50,6 +52,11 @@ function fixture() {
       id,tenant_id,name,phone,phone_normalized,email,company,membership,location,created_at,updated_at
     ) VALUES(?,?,?,'','','','',?,'',?,?)`,
   ).run(customerId, tenantId, 'Test Customer', 'Standard', now, now)
+  db.prepare(
+    `INSERT INTO customer_profiles(
+      tenant_id,customer_id,status,source,created_at,updated_at
+    ) VALUES(?,?,'lead','manual',?,?)`,
+  ).run(tenantId, customerId, now, now)
   const createConversation = (id, subject, assigneeId = null, channel = 'livechat') =>
     db
       .prepare(
@@ -98,54 +105,146 @@ const geminiResponse = (output) => ({
   }),
 })
 
+function createAutoReplyAssistant(f, actor, conversationId, fetchImpl, knowledgeBase = '') {
+  f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase })
+  f.assistant.setConversationEnabled(actor, conversationId, { enabled: true })
+  return createInboxAssistant(f.db, {
+    business: f.business,
+    integrations: f.integrations,
+    fetchImpl,
+    now: () => new Date('2026-03-01T10:00:10.000Z'),
+  })
+}
+
 describe('Inbox assistant backend', () => {
-  it('uses only tenant-scoped, category-authorized catalog facts for Copilot', async () => {
+  it('accepts only off and auto-reply settings', () => {
+    const f = fixture()
+    expect(parseAssistantSettings({ mode: 'auto_reply', knowledgeBase: '' })).toEqual({
+      mode: 'auto_reply',
+      knowledgeBase: '',
+    })
+    expect(() => parseAssistantSettings({ mode: 'copilot', knowledgeBase: '' })).toThrow(
+      'Cài đặt Trợ lý AI không hợp lệ.',
+    )
+    expect(() =>
+      f.db
+        .prepare('INSERT INTO ai_inbox_settings(tenant_id,mode) VALUES(?,?)')
+        .run(f.tenantId, 'copilot'),
+    ).toThrow()
+  })
+
+  it('creates a Gemini reply suggestion without sending a message', async () => {
+    const f = fixture()
+    f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
+    f.createConversation('conversation-manual-suggestion', 'Khách hỏi giá serum')
+    f.db
+      .prepare(
+        `INSERT INTO messages(id,tenant_id,conversation_id,type,text,sent_at,created_at)
+         VALUES(?,?,?,'incoming','Serum này giá bao nhiêu?',?,?)`,
+      )
+      .run(randomUUID(), f.tenantId, 'conversation-manual-suggestion', now, now)
+    f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase: '' })
+    f.assistant.setConversationEnabled(f.owner, 'conversation-manual-suggestion', {
+      enabled: true,
+    })
+    const fetchImpl = vi.fn(async () =>
+      geminiResponse({
+        reply: 'Dạ, Serum dưỡng da đang có giá 120.000đ ạ.',
+        handoff: false,
+        handoffReason: '',
+      }),
+    )
+    const sendAiMessage = vi.spyOn(f.business, 'sendAiMessage')
+    const beforeCount = f.business.inbox(f.owner).conversations[0].messages.length
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(fetchImpl)
+    const response = { status: 0, body: null }
+    try {
+      await expect(
+        handleInboxAssistantRoute({
+          request: { method: 'POST' },
+          url: new URL(
+            'http://localhost/api/v1/inbox-assistant/conversations/conversation-manual-suggestion/suggestion',
+          ),
+          actor: f.owner,
+          db: f.db,
+          business: f.business,
+          integrations: f.integrations,
+          facebookMessenger: {},
+          readJson: async () => ({}),
+          send: (status, body) => Object.assign(response, { status, body }),
+        }),
+      ).resolves.toBe(true)
+      expect(sendAiMessage).not.toHaveBeenCalled()
+    } finally {
+      fetchSpy.mockRestore()
+      sendAiMessage.mockRestore()
+    }
+
+    expect(response).toEqual({
+      status: 200,
+      body: { suggestion: 'Dạ, Serum dưỡng da đang có giá 120.000đ ạ.' },
+    })
+    expect(fetchImpl).toHaveBeenCalledOnce()
+    expect(f.business.inbox(f.owner).conversations[0].messages).toHaveLength(beforeCount)
+  })
+
+  it('blocks manual suggestions until both business and conversation AI are enabled', async () => {
+    const f = fixture()
+    f.createConversation('conversation-disabled-suggestion', 'Khách cần tư vấn')
+    const fetchImpl = vi.fn()
+    const assistant = createInboxAssistant(f.db, {
+      business: f.business,
+      integrations: f.integrations,
+      fetchImpl,
+    })
+
+    await expect(
+      assistant.suggestReply(f.owner, 'conversation-disabled-suggestion'),
+    ).rejects.toMatchObject({ code: 'AI_ASSISTANT_DISABLED' })
+    f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase: '' })
+    await expect(
+      assistant.suggestReply(f.owner, 'conversation-disabled-suggestion'),
+    ).rejects.toMatchObject({ code: 'AI_ASSISTANT_DISABLED' })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('uses only tenant-scoped, category-authorized catalog facts for Gemini auto-replies', async () => {
     const f = fixture()
     const allowedProductId = f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
     f.createProduct('CUP-01', 'Cốc gốm', 'Đồ gia dụng', 90000)
-    f.createConversation('conversation-copilot', 'Khách hỏi giá serum')
+    f.createConversation('conversation-gemini-reply', 'Khách hỏi giá serum')
     f.db
       .prepare(
         `INSERT INTO messages(id,tenant_id,conversation_id,type,text,sent_at,created_at)
        VALUES(?,?,?,'incoming','Serum này giá bao nhiêu?',?,?)`,
       )
-      .run(randomUUID(), f.tenantId, 'conversation-copilot', now, now)
-    await f.assistant.updateSettings(f.owner, {
-      mode: 'copilot',
-      knowledgeBase: 'Chỉ tư vấn thông tin đã được xác minh.',
-    })
-    f.assistant.setConversationEnabled(f.owner, 'conversation-copilot', { enabled: true })
+      .run(randomUUID(), f.tenantId, 'conversation-gemini-reply', now, now)
     const output = {
       reply: 'Dạ, Serum dưỡng da đang có giá 120.000đ.',
-      handoff: false,
-      handoffReason: '',
-      extraction: {
-        phone: null,
-        address: null,
-        items: [{ productId: allowedProductId, quantity: 1 }],
-      },
+      handoff: true,
+      handoffReason: 'Cần nhân viên tiếp nhận.',
     }
     const fetchImpl = vi.fn(async () => geminiResponse(output))
-    const assistant = createInboxAssistant(f.db, {
-      business: f.business,
-      integrations: f.integrations,
+    const assistant = createAutoReplyAssistant(
+      f,
+      f.owner,
+      'conversation-gemini-reply',
       fetchImpl,
-      now: () => new Date(now),
-    })
+      'Chỉ tư vấn thông tin đã được xác minh.',
+    )
 
-    const suggestion = await assistant.generateSuggestion(f.owner, 'conversation-copilot')
+    const result = await assistant.processDueJobs(f.owner)
     const request = JSON.parse(fetchImpl.mock.calls[0][1].body)
     const prompt = JSON.parse(request.contents[0].parts[0].text)
-    expect(suggestion).toMatchObject({
-      reply: output.reply,
-      extraction: output.extraction,
-      products: [{ id: allowedProductId, price: 120000, available: 5 }],
-    })
+    expect(result).toMatchObject({ processedCount: 1, escalatedCount: 1, failures: [] })
     expect(prompt.products.map((product) => product.id)).toEqual([allowedProductId])
-    expect(JSON.stringify(suggestion)).not.toContain('saved-test-key')
+    expect(request.systemInstruction.parts[0].text).toContain(
+      'do not hand off only for missing product details',
+    )
+    expect(JSON.stringify(request)).not.toContain('saved-test-key')
   })
 
-  it('rejects generated product identifiers outside the authorized catalog', async () => {
+  it('rejects unverified prices in generated replies', async () => {
     const f = fixture()
     f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
     f.createConversation('conversation-forged-product', 'Khách hỏi serum')
@@ -155,29 +254,17 @@ describe('Inbox assistant backend', () => {
        VALUES(?,?,?,'incoming','Có serum không?',?,?)`,
       )
       .run(randomUUID(), f.tenantId, 'conversation-forged-product', now, now)
-    await f.assistant.updateSettings(f.owner, { mode: 'copilot', knowledgeBase: '' })
-    f.assistant.setConversationEnabled(f.owner, 'conversation-forged-product', { enabled: true })
     const fetchImpl = vi.fn(async () =>
       geminiResponse({
-        reply: 'Dạ em sẽ kiểm tra giúp mình.',
+        reply: 'Dạ sản phẩm có giá 1đ ạ.',
         handoff: false,
         handoffReason: '',
-        extraction: {
-          phone: null,
-          address: null,
-          items: [{ productId: randomUUID(), quantity: 1 }],
-        },
       }),
     )
-    const assistant = createInboxAssistant(f.db, {
-      business: f.business,
-      integrations: f.integrations,
-      fetchImpl,
-    })
+    const assistant = createAutoReplyAssistant(f, f.owner, 'conversation-forged-product', fetchImpl)
 
-    await expect(
-      assistant.generateSuggestion(f.owner, 'conversation-forged-product'),
-    ).rejects.toMatchObject({ code: 'GEMINI_UNGROUNDED_PRODUCT', status: 502 })
+    const result = await assistant.processDueJobs(f.owner)
+    expect(result.failures).toEqual([expect.objectContaining({ code: 'GEMINI_UNGROUNDED_CLAIM' })])
   })
 
   it('rejects availability claims without a matching catalog item', async () => {
@@ -190,28 +277,20 @@ describe('Inbox assistant backend', () => {
        VALUES(?,?,?,'incoming','Còn hàng không?',?,?)`,
       )
       .run(randomUUID(), f.tenantId, 'conversation-unknown-stock', now, now)
-    await f.assistant.updateSettings(f.owner, { mode: 'copilot', knowledgeBase: '' })
-    f.assistant.setConversationEnabled(f.owner, 'conversation-unknown-stock', { enabled: true })
     const fetchImpl = vi.fn(async () =>
       geminiResponse({
         reply: 'Dạ sản phẩm còn hàng ạ.',
         handoff: false,
         handoffReason: '',
-        extraction: { phone: null, address: null, items: [] },
       }),
     )
-    const assistant = createInboxAssistant(f.db, {
-      business: f.business,
-      integrations: f.integrations,
-      fetchImpl,
-    })
+    const assistant = createAutoReplyAssistant(f, f.owner, 'conversation-unknown-stock', fetchImpl)
 
-    await expect(
-      assistant.generateSuggestion(f.owner, 'conversation-unknown-stock'),
-    ).rejects.toMatchObject({ code: 'GEMINI_UNGROUNDED_CLAIM', status: 502 })
+    const result = await assistant.processDueJobs(f.owner)
+    expect(result.failures).toEqual([expect.objectContaining({ code: 'GEMINI_UNGROUNDED_CLAIM' })])
   })
 
-  it('uses the Leader team catalog scope without exposing another category', async () => {
+  it('uses the Leader team catalog scope for Gemini auto-replies', async () => {
     const f = fixture()
     const allowedProductId = f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
     f.createProduct('CUP-01', 'Cốc gốm', 'Đồ gia dụng', 90000)
@@ -242,27 +321,20 @@ describe('Inbox assistant backend', () => {
        VALUES(?,?,?,'incoming','Serum này dùng thế nào?',?,?)`,
       )
       .run(randomUUID(), f.tenantId, 'conversation-team-scope', now, now)
-    await f.assistant.updateSettings(f.owner, { mode: 'copilot', knowledgeBase: '' })
     const manager = { tenantId: f.tenantId, userId: managerId, role: 'manager' }
-    f.assistant.setConversationEnabled(manager, 'conversation-team-scope', { enabled: true })
     const fetchImpl = vi.fn(async () =>
       geminiResponse({
         reply: 'Dạ, em có thể tư vấn thêm về sản phẩm ạ.',
-        handoff: false,
-        handoffReason: '',
-        extraction: { phone: null, address: null, items: [] },
+        handoff: true,
+        handoffReason: 'Cần nhân viên tiếp nhận.',
       }),
     )
-    const assistant = createInboxAssistant(f.db, {
-      business: f.business,
-      integrations: f.integrations,
-      fetchImpl,
-    })
+    const assistant = createAutoReplyAssistant(f, manager, 'conversation-team-scope', fetchImpl)
 
-    const suggestion = await assistant.generateSuggestion(manager, 'conversation-team-scope')
+    const result = await assistant.processDueJobs(manager)
     const request = JSON.parse(fetchImpl.mock.calls[0][1].body)
     const prompt = JSON.parse(request.contents[0].parts[0].text)
-    expect(suggestion.products.map((product) => product.id)).toEqual([allowedProductId])
+    expect(result).toMatchObject({ escalatedCount: 1, failures: [] })
     expect(prompt.products.map((product) => product.id)).toEqual([allowedProductId])
   })
 
@@ -440,7 +512,6 @@ describe('Inbox assistant backend', () => {
         reply: 'Dạ, shop đã nhận được tin nhắn của mình ạ.',
         handoff: false,
         handoffReason: '',
-        extraction: { phone: null, address: null, items: [] },
       }),
     )
     const telegramFetch = vi.fn(async () => ({
@@ -477,6 +548,129 @@ describe('Inbox assistant backend', () => {
       text: 'Dạ, shop đã nhận được tin nhắn của mình ạ.',
     })
     expect(telegramFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('auto-replies to the latest unanswered Facebook message when enabled for its conversation', async () => {
+    const f = fixture()
+    const customerId = f.db.prepare('SELECT id FROM customers WHERE tenant_id=?').get(f.tenantId).id
+    const pageId = '123'
+    const recipientId = '456'
+    const connectionId = `fbm-${createHash('sha256')
+      .update(`${f.tenantId}:${pageId}`)
+      .digest('hex')
+      .slice(0, 32)}`
+    f.db
+      .prepare(
+        `INSERT INTO channel_connections(
+          id,tenant_id,channel,account_name,status,created_at,updated_at
+        ) VALUES(?,?,'messenger','Facebook Page','connected',?,?)`,
+      )
+      .run(connectionId, f.tenantId, now, now)
+    f.db
+      .prepare(
+        `INSERT INTO conversations(
+          id,tenant_id,customer_id,channel,connection_id,external_id,subject,
+          last_message_at,due_at,created_at,updated_at
+        ) VALUES(?,?,?,'messenger',?,?,'Facebook customer question',?,?,?,?)`,
+      )
+      .run(
+        'conversation-facebook-auto-reply',
+        f.tenantId,
+        customerId,
+        connectionId,
+        `${pageId}:${recipientId}`,
+        now,
+        now,
+        now,
+        now,
+      )
+    f.db
+      .prepare(
+        `INSERT INTO messages(id,tenant_id,conversation_id,type,text,sent_at,created_at)
+         VALUES(?,?,?,'incoming','Mình muốn mua hàng',?,?)`,
+      )
+      .run(randomUUID(), f.tenantId, 'conversation-facebook-auto-reply', now, now)
+    const fetchImpl = vi.fn(async () =>
+      geminiResponse({
+        reply: 'Dạ, shop có thể hỗ trợ mình đặt hàng ạ.',
+        handoff: false,
+        handoffReason: '',
+      }),
+    )
+    const facebookMessenger = {
+      sendMessage: vi.fn(async () => ({
+        messageId: 'mid.facebook.auto-reply',
+        sentAt: now,
+      })),
+    }
+    let clock = new Date(now)
+    const business = createBusiness(f.db, { inventory: f.inventory })
+    const assistant = createInboxAssistant(f.db, {
+      business,
+      integrations: f.integrations,
+      facebookMessenger,
+      fetchImpl,
+      now: () => clock,
+    })
+    await assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase: '' })
+    assistant.setConversationEnabled(f.owner, 'conversation-facebook-auto-reply', {
+      enabled: true,
+    })
+    expect(
+      f.db
+        .prepare(
+          "SELECT COUNT(*) AS total FROM ai_inbox_jobs WHERE tenant_id=? AND conversation_id=? AND status='pending'",
+        )
+        .get(f.tenantId, 'conversation-facebook-auto-reply').total,
+    ).toBe(1)
+
+    clock = new Date('2026-03-01T10:00:10.000Z')
+    const result = await assistant.processDueJobs(f.owner)
+
+    expect(result).toMatchObject({ processedCount: 1, sentCount: 1, escalatedCount: 0 })
+    expect(facebookMessenger.sendMessage).toHaveBeenCalledWith(
+      f.owner,
+      pageId,
+      recipientId,
+      'Dạ, shop có thể hỗ trợ mình đặt hàng ạ.',
+    )
+    expect(
+      f.db
+        .prepare(
+          `SELECT origin,author_name,text FROM messages
+           WHERE tenant_id=? AND conversation_id=? AND origin='ai'`,
+        )
+        .get(f.tenantId, 'conversation-facebook-auto-reply'),
+    ).toMatchObject({
+      origin: 'ai',
+      author_name: 'Trợ lý AI',
+      text: 'Dạ, shop có thể hỗ trợ mình đặt hàng ạ.',
+    })
+  })
+
+  it('queues the latest unanswered message when enabling auto-reply for a conversation', async () => {
+    const f = fixture()
+    f.createConversation('conversation-enable-auto-reply', 'Khách muốn mua hàng')
+    await f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase: '' })
+    f.db
+      .prepare(
+        `INSERT INTO messages(id,tenant_id,conversation_id,type,text,sent_at,created_at)
+         VALUES(?,?,?,'incoming','Mình muốn mua hàng',?,?)`,
+      )
+      .run(randomUUID(), f.tenantId, 'conversation-enable-auto-reply', now, now)
+
+    f.assistant.setConversationEnabled(f.owner, 'conversation-enable-auto-reply', {
+      enabled: true,
+    })
+
+    expect(
+      f.db
+        .prepare(
+          `SELECT status FROM ai_inbox_jobs
+           WHERE tenant_id=? AND conversation_id=?`,
+        )
+        .get(f.tenantId, 'conversation-enable-auto-reply'),
+    ).toEqual({ status: 'pending' })
   })
 
   it('escalates difficult conversations to the assigned Member and their Leader only', async () => {
@@ -518,7 +712,6 @@ describe('Inbox assistant backend', () => {
         reply: 'Em xin chuyển thông tin cho nhân viên phụ trách hỗ trợ mình.',
         handoff: true,
         handoffReason: 'Khách cần hỗ trợ khiếu nại.',
-        extraction: { phone: null, address: null, items: [] },
       }),
     )
     const assistant = createInboxAssistant(f.db, {
@@ -549,6 +742,35 @@ describe('Inbox assistant backend', () => {
     expect(assistant.listEscalations(manager)).toHaveLength(1)
     expect(assistant.listEscalations(member)).toHaveLength(1)
     expect(assistant.listEscalations(outsider)).toHaveLength(0)
+    const escalationId = assistant.listEscalations(manager)[0].id
+    expect(() => assistant.resolveEscalation(outsider, escalationId)).toThrow(
+      'Không tìm thấy mục bàn giao cần xử lý.',
+    )
+    const response = { status: 0, body: null }
+    await handleInboxAssistantRoute({
+      request: { method: 'POST' },
+      url: new URL(`http://localhost/api/v1/inbox-assistant/escalations/${escalationId}/resolve`),
+      actor: manager,
+      db: f.db,
+      business: f.business,
+      integrations: f.integrations,
+      facebookMessenger: {},
+      readJson: async () => ({}),
+      send: (status, body) => Object.assign(response, { status, body }),
+    })
+    expect(response).toEqual({
+      status: 200,
+      body: { id: escalationId, status: 'resolved' },
+    })
+    expect(assistant.listEscalations(f.owner)).toHaveLength(0)
+    expect(
+      f.db
+        .prepare(
+          `SELECT event,actor_id FROM ai_inbox_events
+           WHERE tenant_id=? AND event='conversation.escalation.resolved'`,
+        )
+        .get(f.tenantId),
+    ).toEqual({ event: 'conversation.escalation.resolved', actor_id: leaderId })
     expect(
       f.db
         .prepare('SELECT reason FROM ai_inbox_claims WHERE tenant_id=? AND conversation_id=?')

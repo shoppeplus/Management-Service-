@@ -9,8 +9,8 @@ import { useOperations } from '../../lib/operationsContext'
 import { operationsErrorMessage } from '../operations/service'
 import { SalesReport } from '../../components/AdminReports'
 import AccountingLedger from './AccountingLedger'
-import '../dashboard/dashboard.css'
-import '../admin/admin.css'
+import '../../components/shared-panels.css'
+import '../../components/panels/admin.css'
 import './reports.css'
 
 export default function ReportsPage() {

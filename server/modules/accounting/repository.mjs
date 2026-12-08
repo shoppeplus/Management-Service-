@@ -56,10 +56,11 @@ export function createAccountingRepository(db, { stamp }) {
       transaction(db, () => {
         for (const [code, name, category, normalBalance] of STARTER_CHART) {
           run(
-            `INSERT OR IGNORE INTO accounting_accounts(
+            `INSERT INTO accounting_accounts(
               id,tenant_id,code,name,category,normal_balance,description,is_system,active,
               created_at,updated_at
-            ) VALUES(?,?,?,?,?,?,'Generic starter chart; confirm mapping with an accountant.',1,1,?,?)`,
+            ) VALUES(?,?,?,?,?,?,'Generic starter chart; confirm mapping with an accountant.',1,1,?,?)
+            ON CONFLICT(tenant_id,code) DO NOTHING`,
             randomUUID(),
             tenantId,
             code,

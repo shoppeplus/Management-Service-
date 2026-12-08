@@ -121,7 +121,8 @@
   color: var(--primary);
 }
 .ops-mobile-navigation,
-.ops-mobile-toggle {
+.ops-mobile-backdrop,
+.ops-topbar .ops-mobile-toggle {
   display: none;
 }
 .ops-content {
@@ -1219,8 +1220,8 @@
   .ops-top-module-links {
     display: none;
   }
-  .ops-mobile-toggle {
-    display: inline-flex !important;
+  .ops-topbar .ops-mobile-toggle {
+    display: inline-flex;
   }
   .ops-demo-mode {
     font-size: 7px;
@@ -1235,45 +1236,140 @@
   .ops-mobile-navigation {
     position: fixed;
     z-index: 55;
-    top: 66px;
+    top: 74px;
     left: 12px;
-    right: 12px;
-    max-height: calc(100dvh - 78px);
+    width: min(360px, calc(100vw - 24px));
+    max-height: calc(100dvh - 86px);
     overflow-y: auto;
     background: white;
-    border: 1px solid #e8dff1;
-    border-radius: 9px;
-    box-shadow: 0 10px 40px #39264730;
+    border: 1px solid #e7e8ef;
+    border-radius: 16px;
+    box-shadow: 0 22px 60px #20263a2b;
     display: block;
-    padding: 10px 15px 15px;
+    padding: 14px;
+    overscroll-behavior: contain;
+  }
+  .ops-mobile-backdrop {
+    position: fixed;
+    z-index: 54;
+    inset: 66px 0 0;
+    display: block;
+    width: 100%;
+    border: 0;
+    padding: 0;
+    background: #22283a38;
+    backdrop-filter: blur(2px);
+  }
+  .ops-mobile-navigation-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 2px 2px 13px;
+    border-bottom: 1px solid #ececf2;
+  }
+  .ops-mobile-navigation-header p {
+    margin: 0 0 4px;
+    color: #969bad;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+  }
+  .ops-mobile-navigation-header h2 {
+    margin: 0;
+    color: #30364a;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+  .ops-mobile-close {
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-radius: 10px;
+    background: #f5f6fa;
+    color: #6d7487;
+  }
+  .ops-mobile-close:hover {
+    background: #eeebf7;
+    color: var(--primary);
   }
   .ops-module-links {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    margin-top: 20px;
+    gap: 3px;
+    margin-top: 10px;
   }
-  .ops-module-links > a,
-  .ops-module-links > button {
+  .ops-module-links > a {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-height: 43px;
+    gap: 11px;
+    min-height: 42px;
+    padding: 0 11px;
+    border-radius: 10px;
+    color: #596174;
     font-size: 12px;
-    padding: 0 10px;
-    color: #596579;
+    font-weight: 550;
     text-align: left;
+    transition:
+      background 0.15s ease,
+      color 0.15s ease,
+      transform 0.15s ease;
+  }
+  .ops-module-links > a > svg {
+    flex-shrink: 0;
+    color: #7d8498;
   }
   .ops-module-links > a.active,
-  .ops-module-links > a:hover,
-  .ops-module-links > button:hover {
-    background: #f6eefc;
-    border-radius: 5px;
+  .ops-module-links > a:hover {
+    background: #f4effb;
+    color: var(--primary);
   }
-  .ops-mobile-close {
-    position: absolute;
-    top: 6px;
-    right: 8px;
+  .ops-module-links > a.active {
+    box-shadow: inset 3px 0 0 var(--primary);
+    font-weight: 650;
+  }
+  .ops-module-links > a.active > svg,
+  .ops-module-links > a:hover > svg {
+    color: var(--primary);
+  }
+  .ops-module-links > a:active {
+    transform: scale(0.99);
+  }
+  .ops-mobile-navigation-footer {
+    display: grid;
+    gap: 3px;
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid #ececf2;
+  }
+  .ops-mobile-action {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 40px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #687084;
+    font-size: 12px;
+    font-weight: 550;
+    text-align: left;
+    transition:
+      background 0.15s ease,
+      color 0.15s ease;
+  }
+  .ops-mobile-action:hover {
+    background: #f5f6fa;
+    color: var(--primary);
+  }
+  .ops-mobile-action > svg {
+    color: #7d8498;
+  }
+  .ops-mobile-action:hover > svg {
+    color: var(--primary);
   }
   .ops-page {
     padding: 23px 15px;

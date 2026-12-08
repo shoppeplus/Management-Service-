@@ -8,8 +8,7 @@ const fail = (code, message, status = 422) => {
 const cleanText = (label, min = 0, max = 500) =>
   z
     .string({
-      required_error: `${label} không hợp lệ (tối đa ${max} ký tự).`,
-      invalid_type_error: `${label} không hợp lệ (tối đa ${max} ký tự).`,
+      error: `${label} không hợp lệ (tối đa ${max} ký tự).`,
     })
     .refine(
       (v) =>
@@ -23,8 +22,7 @@ const cleanText = (label, min = 0, max = 500) =>
 const safeInt = (label, min = 0, max = Number.MAX_SAFE_INTEGER) =>
   z
     .number({
-      required_error: `${label} phải là số nguyên từ ${min} đến ${max}.`,
-      invalid_type_error: `${label} phải là số nguyên từ ${min} đến ${max}.`,
+      error: `${label} phải là số nguyên từ ${min} đến ${max}.`,
     })
     .refine((v) => Number.isSafeInteger(v) && v >= min && v <= max, {
       message: `${label} phải là số nguyên từ ${min} đến ${max}.`,
@@ -46,10 +44,7 @@ export const createSalesOrderSchema = z
     reference: cleanText('Mã tham chiếu', 0, 200).optional().default(''),
     note: cleanText('Ghi chú', 0, 2000).optional().default(''),
     lines: z
-      .array(salesOrderLineSchema, {
-        required_error: 'Đơn bán cần từ 1 đến 100 dòng hàng.',
-        invalid_type_error: 'Đơn bán cần từ 1 đến 100 dòng hàng.',
-      })
+      .array(salesOrderLineSchema, { error: 'Đơn bán cần từ 1 đến 100 dòng hàng.' })
       .min(1, 'Đơn bán cần từ 1 đến 100 dòng hàng.')
       .max(100, 'Đơn bán cần từ 1 đến 100 dòng hàng.'),
   })

@@ -1,6 +1,10 @@
 import type { InboxData } from '../../types/inbox'
 import type { OperationsData } from './types'
 import { reject } from '../../lib/operationErrors'
+import {
+  MAX_NEW_CUSTOMER_WINDOW_DAYS,
+  MIN_NEW_CUSTOMER_WINDOW_DAYS,
+} from '../../lib/customerClassification'
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -78,6 +82,9 @@ export function assertOperationsData(
   if (
     !isRecord(value) ||
     value.schemaVersion !== 1 ||
+    !Number.isSafeInteger(value.newCustomerWindowDays) ||
+    (value.newCustomerWindowDays as number) < MIN_NEW_CUSTOMER_WINDOW_DAYS ||
+    (value.newCustomerWindowDays as number) > MAX_NEW_CUSTOMER_WINDOW_DAYS ||
     !list(value.customerProfiles) ||
     !list(value.products) ||
     !list(value.orders) ||
@@ -88,7 +95,15 @@ export function assertOperationsData(
     invalid()
   // Structural guards below deliberately validate runtime data before the typed assertion.
   const data = value as unknown as OperationsData
-  const customerIds = new Set(inbox.customers.map((item) => item.id))
+  const ticketCustomerIds = new Set(
+    data.tickets
+      .filter(
+        (ticket) =>
+          isRecord(ticket) && isRecord(ticket.customer) && ticket.customer.id === ticket.customerId,
+      )
+      .map((ticket) => ticket.customerId),
+  )
+  const customerIds = new Set([...inbox.customers.map((item) => item.id), ...ticketCustomerIds])
   const agentIds = new Set(inbox.agents.map((item) => item.id))
   const validAgent = (id: unknown) => id === null || (typeof id === 'string' && agentIds.has(id))
   if (
@@ -105,6 +120,17 @@ export function assertOperationsData(
     if (
       !str(profile.customerId, 1) ||
       !customerIds.has(profile.customerId) ||
+      !(profile.firstInboundAt === null || date(profile.firstInboundAt)) ||
+      !oneOf(profile.tenure, ['new', 'existing', 'unknown']) ||
+      !(
+        profile.daysSinceFirstInbound === null ||
+        (Number.isSafeInteger(profile.daysSinceFirstInbound) &&
+          (profile.daysSinceFirstInbound as number) >= 0)
+      ) ||
+      !oneOf(profile.potentialStatus, ['unrated', 'potential', 'non_potential']) ||
+      !(profile.potentialUpdatedBy === null || str(profile.potentialUpdatedBy, 1)) ||
+      !(profile.potentialUpdatedAt === null || date(profile.potentialUpdatedAt)) ||
+      (profile.potentialUpdatedBy === null) !== (profile.potentialUpdatedAt === null) ||
       !oneOf(profile.status, ['lead', 'active', 'inactive']) ||
       !validAgent(profile.ownerId) ||
       !oneOf(profile.source, sources) ||
@@ -275,6 +301,11 @@ export function assertOperationsData(
       !str(ticket.id, 1) ||
       !str(ticket.number, 1, 50) ||
       !customerIds.has(ticket.customerId) ||
+      (ticket.customer !== undefined &&
+        (!isRecord(ticket.customer) ||
+          ticket.customer.id !== ticket.customerId ||
+          !str(ticket.customer.name, 1, 200) ||
+          !str(ticket.customer.phone, 0, 24))) ||
       (ticket.orderId !== null && (!order || order.customerId !== ticket.customerId)) ||
       (ticket.conversationId !== null &&
         (!conversation || conversation.customerId !== ticket.customerId)) ||

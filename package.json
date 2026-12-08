@@ -10,11 +10,13 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "server:inventory": "node --env-file-if-exists=.env --experimental-sqlite server/index.mjs",
+    "server:facebook-webhook": "node --env-file-if-exists=.env --experimental-sqlite server/facebook-webhook.mjs",
     "inventory:admin": "node --experimental-sqlite server/admin.mjs",
     "build": "tsc -b && vite build",
     "build:vercel": "tsc -b && vite build --mode demo",
     "preview": "vite preview --host 127.0.0.1",
     "typecheck": "tsc -b",
+    "check:arch": "node scripts/verify-architecture.mjs",
     "test": "node --experimental-sqlite node_modules/vitest/vitest.mjs run",
     "test:watch": "node --experimental-sqlite node_modules/vitest/vitest.mjs",
     "test:inventory": "node --experimental-sqlite node_modules/vitest/vitest.mjs run server src/modules/inventory",
@@ -30,7 +32,7 @@
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.6.0",
     "tailwindcss": "^4.1.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.27.0",

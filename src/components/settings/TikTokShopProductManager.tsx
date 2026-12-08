@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, RefreshCw, Save } from 'lucide-react'
 import { useI18n } from '../../i18n'
-import { integrationSettingsService, type TikTokShopProduct } from '../../modules/settings/service'
+import {
+  integrationSettingsService,
+  type TikTokShopProduct,
+} from '../../services/integrationSettings'
 
 export default function TikTokShopProductManager({
   shopId,

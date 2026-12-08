@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { transaction } from '../../database.mjs'
+import { pickNextAssigneeForConnection } from '../../lib/channel-distribution.mjs'
+import { recordFirstInbound } from '../../lib/customer-classification.mjs'
 
 const fail = (status, code, message) => {
   const error = new Error(message)
@@ -110,37 +112,43 @@ export function importFacebookMessengerMessages(
       const externalConversationId = `${cleanPageId}:${message.participantId}`
       let conversation = db
         .prepare(
-          `SELECT id FROM conversations
+          `SELECT id,assignee_id FROM conversations
            WHERE tenant_id=? AND channel='messenger' AND external_id=?`,
         )
         .get(tenantId, externalConversationId)
       if (!conversation) {
         const conversationId = randomUUID()
+        const assigneeId =
+          message.direction === 'incoming'
+            ? pickNextAssigneeForConnection(db, tenantId, connectionId, syncAt)
+            : null
         db.prepare(
           `INSERT INTO conversations(
             id,tenant_id,customer_id,channel,connection_id,external_id,status,priority,
-            subject,unread,last_message_at,due_at,created_at,updated_at
-          ) VALUES(?,?,?,'messenger',?,?,'open','normal',?,0,?,?,?,?)`,
+            assignee_id,subject,unread,last_message_at,due_at,created_at,updated_at
+          ) VALUES(?,?,?,'messenger',?,?,'open','normal',?,?,0,?,?,?,?)`,
         ).run(
           conversationId,
           tenantId,
           customerId,
           connectionId,
           externalConversationId,
+          assigneeId,
           message.text.slice(0, 200),
           message.sentAt,
           new Date(Date.parse(message.sentAt) + 24 * 60 * 60 * 1000).toISOString(),
           message.sentAt,
           syncAt,
         )
-        conversation = { id: conversationId }
+        conversation = { id: conversationId, assignee_id: assigneeId }
         importedConversations += 1
       }
       const inserted = db
         .prepare(
-          `INSERT OR IGNORE INTO messages(
+          `INSERT INTO messages(
             id,tenant_id,conversation_id,external_id,type,text,sent_at,delivery,author_name,created_at
-          ) VALUES(?,?,?,?,?,?,?,'delivered',?,?)`,
+          ) VALUES(?,?,?,?,?,?,?,'delivered',?,?)
+          ON CONFLICT(tenant_id,conversation_id,external_id) DO NOTHING`,
         )
         .run(
           randomUUID(),
@@ -157,7 +165,20 @@ export function importFacebookMessengerMessages(
         )
       if (!inserted.changes) continue
       importedMessages += 1
-      if (message.direction === 'incoming') importedIncoming += 1
+      if (message.direction === 'incoming') {
+        importedIncoming += 1
+        if (!conversation.assignee_id) {
+          const assigneeId = pickNextAssigneeForConnection(db, tenantId, connectionId, syncAt)
+          if (assigneeId) {
+            db.prepare(
+              `UPDATE conversations SET assignee_id=?,updated_at=?
+               WHERE tenant_id=? AND id=? AND assignee_id IS NULL`,
+            ).run(assigneeId, syncAt, tenantId, conversation.id)
+            conversation.assignee_id = assigneeId
+          }
+        }
+        recordFirstInbound(db, tenantId, customerId, message.sentAt, syncAt)
+      }
       db.prepare(
         `UPDATE conversations SET unread=unread+?,
           last_message_at=CASE WHEN last_message_at<? THEN ? ELSE last_message_at END,

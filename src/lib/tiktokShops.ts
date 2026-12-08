@@ -1,9 +1,9 @@
 export interface TikTokShopConfig {
   shopId: string
   accountName: string
-  appKey: string
-  appSecret: string
-  accessToken: string
+  appKey?: string
+  appSecret?: string
+  accessToken?: string
   categoryName?: string
   accountType?: 'business' | 'shop'
   loginEmail?: string
@@ -54,25 +54,16 @@ export const DEFAULT_TIKTOK_SHOPS: TikTokShopConfig[] = [
   {
     shopId: 'tiktok-shop-01',
     accountName: 'TikTok Shop 01 · Mỹ Phẩm & Skincare',
-    appKey: 'tt-demo-key-01',
-    appSecret: 'tt-demo-secret-01',
-    accessToken: 'tt-demo-token-01',
     categoryName: 'Mỹ phẩm',
   },
   {
     shopId: 'tiktok-shop-02',
     accountName: 'TikTok Shop 02 · Gia Dụng & Điện Tử',
-    appKey: 'tt-demo-key-02',
-    appSecret: 'tt-demo-secret-02',
-    accessToken: 'tt-demo-token-02',
     categoryName: 'Đồ gia dụng',
   },
   {
     shopId: 'tiktok-shop-03',
     accountName: 'TikTok Shop 03 · Thời Trang Unisex',
-    appKey: 'tt-demo-key-03',
-    appSecret: 'tt-demo-secret-03',
-    accessToken: 'tt-demo-token-03',
     categoryName: 'Thời trang',
   },
 ]
@@ -255,7 +246,7 @@ export function verifyTikTokWebhookSignature(options: {
   signature: string
 }): boolean {
   const shop = resolveTikTokShop(options.shops, options.shopId)
-  if (!shop || !options.signature) return false
+  if (!shop?.appSecret || !options.signature) return false
   const expected = generateTikTokSignature(
     shop.appSecret,
     options.path ?? '/api/webhooks/tiktok',
@@ -315,18 +306,32 @@ export function loadActiveTikTokShops(): TikTokShopConfig[] {
     if (!raw) return DEFAULT_TIKTOK_SHOPS
     const parsed = JSON.parse(raw) as unknown
     if (
-      Array.isArray(parsed) &&
-      parsed.length > 0 &&
-      parsed.every(
+      !Array.isArray(parsed) ||
+      parsed.length === 0 ||
+      !parsed.every(
         (item) =>
           item &&
           typeof item === 'object' &&
           typeof (item as TikTokShopConfig).shopId === 'string' &&
           typeof (item as TikTokShopConfig).accountName === 'string',
       )
-    ) {
-      return parsed as TikTokShopConfig[]
-    }
+    )
+      return DEFAULT_TIKTOK_SHOPS
+    const safeShops = parsed.map((item) => {
+      const shop = item as TikTokShopConfig
+      return {
+        shopId: shop.shopId,
+        accountName: shop.accountName,
+        ...(shop.categoryName ? { categoryName: shop.categoryName } : {}),
+        ...(shop.accountType ? { accountType: shop.accountType } : {}),
+        ...(shop.loginEmail ? { loginEmail: shop.loginEmail } : {}),
+        ...(shop.warehouseName ? { warehouseName: shop.warehouseName } : {}),
+        ...(shop.linkedAdAccounts ? { linkedAdAccounts: shop.linkedAdAccounts } : {}),
+      }
+    })
+    const serialized = JSON.stringify(safeShops)
+    if (raw !== serialized) window.localStorage.setItem(TIKTOK_SHOPS_STORAGE_KEY, serialized)
+    return safeShops
   } catch {
     return DEFAULT_TIKTOK_SHOPS
   }
@@ -341,9 +346,7 @@ export function connectTikTokShopAccount(input: {
   loginEmail?: string
   warehouseName?: string
   linkedAdAccounts?: string[]
-  appKey?: string
-  appSecret?: string
-}): { shops: TikTokShopConfig[]; added: TikTokShopConfig; signature: string } {
+}): { shops: TikTokShopConfig[]; added: TikTokShopConfig } {
   const cleanShopId = input.shopId
     .trim()
     .toLowerCase()
@@ -352,23 +355,11 @@ export function connectTikTokShopAccount(input: {
   if (!cleanShopId || !cleanName) {
     throw new Error('Vui lòng nhập Mã tài khoản/Shop và Tên hiển thị.')
   }
-  const activeKey = input.appKey?.trim() || '6m1n7b2j7876s'
-  const activeSecret = input.appSecret?.trim() || 'ad28cb6cde5180bba414b498ef0715e9d77d415c'
-  const timestamp = String(Math.floor(Date.now() / 1000))
-  const signature = generateTikTokSignature(
-    activeSecret,
-    '/authorization/202309/shops',
-    { app_key: activeKey, shop_id: cleanShopId, timestamp },
-    JSON.stringify({ shop_id: cleanShopId, account_name: cleanName }),
-  )
   const current = loadActiveTikTokShops()
   const existing = current.find((s) => s.shopId === cleanShopId)
   const newShop: TikTokShopConfig = {
     shopId: cleanShopId,
     accountName: cleanName,
-    appKey: activeKey,
-    appSecret: activeSecret,
-    accessToken: `tt-live-token-${signature.slice(0, 16)}`,
     categoryName: input.categoryName || existing?.categoryName || 'Thời trang',
     accountType: input.accountType ?? existing?.accountType ?? 'shop',
     loginEmail: input.loginEmail?.trim() || existing?.loginEmail || undefined,
@@ -387,7 +378,7 @@ export function connectTikTokShopAccount(input: {
       // ignore storage errors in restricted environments
     }
   }
-  return { shops: next, added: newShop, signature }
+  return { shops: next, added: newShop }
 }
 
 export function removeTikTokShopAccount(shopId: string): TikTokShopConfig[] {

@@ -1,4 +1,6 @@
 import type { Channel, ConversationStatus, InboxData, InboxView, Priority } from '../types/inbox'
+import type { CustomerPotentialStatus, CustomerTenure } from './customerClassification'
+import { classifyCustomerTenure } from './customerClassification'
 import { matchesCategoryFilter } from './productCategories'
 import type { ProductCategoryNode } from './productCategories'
 
@@ -47,6 +49,8 @@ export interface InboxFilters {
   view: InboxView
   category?: string
   shopId?: string
+  tenure?: CustomerTenure | 'all'
+  potentialStatus?: CustomerPotentialStatus | 'all'
 }
 const normalize = (value: string) =>
   value
@@ -59,11 +63,32 @@ export function filterConversations(
   data: InboxData,
   filters: InboxFilters,
   categoryTree?: ProductCategoryNode[],
+  nowIso = new Date().toISOString(),
 ) {
   const query = normalize(filters.search.trim())
+  const customers = new Map(data.customers.map((customer) => [customer.id, customer]))
+  const potentialPriority: Record<CustomerPotentialStatus, number> = {
+    potential: 0,
+    unrated: 1,
+    non_potential: 2,
+  }
   return data.conversations
     .filter((c) => {
-      const customer = data.customers.find((item) => item.id === c.customerId)
+      const customer = customers.get(c.customerId)
+      if (
+        filters.tenure &&
+        filters.tenure !== 'all' &&
+        (!customer ||
+          classifyCustomerTenure(customer.firstInboundAt, nowIso, data.newCustomerWindowDays)
+            .tenure !== filters.tenure)
+      )
+        return false
+      if (
+        filters.potentialStatus &&
+        filters.potentialStatus !== 'all' &&
+        customer?.potentialStatus !== filters.potentialStatus
+      )
+        return false
       if (filters.view === 'archive' ? c.status !== 'closed' : c.status === 'closed') return false
       if (filters.view === 'mine' && c.assigneeId !== CURRENT_AGENT_ID) return false
       if (filters.view === 'unassigned' && c.assigneeId !== null) return false
@@ -106,11 +131,15 @@ export function filterConversations(
         ).includes(query)
       )
     })
-    .sort(
-      (a, b) =>
+    .sort((a, b) => {
+      const aStatus = customers.get(a.customerId)?.potentialStatus ?? 'unrated'
+      const bStatus = customers.get(b.customerId)?.potentialStatus ?? 'unrated'
+      return (
+        potentialPriority[aStatus] - potentialPriority[bStatus] ||
         Number(b.unread > 0) - Number(a.unread > 0) ||
-        b.lastMessageAt.localeCompare(a.lastMessageAt),
-    )
+        b.lastMessageAt.localeCompare(a.lastMessageAt)
+      )
+    })
 }
 export const initials = (name: string) =>
   name

@@ -1791,20 +1791,31 @@ kbd {
   background: #a4b8ab;
   color: white;
 }
-.contact-heading > span {
+.contact-subheading {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: 4px;
   font-size: 8px;
   color: #a1a2b2;
   margin-top: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.contact-channel-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
 }
 .contact-dot {
   padding: 0 2px;
+  flex-shrink: 0;
 }
 .contact-online {
   font-size: 8px;
   color: #b2b3bf;
+  flex-shrink: 0;
 }
 .header-actions {
   display: flex;
@@ -3391,7 +3402,7 @@ kbd {
 .header-actions {
   flex-shrink: 0;
 }
-.contact-heading > span,
+.contact-subheading,
 .contact-online {
   color: #7a8395;
   font-size: 10px;
@@ -4235,7 +4246,7 @@ kbd {
   .contact-heading h2 {
     font-size: 13px;
   }
-  .contact-heading > span {
+  .contact-subheading {
     font-size: 9px;
   }
   .header-actions .icon-button {

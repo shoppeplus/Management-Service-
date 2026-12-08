@@ -1,4 +1,4 @@
-import EmployeeOverviewPanel from '../../../components/EmployeeOverviewPanel'
+import EmployeeOverviewPanel from './EmployeeOverviewPanel'
 
 export default function EmployeeOverviewPage() {
   return (

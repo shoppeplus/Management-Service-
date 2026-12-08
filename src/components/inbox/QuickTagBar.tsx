@@ -1,5 +1,5 @@
 import { Tag } from 'lucide-react'
-import { QUICK_TAGS } from '../../modules/inbox/domain'
+import { QUICK_TAGS } from '../../lib/inboxReplies'
 import { useI18n } from '../../i18n'
 
 interface QuickTagBarProps {

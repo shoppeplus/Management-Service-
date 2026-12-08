@@ -14,8 +14,7 @@ const noControlChars = (value) =>
 const safeText = (label, min, max) =>
   z
     .string({
-      required_error: `${label} không hợp lệ.`,
-      invalid_type_error: `${label} không hợp lệ.`,
+      error: `${label} không hợp lệ.`,
     })
     .refine((v) => v.trim().length >= min && v.length <= max && noControlChars(v), {
       message: `${label} không hợp lệ.`,
@@ -24,8 +23,7 @@ const safeText = (label, min, max) =>
 
 export const isoDateSchema = z
   .string({
-    required_error: 'Ngày hạch toán cần theo định dạng YYYY-MM-DD.',
-    invalid_type_error: 'Ngày hạch toán cần theo định dạng YYYY-MM-DD.',
+    error: 'Ngày hạch toán cần theo định dạng YYYY-MM-DD.',
   })
   .regex(datePattern, 'Ngày hạch toán cần theo định dạng YYYY-MM-DD.')
   .refine(
@@ -39,8 +37,7 @@ export const isoDateSchema = z
 const safeInt = (label, min = 0, max = Number.MAX_SAFE_INTEGER) =>
   z
     .number({
-      required_error: `${label} phải là số nguyên hợp lệ.`,
-      invalid_type_error: `${label} phải là số nguyên hợp lệ.`,
+      error: `${label} phải là số nguyên hợp lệ.`,
     })
     .refine((v) => Number.isSafeInteger(v) && v >= min && v <= max, {
       message: `${label} phải là số nguyên hợp lệ.`,

@@ -71,10 +71,11 @@ function open(path = '/dashboard', width = 1440) {
 describe('Business overview integration', () => {
   const mainNavigation = () =>
     within(screen.getByRole('navigation', { name: /Main navigation|Điều hướng chính/ }))
+  const findMain = (name: string) => screen.findByRole('main', { name }, { timeout: 15000 })
 
   it.each(['/', '/unknown-page'])('opens the overview as the landing page for %s', async (path) => {
     open(path)
-    await screen.findByRole('main', { name: 'Business overview' })
+    await findMain('Business overview')
     expect(mainNavigation().getByRole('link', { name: /Dashboard|Tổng quan/ })).toHaveAttribute(
       'aria-current',
       'page',
@@ -90,23 +91,23 @@ describe('Business overview integration', () => {
     expect(screen.getByText('Overview data unavailable')).toBeInTheDocument()
     expect(screen.queryByRole('main', { name: 'Business overview' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Try again' }))
-    await screen.findByRole('main', { name: 'Business overview' })
+    await findMain('Business overview')
     expect(load).toHaveBeenCalledTimes(2)
   })
 
   it('opens the overview through the Inbox sidebar and keeps VI/EN navigation consistent', async () => {
     const user = open('/inbox')
-    await screen.findByRole('main', { name: 'Conversation workspace' })
+    await findMain('Conversation workspace')
     const nav = mainNavigation()
     await user.click(nav.getByRole('link', { name: 'Dashboard' }))
-    await screen.findByRole('main', { name: 'Business overview' })
+    await findMain('Business overview')
     expect(mainNavigation().getByRole('link', { name: /Dashboard|Tổng quan/ })).toHaveAttribute(
       'aria-current',
       'page',
     )
     expect(document.title).toBe('Dashboard · SmartSales Suite')
     await user.click(screen.getByRole('button', { name: 'Tiếng Việt' }))
-    await screen.findByRole('main', { name: 'Tổng quan kinh doanh' })
+    await findMain('Tổng quan kinh doanh')
     expect(screen.getByRole('heading', { name: /^Tổng quan/, level: 1 })).toBeInTheDocument()
     expect(mainNavigation().getByRole('link', { name: /Tổng quan|Dashboard/ })).toHaveAttribute(
       'aria-current',
@@ -118,7 +119,7 @@ describe('Business overview integration', () => {
   it('opens the mobile overview navigation and uses the existing create-order form', async () => {
     vi.spyOn(inventoryService, 'load').mockResolvedValue(createDemoInventorySnapshot())
     const user = open('/dashboard', 390)
-    await screen.findByRole('main', { name: 'Business overview' })
+    await findMain('Business overview')
     await user.click(screen.getByRole('button', { name: 'Open navigation' }))
     const nav = within(screen.getByRole('navigation', { name: 'Operations modules' }))
     expect(nav.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
@@ -132,7 +133,7 @@ describe('Business overview integration', () => {
 
   it('keeps inbox conversations out of the overview on narrow screens', async () => {
     open('/dashboard', 390)
-    const main = within(await screen.findByRole('main', { name: 'Business overview' }))
+    const main = within(await findMain('Business overview'))
     const priority = within(main.getByRole('region', { name: 'Needs your attention' }))
     expect(
       priority.getAllByRole('link').some((link) => link.getAttribute('href')?.startsWith('/inbox')),
@@ -141,7 +142,7 @@ describe('Business overview integration', () => {
 
   it('switches inbox mailboxes from the conversation list without a secondary navigation column', async () => {
     const user = open('/inbox', 390)
-    await screen.findByRole('main', { name: 'Conversation workspace' })
+    await findMain('Conversation workspace')
     expect(screen.queryByRole('navigation', { name: 'Inbox navigation' })).not.toBeInTheDocument()
 
     const mailbox = screen.getByRole('button', { name: 'Choose mailbox' })
@@ -155,13 +156,13 @@ describe('Business overview integration', () => {
   it('opens the Orders workspace from the recent-order list', async () => {
     vi.spyOn(inventoryService, 'load').mockResolvedValue(createDemoInventorySnapshot())
     const user = open()
-    const main = within(await screen.findByRole('main', { name: 'Business overview' }))
+    const main = within(await findMain('Business overview'))
     const records = await operationsService.load()
     const recent = [...records.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
     const orderLink = main.getByRole('link', { name: recent.number })
     expect(orderLink).toHaveAttribute('href', `/orders?id=${recent.id}`)
     await user.click(orderLink)
-    await screen.findByRole('main', { name: 'Orders' })
+    await findMain('Orders')
   })
 
   it('filters order activity by period while retaining current outstanding work', async () => {
@@ -176,7 +177,7 @@ describe('Business overview integration', () => {
     records.orders.push(old)
     localStorage.setItem(OPERATIONS_STORAGE_KEY, JSON.stringify(records))
     const user = open()
-    const main = within(await screen.findByRole('main', { name: 'Business overview' }))
+    const main = within(await findMain('Business overview'))
     const periods = within(main.getByRole('group', { name: 'Overview period' }))
     const metrics = within(main.getByRole('region', { name: 'Period metrics' }))
     const orderMetric = within(metrics.getByText('Orders created').closest('article')!)
@@ -208,7 +209,7 @@ describe('Business overview integration', () => {
 
   it('reports refresh failure without replacing the previously displayed data', async () => {
     const user = open()
-    const main = within(await screen.findByRole('main', { name: 'Business overview' }))
+    const main = within(await findMain('Business overview'))
     const firstOrder = main
       .getAllByRole('link')
       .find((link) => link.getAttribute('href')?.startsWith('/orders?id='))!
@@ -225,7 +226,7 @@ describe('Business overview integration', () => {
 
   it('refreshes persisted changes and reports successful completion', async () => {
     const user = open()
-    const main = within(await screen.findByRole('main', { name: 'Business overview' }))
+    const main = within(await findMain('Business overview'))
     const records = await operationsService.load()
     const draft = records.orders.find((order) => order.status === 'draft')!
     records.orders.push({

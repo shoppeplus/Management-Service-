@@ -1,5 +1,5 @@
-import { InventoryApiError } from '../modules/inventory/service'
-import type { Product } from '../modules/operations/types'
+import { InventoryApiError } from './inventory'
+import type { Product } from '../types/operations'
 
 export interface QuotationCatalogProduct extends Omit<Product, 'price'> {
   price: number | null

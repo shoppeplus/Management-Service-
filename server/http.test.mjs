@@ -1,8 +1,10 @@
 import { once } from 'node:events'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { request as httpRequest } from 'node:http'
 import { openDatabase } from './database.mjs'
 import { createInventoryServer, hashToken } from './http.mjs'
+import { createFacebookMessenger } from './modules/facebook-messenger/service.mjs'
+import { importFacebookMessengerMessages } from './modules/facebook-messenger/inbox.mjs'
 import { createInventory } from './modules/inventory/service.mjs'
 import { createIntegrationSettings } from './modules/integrations/service.mjs'
 
@@ -23,6 +25,9 @@ describe('Inventory HTTP API with migrated database', () => {
   let baseUrl
   let telegramFetch
   let integrationSettingsService
+  let facebookMessengerService
+  let facebookFetch
+  let facebookSendCalls
 
   beforeEach(async () => {
     db = openDatabase()
@@ -73,6 +78,40 @@ describe('Inventory HTTP API with migrated database', () => {
         return Response.json({ models: [] })
       },
     })
+    facebookFetch = vi.fn(async (url, options) => {
+      const target = new URL(url)
+      if (target.pathname.endsWith('/oauth/access_token'))
+        return Response.json({
+          access_token:
+            target.searchParams.get('grant_type') === 'fb_exchange_token'
+              ? 'long-user-access-token'
+              : 'short-user-access-token',
+        })
+      if (target.pathname.endsWith('/me/accounts'))
+        return Response.json({
+          data: [{ id: '123', name: 'Shop Page', access_token: 'page-access-token-value' }],
+        })
+      if (target.pathname.endsWith('/123/subscribed_apps')) return Response.json({ success: true })
+      if (target.pathname.endsWith('/456'))
+        return Response.json({ first_name: 'Mai', last_name: 'Anh' })
+      if (target.pathname.endsWith('/123/messages')) {
+        const body = JSON.parse(options.body)
+        facebookSendCalls.push(body)
+        if (body.message.text === 'Provider rejection')
+          return Response.json({ error: { code: 10, message: 'Rejected' } }, { status: 400 })
+        return Response.json({ message_id: 'mid.facebook.reply' })
+      }
+      throw new Error(`Unexpected Facebook API request: ${target.pathname}`)
+    })
+    facebookSendCalls = []
+    facebookMessengerService = createFacebookMessenger(db, {
+      appId: 'facebook-test-app-id',
+      appSecret: 'facebook-test-app-secret',
+      redirectUri: 'https://api.example.com/api/v1/integrations/settings/facebook/callback',
+      encryptionKey: Buffer.alloc(32, 7).toString('base64'),
+      fetchImpl: facebookFetch,
+      now: () => new Date(timestamp),
+    })
     telegramFetch = async () => {
       throw new Error('Unexpected Telegram API request')
     }
@@ -85,6 +124,7 @@ describe('Inventory HTTP API with migrated database', () => {
       telegramToken: 'test-only-telegram-token',
       telegramFetch: (...args) => telegramFetch(...args),
       integrationSettingsService,
+      facebookMessengerService,
     })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
@@ -151,6 +191,157 @@ describe('Inventory HTTP API with migrated database', () => {
     expect(callback.headers.get('content-type')).toContain('text/html')
     expect(callback.headers.get('cache-control')).toBe('no-store')
     expect(await callback.text()).toContain('Không thể kết nối')
+  })
+
+  it('completes Facebook OAuth without a session using one-time admin-bound state', async () => {
+    const started = await request('/integrations/settings/facebook/authorize', {
+      method: 'POST',
+      headers: {
+        ...authorize(),
+        'Content-Type': 'application/json',
+        Origin: origin,
+      },
+      body: '{}',
+    })
+    expect(started.response.status).toBe(200)
+    const authorizationUrl = new URL(started.body.authorizationUrl)
+    const state = authorizationUrl.searchParams.get('state')
+    expect(state).toBeTruthy()
+
+    const callbackUrl = `${baseUrl}/integrations/settings/facebook/callback?state=${encodeURIComponent(state)}&code=oauth-code`
+    const callback = await fetch(callbackUrl)
+    expect(callback.status).toBe(200)
+    expect(callback.headers.get('content-type')).toContain('text/html')
+    expect(await callback.text()).toContain('"http://127.0.0.1:5173"')
+    expect(facebookFetch).toHaveBeenCalledTimes(4)
+
+    const pages = await request('/integrations/settings/facebook/pages', {
+      headers: authorize(),
+    })
+    expect(pages.response.status).toBe(200)
+    expect(pages.body).toEqual([
+      expect.objectContaining({ pageId: '123', accountName: 'Shop Page', webhookSubscribed: true }),
+    ])
+
+    const replay = await fetch(callbackUrl)
+    expect(replay.status).toBe(400)
+    expect(facebookFetch).toHaveBeenCalledTimes(4)
+  })
+
+  it('sends Facebook Messenger replies and stores them only after provider confirmation', async () => {
+    const started = await request('/integrations/settings/facebook/authorize', {
+      method: 'POST',
+      headers: {
+        ...authorize(),
+        'Content-Type': 'application/json',
+        Origin: origin,
+      },
+      body: '{}',
+    })
+    const state = new URL(started.body.authorizationUrl).searchParams.get('state')
+    const callback = await fetch(
+      `${baseUrl}/integrations/settings/facebook/callback?state=${encodeURIComponent(state)}&code=oauth-code`,
+    )
+    expect(callback.status).toBe(200)
+    const participantName = await facebookMessengerService.participantNameForWebhook('123', '456')
+    expect(participantName).toBe('Mai Anh')
+    const [profileUrl, profileOptions] = facebookFetch.mock.calls.at(-1)
+    expect(new URL(profileUrl).pathname).toContain('/456')
+    expect(profileOptions.headers.Authorization).toBe('Bearer page-access-token-value')
+    importFacebookMessengerMessages(db, {
+      tenantId: 'tenant-a',
+      pageId: '123',
+      accountName: 'Shop Page',
+      messages: [
+        {
+          participantId: '456',
+          participantName,
+          messageId: 'mid.facebook.incoming',
+          text: 'Shop ơi tư vấn giúp mình.',
+          sentAt: timestamp,
+          direction: 'incoming',
+        },
+      ],
+    })
+    expect(
+      db.prepare("SELECT name FROM customers WHERE tenant_id='tenant-a' AND name='Mai Anh'").get(),
+    ).toEqual({ name: 'Mai Anh' })
+    const operations = await request('/operations', { headers: authorize() })
+    expect(operations.response.status).toBe(200)
+    expect(operations.body.customerProfiles).toEqual([
+      expect.objectContaining({ source: 'messenger' }),
+    ])
+    const conversation = db
+      .prepare("SELECT id FROM conversations WHERE tenant_id='tenant-a' AND channel='messenger'")
+      .get()
+    const path = `/integrations/settings/facebook/conversations/${conversation.id}/messages`
+    const reply = await request(path, {
+      method: 'POST',
+      headers: { ...authorize(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'outgoing', text: 'Shop có thể hỗ trợ bạn.' }),
+    })
+
+    expect(reply.response.status).toBe(201)
+    expect(
+      reply.body.messages.find((message) => message.text === 'Shop có thể hỗ trợ bạn.'),
+    ).toMatchObject({
+      type: 'outgoing',
+      text: 'Shop có thể hỗ trợ bạn.',
+      delivery: 'sent',
+    })
+    expect(facebookSendCalls).toEqual([
+      {
+        recipient: { id: '456' },
+        messaging_type: 'RESPONSE',
+        message: { text: 'Shop có thể hỗ trợ bạn.' },
+      },
+    ])
+
+    const rejected = await request(path, {
+      method: 'POST',
+      headers: { ...authorize(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'outgoing', text: 'Provider rejection' }),
+    })
+    expect(rejected.response.status).toBe(502)
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS total FROM messages WHERE tenant_id='tenant-a' AND conversation_id=? AND type='outgoing'",
+        )
+        .get(conversation.id).total,
+    ).toBe(1)
+  })
+
+  it('rejects Facebook callback if the initiating user is no longer an admin', async () => {
+    const started = await request('/integrations/settings/facebook/authorize', {
+      method: 'POST',
+      headers: {
+        ...authorize(),
+        'Content-Type': 'application/json',
+        Origin: origin,
+      },
+      body: '{}',
+    })
+    const state = new URL(started.body.authorizationUrl).searchParams.get('state')
+    db.prepare('UPDATE users SET role=? WHERE id=? AND tenant_id=?').run(
+      'staff',
+      'owner-a',
+      'tenant-a',
+    )
+
+    const callback = await fetch(
+      `${baseUrl}/integrations/settings/facebook/callback?state=${encodeURIComponent(state)}&code=oauth-code`,
+    )
+    expect(callback.status).toBe(400)
+    expect(await callback.text()).toContain('Yêu cầu OAuth không hợp lệ')
+    expect(facebookFetch).not.toHaveBeenCalled()
+  })
+
+  it('does not bypass authentication for non-GET Facebook callback methods', async () => {
+    const response = await fetch(`${baseUrl}/integrations/settings/facebook/callback`, {
+      method: 'POST',
+    })
+    expect(response.status).toBe(401)
   })
 
   it('rejects removed legacy /tiktokshop/live/* routes for both unauthenticated and authenticated callers', async () => {

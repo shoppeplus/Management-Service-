@@ -1,0 +1,184 @@
+import { timingSafeEqual } from 'node:crypto'
+import { importFacebookMessengerMessages } from './inbox.mjs'
+
+const respond = (response, status, body, contentType = 'text/plain; charset=utf-8') => {
+  response.writeHead(status, {
+    'Content-Type': contentType,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  })
+  response.end(body)
+}
+
+const readRawBody = (request, maxBytes) =>
+  new Promise((resolveBody, rejectBody) => {
+    const chunks = []
+    let length = 0
+    let settled = false
+    request.on('data', (chunk) => {
+      if (settled) return
+      length += chunk.length
+      if (length > maxBytes) {
+        settled = true
+        rejectBody(new Error('BODY_TOO_LARGE'))
+        return
+      }
+      chunks.push(chunk)
+    })
+    request.on('end', () => {
+      if (!settled) resolveBody(Buffer.concat(chunks))
+    })
+    request.on('error', (error) => {
+      if (!settled) rejectBody(error)
+    })
+  })
+
+const normaliseEvent = (pageId, event) => {
+  const message = event?.message
+  if (!message || typeof message.mid !== 'string') return null
+  const senderId = String(event?.sender?.id ?? '')
+  const recipientId = String(event?.recipient?.id ?? '')
+  const outgoing = senderId === pageId || message.is_echo === true
+  const participantId = outgoing ? recipientId : senderId
+  if (!/^\d{1,30}$/.test(participantId) || participantId === pageId) return null
+  const attachmentText =
+    Array.isArray(message.attachments) && message.attachments.length
+      ? message.attachments
+          .map((attachment) => {
+            const type =
+              typeof attachment?.type === 'string' ? attachment.type.toLowerCase() : 'file'
+            return `[${type} attachment]`
+          })
+          .join(' ')
+      : ''
+  const text =
+    typeof message.text === 'string' && message.text.trim() ? message.text.trim() : attachmentText
+  const timestamp = Number(event.timestamp)
+  if (!text || !Number.isFinite(timestamp) || timestamp <= 0) return null
+  return {
+    participantId,
+    participantName: '',
+    messageId: message.mid,
+    text: text.slice(0, 10000),
+    sentAt: new Date(timestamp).toISOString(),
+    direction: outgoing ? 'outgoing' : 'incoming',
+  }
+}
+
+export function createFacebookWebhookHandler({
+  db,
+  facebook,
+  appSecret,
+  verifyToken,
+  maxBytes = 1024 * 1024,
+}) {
+  const tokenMatches = (candidate) => {
+    if (typeof candidate !== 'string') return false
+    const expected = Buffer.from(verifyToken)
+    const actual = Buffer.from(candidate)
+    return expected.length === actual.length && timingSafeEqual(expected, actual)
+  }
+
+  return async (request, response) => {
+    try {
+      let url
+      try {
+        url = new URL(request.url || '/', 'http://localhost')
+      } catch {
+        respond(response, 400, 'Invalid request')
+        return
+      }
+      if (url.pathname !== '/webhooks/facebook') {
+        respond(response, 404, 'Not found')
+        return
+      }
+      if (request.method === 'GET') {
+        const mode = url.searchParams.get('hub.mode')
+        const challenge = url.searchParams.get('hub.challenge')
+        const token = url.searchParams.get('hub.verify_token')
+        if (mode === 'subscribe' && challenge && tokenMatches(token)) {
+          respond(response, 200, challenge)
+          return
+        }
+        respond(response, 403, 'Forbidden')
+        return
+      }
+      if (request.method !== 'POST') {
+        respond(response, 405, 'Method not allowed')
+        return
+      }
+
+      let rawBody
+      try {
+        rawBody = await readRawBody(request, maxBytes)
+      } catch (error) {
+        if (error?.message === 'BODY_TOO_LARGE') response.shouldKeepAlive = false
+        respond(response, error?.message === 'BODY_TOO_LARGE' ? 413 : 400, 'Invalid request')
+        return
+      }
+      if (
+        !facebook.verifyWebhookSignature(rawBody, request.headers['x-hub-signature-256'], appSecret)
+      ) {
+        respond(response, 401, 'Invalid signature')
+        return
+      }
+
+      let payload
+      try {
+        payload = JSON.parse(rawBody.toString('utf8'))
+      } catch {
+        respond(response, 400, 'Invalid JSON')
+        return
+      }
+      if (payload?.object !== 'page' || !Array.isArray(payload.entry)) {
+        respond(response, 400, 'Invalid webhook payload')
+        return
+      }
+
+      let hasAmbiguousTenant = false
+      for (const entry of payload.entry) {
+        if (typeof entry?.id !== 'string' || !/^\d{1,30}$/.test(entry.id)) continue
+        let page
+        try {
+          page = facebook.pageForWebhook(entry.id)
+        } catch (error) {
+          if (error?.code !== 'AMBIGUOUS_WEBHOOK_TENANT') throw error
+          hasAmbiguousTenant = true
+          console.warn('Facebook webhook entry ignored:', error.code)
+          continue
+        }
+        if (!page) continue
+        const events = Array.isArray(entry.messaging) ? entry.messaging : []
+        const messages = events.map((event) => normaliseEvent(page.pageId, event)).filter(Boolean)
+        if (!messages.length) continue
+        const participants = [
+          ...new Set(
+            messages
+              .filter((message) => message.direction === 'incoming')
+              .map((message) => message.participantId),
+          ),
+        ].slice(0, 20)
+        const names = await Promise.all(
+          participants.map(async (participantId) => [
+            participantId,
+            await facebook.participantNameForWebhook(page.pageId, participantId),
+          ]),
+        )
+        const nameByParticipant = new Map(names)
+        for (const message of messages)
+          if (message.direction === 'incoming')
+            message.participantName = nameByParticipant.get(message.participantId) || ''
+        importFacebookMessengerMessages(db, { ...page, messages })
+      }
+      respond(
+        response,
+        hasAmbiguousTenant ? 202 : 200,
+        hasAmbiguousTenant ? 'EVENT_RECEIVED_WITH_IGNORED_ENTRIES' : 'EVENT_RECEIVED',
+      )
+    } catch (error) {
+      console.error('Facebook webhook processing failed:', error?.code || 'UNKNOWN')
+      if (!response.headersSent) respond(response, 500, 'Temporary processing failure')
+      else if (!response.writableEnded) response.end()
+    }
+  }
+}

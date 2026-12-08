@@ -18,6 +18,12 @@ function inbox(): InboxData {
         membership: 'Standard',
         location: '',
         avatarColor: '#eee',
+        firstInboundAt: null,
+        tenure: 'unknown',
+        daysSinceFirstInbound: null,
+        potentialStatus: 'unrated',
+        potentialUpdatedBy: null,
+        potentialUpdatedAt: null,
       },
       {
         id: 'customer-b',
@@ -28,6 +34,12 @@ function inbox(): InboxData {
         membership: 'Gold',
         location: '',
         avatarColor: '#ddd',
+        firstInboundAt: null,
+        tenure: 'unknown',
+        daysSinceFirstInbound: null,
+        potentialStatus: 'unrated',
+        potentialUpdatedBy: null,
+        potentialUpdatedAt: null,
       },
     ],
     conversations: [],
@@ -36,12 +48,14 @@ function inbox(): InboxData {
       { id: 'agent-b', name: 'Agent B', initials: 'AB', color: '#ddd' },
     ],
     teams: [],
+    newCustomerWindowDays: 14,
   }
 }
 
 function operations(): OperationsData {
   return {
     schemaVersion: 1,
+    newCustomerWindowDays: 14,
     customerProfiles: [],
     products: [],
     orders: [],

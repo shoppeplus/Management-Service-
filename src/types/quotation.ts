@@ -1,4 +1,4 @@
-import type { Product } from '../modules/operations/types'
+import type { Product } from './operations'
 
 export interface QuotationParty {
   name: string

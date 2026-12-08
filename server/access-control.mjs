@@ -186,7 +186,7 @@ export function getUserDataScope(db, tenantId, userId, role) {
   }
   const categories = db
     .prepare(
-      'SELECT category FROM user_product_scopes WHERE tenant_id=? AND user_id=? ORDER BY category COLLATE NOCASE',
+      'SELECT category FROM user_product_scopes WHERE tenant_id=? AND user_id=? ORDER BY LOWER(category)',
     )
     .all(tenantId, userId)
     .map((row) => row.category)

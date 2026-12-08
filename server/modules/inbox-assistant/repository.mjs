@@ -45,12 +45,38 @@ export function createInboxAssistantRepository(db) {
      WHERE tenant_id=? AND conversation_id=? AND type IN ('incoming','outgoing')
      ORDER BY sent_at DESC,id DESC LIMIT ?`,
   )
+  const latestConversationMessage = db.prepare(
+    `SELECT message.id,message.type
+     FROM messages message
+     JOIN conversations conversation
+       ON conversation.tenant_id=message.tenant_id AND conversation.id=message.conversation_id
+     WHERE message.tenant_id=? AND message.conversation_id=?
+       AND message.type IN ('incoming','outgoing') AND conversation.status<>'closed'
+       AND NOT EXISTS (
+         SELECT 1 FROM ai_inbox_claims claims
+         WHERE claims.tenant_id=message.tenant_id AND claims.conversation_id=message.conversation_id
+       )
+     ORDER BY message.sent_at DESC,message.created_at DESC,message.id DESC LIMIT 1`,
+  )
   const activeEscalations = db.prepare(
-    `SELECT id,conversation_id,category,reason,leader_id,member_id,status,created_at
+    `SELECT id,job_id,conversation_id,category,reason,leader_id,member_id,status,created_at
      FROM ai_inbox_escalations
      WHERE tenant_id=? AND status IN ('waiting_leader','waiting_member')
      ORDER BY created_at,id LIMIT 100`,
   )
+  const queueLatestIncoming = (tenantId, conversationId, updatedAt) => {
+    const latest = latestConversationMessage.get(tenantId, conversationId)
+    if (latest?.type !== 'incoming') return
+    const dueAt = new Date(Date.parse(updatedAt) + 5000).toISOString()
+    db.prepare(
+      `INSERT INTO ai_inbox_jobs(
+        id,tenant_id,conversation_id,source_message_id,due_at,status,created_at,updated_at
+      ) VALUES(?,?,?,?,?,'pending',?,?)
+      ON CONFLICT(tenant_id,source_message_id) DO UPDATE SET
+        due_at=excluded.due_at,status='pending',attempts=0,last_error='',updated_at=excluded.updated_at
+      WHERE ai_inbox_jobs.status IN ('failed','suppressed')`,
+    ).run(randomUUID(), tenantId, conversationId, latest.id, dueAt, updatedAt, updatedAt)
+  }
 
   return {
     getGlobalSettings(tenantId) {
@@ -84,6 +110,16 @@ export function createInboxAssistantRepository(db) {
              SET status='suppressed',last_error='Automatic replies are disabled.',updated_at=?
              WHERE tenant_id=? AND status IN ('pending','processing')`,
           ).run(updatedAt, tenantId)
+        else {
+          const enabledConversations = db
+            .prepare(
+              `SELECT conversation_id FROM ai_inbox_conversation_settings
+              WHERE tenant_id=? AND enabled=1`,
+            )
+            .all(tenantId)
+          for (const { conversation_id: conversationId } of enabledConversations)
+            queueLatestIncoming(tenantId, conversationId, updatedAt)
+        }
       })
     },
     getConversationSettings(tenantId, conversationId) {
@@ -111,6 +147,8 @@ export function createInboxAssistantRepository(db) {
             tenantId,
             conversationId,
           )
+          if (globalSettings.get(tenantId)?.mode === 'auto_reply')
+            queueLatestIncoming(tenantId, conversationId, updatedAt)
         } else {
           db.prepare(
             `UPDATE ai_inbox_jobs
@@ -168,7 +206,7 @@ export function createInboxAssistantRepository(db) {
         .prepare(
           `SELECT DISTINCT category FROM inventory_skus
            WHERE tenant_id=? AND active=1 AND price_known=1 AND category<>''
-           ORDER BY category COLLATE NOCASE LIMIT 100`,
+           ORDER BY LOWER(category) LIMIT 100`,
         )
         .all(tenantId)
         .map((row) => row.category)
@@ -177,7 +215,7 @@ export function createInboxAssistantRepository(db) {
       return db
         .prepare(
           `SELECT category FROM tiktokshop_account_categories
-           WHERE tenant_id=? AND shop_id=? ORDER BY category COLLATE NOCASE`,
+           WHERE tenant_id=? AND shop_id=? ORDER BY LOWER(category)`,
         )
         .all(tenantId, shopId)
         .map((row) => row.category)
@@ -203,7 +241,7 @@ export function createInboxAssistantRepository(db) {
              AND sku.category IN (${categories.map(() => '?').join(',')})
              ${shopFilter}
            GROUP BY sku.id
-           ORDER BY sku.name COLLATE NOCASE,sku.id LIMIT 50`,
+           ORDER BY LOWER(sku.name),sku.id LIMIT 50`,
         )
         .all(...parameters)
     },
@@ -276,6 +314,35 @@ export function createInboxAssistantRepository(db) {
     },
     listActiveEscalations(tenantId) {
       return activeEscalations.all(tenantId)
+    },
+    resolveEscalation(tenantId, escalationId, actorId, updatedAt) {
+      return transaction(db, () => {
+        const escalation = db
+          .prepare(
+            `SELECT id,job_id,conversation_id,status
+             FROM ai_inbox_escalations
+             WHERE tenant_id=? AND id=? AND status IN ('waiting_leader','waiting_member')`,
+          )
+          .get(tenantId, escalationId)
+        if (!escalation) return null
+        const result = db
+          .prepare(
+            `UPDATE ai_inbox_escalations SET status='resolved',updated_at=?
+           WHERE tenant_id=? AND id=? AND status IN ('waiting_leader','waiting_member')`,
+          )
+          .run(updatedAt, tenantId, escalationId)
+        if (result.changes !== 1) return null
+        this.recordEvent(
+          tenantId,
+          escalation.conversation_id,
+          escalation.job_id,
+          actorId,
+          'conversation.escalation.resolved',
+          { escalationId },
+          updatedAt,
+        )
+        return escalation
+      })
     },
     findMember(tenantId, userId) {
       return (

@@ -1,21 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  CalendarDays,
-  CheckCircle2,
-  CircleDot,
-  ClipboardList,
-  Clock3,
-  LayoutGrid,
-  Pencil,
-  Plus,
-  Table2,
-  Trash2,
-  Users,
-} from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, ClipboardList, Plus } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useI18n } from '../../../i18n'
 import { useAppAccess } from '../../../lib/access'
@@ -27,56 +12,14 @@ import type {
   EmployeePlanDetail,
   EmployeePlanReport,
   EmployeePlanReportData,
-  EmployeeTask,
   PlanPeriodType,
 } from '../../employee-overview/types'
 import { periodEndFor, periodStartFor, shiftPeriod } from '../domain'
+import { ActivePlans, PlanHistory, PlanPerformance, PlanWorkload } from './PlanSummarySections'
+import { PlanEditor } from './PlanEditor'
+import { PlanTaskProgress } from './PlanTaskProgress'
+import { dueDateForPeriod, displayDate, errorText, type AvailableJobView } from './plan-display'
 import '../leader-plans.css'
-
-const statusNames: Record<string, [string, string]> = {
-  pending: ['Chờ xử lý', 'Pending'],
-  in_progress: ['Đang thực hiện', 'In progress'],
-  completed: ['Hoàn thành', 'Completed'],
-  failed: ['Thất bại', 'Failed'],
-}
-const priorityNames: Record<string, [string, string]> = {
-  low: ['Thấp', 'Low'],
-  normal: ['Thường', 'Normal'],
-  high: ['Cao', 'High'],
-  urgent: ['Khẩn cấp', 'Urgent'],
-}
-
-function displayDate(value: string, locale: string) {
-  return new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString(
-    locale === 'vi' ? 'vi-VN' : 'en-GB',
-    { day: '2-digit', month: 'short', year: 'numeric' },
-  )
-}
-
-function errorText(cause: unknown, fallback: string) {
-  return cause instanceof Error ? cause.message : fallback
-}
-
-function dueDateForPeriod(type: PlanPeriodType, start: string) {
-  return periodEndFor(type, start)
-}
-
-function initialsFor(name: string) {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(-2)
-    .map((part) => part[0] ?? '')
-    .join('')
-    .toUpperCase()
-}
-
-function isOverdue(task: { status: string; dueAt: string | null }) {
-  if (task.status === 'completed' || !task.dueAt) return false
-  const now = new Date()
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-  return task.dueAt.slice(0, 10) < today
-}
 
 export default function LeaderPlansPage() {
   const { t, locale } = useI18n()
@@ -100,7 +43,6 @@ export default function LeaderPlansPage() {
   const [jobDueDates, setJobDueDates] = useState<Record<string, string>>({})
   const [history, setHistory] = useState<EmployeePlanDetail | null>(null)
   const [taskView, setTaskView] = useState<'kanban' | 'table'>('kanban')
-
   const periodEnd = useMemo(() => periodEndFor(periodType, periodStart), [periodStart, periodType])
   const periodLabel =
     periodType === 'week'
@@ -111,8 +53,7 @@ export default function LeaderPlansPage() {
     (plan) => plan.periodType === periodType && plan.periodStart === periodStart,
   )
   const taskChoices = useMemo(() => {
-    const linked = editingPlan?.tasks ?? []
-    const currentJobs: AvailableJob[] = linked.map((task) => ({
+    const currentJobs: AvailableJob[] = (editingPlan?.tasks ?? []).map((task) => ({
       id: task.jobId,
       title: task.jobTitle,
       category: task.category,
@@ -131,36 +72,6 @@ export default function LeaderPlansPage() {
       ) ?? [],
     [report],
   )
-  const workload = useMemo(() => {
-    const members = new Map<
-      string,
-      { id: string; name: string; total: number; completed: number; overdue: number }
-    >()
-    for (const task of tasks) {
-      const member = members.get(task.assigneeId) ?? {
-        id: task.assigneeId,
-        name: task.assigneeName,
-        total: 0,
-        completed: 0,
-        overdue: 0,
-      }
-      member.total += 1
-      if (task.status === 'completed') member.completed += 1
-      if (isOverdue(task)) member.overdue += 1
-      members.set(task.assigneeId, member)
-    }
-    return [...members.values()].sort(
-      (left, right) => right.total - left.total || left.name.localeCompare(right.name),
-    )
-  }, [tasks])
-  const maxWorkload = Math.max(0, ...workload.map((member) => member.total))
-  const taskLanes = [
-    { status: 'pending', label: t('Chờ xử lý', 'To do') },
-    { status: 'in_progress', label: t('Đang thực hiện', 'In progress') },
-    { status: 'completed', label: t('Hoàn thành', 'Completed') },
-    { status: 'failed', label: t('Cần xử lý', 'Needs attention') },
-  ] as const
-
   const reload = useCallback(() => setReloadToken((token) => token + 1), [])
 
   useEffect(() => {
@@ -180,11 +91,10 @@ export default function LeaderPlansPage() {
         setAvailableJobs(jobs)
       })
       .catch((cause: unknown) => {
-        if (active) {
+        if (active)
           setError(
             errorText(cause, t('Không tải được dữ liệu kế hoạch.', 'Unable to load plan data.')),
           )
-        }
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -249,9 +159,8 @@ export default function LeaderPlansPage() {
           note: note.trim(),
           parentPlanId: periodType === 'week' ? parentPlanId || null : null,
         })
-        if (periodType === 'week') {
+        if (periodType === 'week')
           await employeeOverviewService.updatePlanJobs(editingPlan.id, jobs)
-        }
       } else {
         await employeeOverviewService.createPlan({
           periodType,
@@ -308,13 +217,17 @@ export default function LeaderPlansPage() {
     }
   }
 
-  const setJobSelected = (job: AvailableJob, selected: boolean) => {
+  const setJobSelected = (job: AvailableJobView, selected: boolean) => {
     setJobDueDates((current) => {
       const next = { ...current }
       if (selected) next[job.id] = current[job.id] ?? dueDateForPeriod(periodType, periodStart)
       else delete next[job.id]
       return next
     })
+  }
+  const closeEditor = () => {
+    setShowEditor(false)
+    setEditingPlan(null)
   }
 
   return (
@@ -409,665 +322,59 @@ export default function LeaderPlansPage() {
         </p>
       )}
 
-      <section
-        className="leader-plans-performance"
-        aria-label={t('Tổng quan hiệu suất', 'Performance overview')}
-      >
-        <div className="leader-plans-section-heading">
-          <div>
-            <span className="leader-plans-section-eyebrow">{t('TỔNG QUAN', 'OVERVIEW')}</span>
-            <h2>{t('Hiệu suất kỳ này', 'Period performance')}</h2>
-          </div>
-          <span className="leader-plans-period-caption">{periodLabel}</span>
-        </div>
-        <div className="leader-plans-kpis">
-          {[
-            {
-              label: t('Tổng công việc', 'Total tasks'),
-              value: report?.summary.total ?? 0,
-              detail: t('Được liên kết kế hoạch', 'Linked to plans'),
-              icon: ClipboardList,
-              tone: 'neutral',
-            },
-            {
-              label: t('Hoàn thành', 'Completed'),
-              value: report?.summary.completed ?? 0,
-              detail: `${report?.summary.completionRate ?? 0}% ${t('tỷ lệ hoàn thành', 'completion rate')}`,
-              icon: CheckCircle2,
-              tone: 'success',
-            },
-            {
-              label: t('Đang thực hiện', 'In progress'),
-              value: report?.summary.inProgress ?? 0,
-              detail: t('Đang được xử lý', 'Currently underway'),
-              icon: CircleDot,
-              tone: 'active',
-            },
-            {
-              label: t('Quá hạn', 'Overdue'),
-              value: report?.summary.overdue ?? 0,
-              detail: t('Cần được theo dõi', 'Needs attention'),
-              icon: AlertTriangle,
-              tone: 'warning',
-            },
-          ].map(({ label, value, detail, icon: Icon, tone }) => (
-            <article key={label} className={`leader-plans-kpi tone-${tone}`}>
-              <div className="leader-plans-kpi-top">
-                <span>{label}</span>
-                <span className="leader-plans-kpi-icon">
-                  <Icon size={17} />
-                </span>
-              </div>
-              <strong>{loading ? '—' : value}</strong>
-              <small>{loading ? ' ' : detail}</small>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      {showEditor && canManage ? (
-        <form className="leader-plans-editor" onSubmit={(event) => void savePlan(event)}>
-          <div className="leader-plans-editor-heading">
-            <div>
-              <span>{editingPlan ? t('CHỈNH SỬA', 'EDITING') : t('KẾ HOẠCH MỚI', 'NEW PLAN')}</span>
-              <h2>
-                {periodType === 'week'
-                  ? t('Kế hoạch tuần', 'Weekly plan')
-                  : t('Kế hoạch tháng', 'Monthly plan')}
-              </h2>
-            </div>
-            <button
-              type="button"
-              className="leader-plans-text-button"
-              onClick={() => {
-                setShowEditor(false)
-                setEditingPlan(null)
-              }}
-            >
-              {t('Đóng', 'Close')}
-            </button>
-          </div>
-          <div className="leader-plans-editor-grid">
-            <label>
-              <span>{t('Mục tiêu / tên kế hoạch', 'Plan objective / title')}</span>
-              <input
-                required
-                minLength={2}
-                maxLength={160}
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            </label>
-            {periodType === 'week' && (
-              <label>
-                <span>{t('Kế hoạch tháng liên quan', 'Related monthly plan')}</span>
-                <select
-                  value={parentPlanId}
-                  onChange={(event) => setParentPlanId(event.target.value)}
-                >
-                  <option value="">{t('Không liên kết', 'No parent plan')}</option>
-                  {parentPlans.map((plan) => (
-                    <option key={plan.id} value={plan.id}>
-                      {plan.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="leader-plans-notes">
-              <span>{t('Nội dung / ghi chú', 'Plan details / notes')}</span>
-              <textarea
-                rows={3}
-                maxLength={2000}
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-              />
-            </label>
-          </div>
-          {periodType === 'week' && (
-            <fieldset className="leader-plans-job-picker">
-              <legend>{t('Công việc được giao trong tuần', 'Jobs assigned for this week')}</legend>
-              {taskChoices.length ? (
-                <div className="leader-plans-job-list">
-                  {taskChoices.map((job) => {
-                    const checked = Object.hasOwn(jobDueDates, job.id)
-                    return (
-                      <div className="leader-plans-job-option" key={job.id}>
-                        <label className="leader-plans-job-choice">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(event) => setJobSelected(job, event.target.checked)}
-                          />
-                          <span>
-                            <strong>{job.title}</strong>
-                            <small>
-                              {job.assigneeName}
-                              {job.category ? ` · ${job.category}` : ''}
-                              {job.priority
-                                ? ` · ${t(priorityNames[job.priority][0], priorityNames[job.priority][1])}`
-                                : ''}
-                            </small>
-                          </span>
-                        </label>
-                        {checked && (
-                          <label className="leader-plans-due-date">
-                            <span>{t('Hạn', 'Due')}</span>
-                            <input
-                              type="date"
-                              min={periodStart}
-                              max={periodEnd}
-                              value={jobDueDates[job.id]}
-                              onChange={(event) =>
-                                setJobDueDates((current) => ({
-                                  ...current,
-                                  [job.id]: event.target.value,
-                                }))
-                              }
-                              required
-                            />
-                          </label>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              ) : (
-                <p className="leader-plans-empty-hint">
-                  {t(
-                    'Chưa có công việc chưa gắn kế hoạch. Hãy tạo và giao việc trong mục Công việc.',
-                    'There are no unplanned jobs. Create and assign jobs in Team & Jobs.',
-                  )}
-                </p>
-              )}
-            </fieldset>
-          )}
-          <div className="leader-plans-editor-actions">
-            <button
-              type="button"
-              className="leader-plans-secondary-button"
-              onClick={() => {
-                setShowEditor(false)
-                setEditingPlan(null)
-              }}
-            >
-              {t('Hủy', 'Cancel')}
-            </button>
-            <button type="submit" className="leader-plans-primary" disabled={saving}>
-              {saving ? t('Đang lưu…', 'Saving…') : t('Lưu kế hoạch', 'Save plan')}
-            </button>
-          </div>
-        </form>
-      ) : null}
-
+      <PlanPerformance
+        loading={loading}
+        periodLabel={periodLabel}
+        summary={report?.summary}
+        t={t}
+      />
+      {showEditor && canManage && (
+        <PlanEditor
+          editingPlan={editingPlan}
+          periodType={periodType}
+          title={title}
+          note={note}
+          parentPlanId={parentPlanId}
+          parentPlans={parentPlans}
+          taskChoices={taskChoices}
+          jobDueDates={jobDueDates}
+          periodStart={periodStart}
+          periodEnd={periodEnd}
+          saving={saving}
+          setTitle={setTitle}
+          setNote={setNote}
+          setParentPlanId={setParentPlanId}
+          setJobSelected={setJobSelected}
+          setJobDueDates={setJobDueDates}
+          onCancel={closeEditor}
+          onSubmit={(event) => void savePlan(event)}
+          t={t}
+        />
+      )}
       <div className="leader-plans-dashboard-grid">
-        <section
-          className="leader-plans-list"
-          aria-label={t('Kế hoạch đang hoạt động', 'Active plans')}
-        >
-          <div className="leader-plans-list-heading">
-            <div>
-              <span className="leader-plans-section-eyebrow">{t('MỤC TIÊU', 'OBJECTIVES')}</span>
-              <h2>{t('Kế hoạch đang hoạt động', 'Active plans')}</h2>
-              <p>
-                {t(
-                  'Mục tiêu và tiến độ trong kỳ đã chọn.',
-                  'Goals and progress for the selected period.',
-                )}
-              </p>
-            </div>
-            <span className="leader-plans-count">
-              {report?.plans.length ?? 0} {t('kế hoạch', 'plans')}
-            </span>
-          </div>
-          {loading ? (
-            <p className="leader-plans-empty">{t('Đang tải kế hoạch…', 'Loading plans…')}</p>
-          ) : report?.plans.length ? (
-            <div className="leader-plans-cards">
-              {report.plans.map((plan) => (
-                <PlanCard
-                  key={plan.id}
-                  plan={plan}
-                  locale={locale}
-                  canManage={canManage}
-                  onEdit={() => beginEdit(plan)}
-                  onDelete={() => void deletePlan(plan)}
-                  onHistory={() => void showHistory(plan)}
-                  t={t}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="leader-plans-empty">
-              <CalendarDays size={22} />
-              <strong>{t('Chưa có kế hoạch trong kỳ này', 'No plans for this period')}</strong>
-              <span>
-                {t(
-                  'Tạo kế hoạch để bắt đầu theo dõi công việc của nhóm.',
-                  'Create a plan to start tracking team work.',
-                )}
-              </span>
-            </div>
-          )}
-        </section>
-
-        <section
-          className="leader-plans-workload"
-          aria-label={t('Khối lượng công việc nhóm', 'Team workload')}
-        >
-          <div className="leader-plans-list-heading">
-            <div>
-              <span className="leader-plans-section-eyebrow">{t('PHÂN BỔ', 'DISTRIBUTION')}</span>
-              <h2>{t('Khối lượng nhóm', 'Team workload')}</h2>
-              <p>{t('Công việc được liên kết với kế hoạch.', 'Jobs linked to plans.')}</p>
-            </div>
-            <span className="leader-plans-workload-icon">
-              <Users size={18} />
-            </span>
-          </div>
-          {loading ? (
-            <p className="leader-plans-empty">{t('Đang tải khối lượng…', 'Loading workload…')}</p>
-          ) : workload.length ? (
-            <ul className="leader-plans-workload-list">
-              {workload.map((member) => {
-                const completion = Math.round((member.completed / member.total) * 100)
-                return (
-                  <li key={member.id}>
-                    <div className="leader-plans-member">
-                      <span className="leader-plans-avatar" aria-hidden="true">
-                        {initialsFor(member.name)}
-                      </span>
-                      <span className="leader-plans-member-name">{member.name}</span>
-                      <strong>{member.total}</strong>
-                    </div>
-                    <div className="leader-plans-workload-track" aria-hidden="true">
-                      <span style={{ width: `${(member.total / maxWorkload) * 100}%` }} />
-                    </div>
-                    <div className="leader-plans-workload-meta">
-                      <span>
-                        {member.completed} {t('hoàn thành', 'done')} · {completion}%
-                      </span>
-                      {member.overdue > 0 && (
-                        <span className="is-late">
-                          {member.overdue} {t('quá hạn', 'overdue')}
-                        </span>
-                      )}
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : (
-            <div className="leader-plans-empty leader-plans-workload-empty">
-              <Users size={20} />
-              <strong>{t('Chưa có phân công', 'No assignments yet')}</strong>
-              <span>
-                {t(
-                  'Khối lượng sẽ hiển thị khi kế hoạch được liên kết với công việc thực tế.',
-                  'Workload appears when plans are linked to actual jobs.',
-                )}
-              </span>
-            </div>
-          )}
-        </section>
+        <ActivePlans
+          loading={loading}
+          plans={report?.plans ?? []}
+          locale={locale}
+          canManage={canManage}
+          onEdit={(plan) => beginEdit(plan as EmployeePlanReport)}
+          onDelete={(plan) => void deletePlan(plan as EmployeePlanReport)}
+          onHistory={(plan) => void showHistory(plan as EmployeePlan)}
+          t={t}
+        />
+        <PlanWorkload loading={loading} tasks={tasks} t={t} />
       </div>
-
-      <section
-        className="leader-plans-task-progress"
-        aria-label={t('Tiến độ công việc', 'Task progress')}
-      >
-        <div className="leader-plans-list-heading">
-          <div>
-            <span className="leader-plans-section-eyebrow">{t('THỰC THI', 'DELIVERY')}</span>
-            <h2>{t('Tiến độ công việc', 'Task progress')}</h2>
-            <p>
-              {t(
-                'Trạng thái thực tế của các việc được gắn với kế hoạch.',
-                'Actual status of jobs linked to plans.',
-              )}
-            </p>
-          </div>
-          <div
-            className="leader-plans-view-toggle"
-            role="group"
-            aria-label={t('Cách hiển thị', 'View mode')}
-          >
-            <button
-              type="button"
-              className={taskView === 'kanban' ? 'is-active' : ''}
-              aria-pressed={taskView === 'kanban'}
-              onClick={() => setTaskView('kanban')}
-            >
-              <LayoutGrid size={15} />
-              {t('Bảng', 'Board')}
-            </button>
-            <button
-              type="button"
-              className={taskView === 'table' ? 'is-active' : ''}
-              aria-pressed={taskView === 'table'}
-              onClick={() => setTaskView('table')}
-            >
-              <Table2 size={15} />
-              {t('Danh sách', 'Table')}
-            </button>
-          </div>
-        </div>
-        {loading ? (
-          <p className="leader-plans-empty">{t('Đang tải công việc…', 'Loading tasks…')}</p>
-        ) : tasks.length ? (
-          taskView === 'kanban' ? (
-            <div className="leader-plans-kanban">
-              {taskLanes.map((lane) => {
-                const laneTasks = tasks.filter((task) => task.status === lane.status)
-                return (
-                  <section className={`leader-plans-lane lane-${lane.status}`} key={lane.status}>
-                    <header>
-                      <span className="leader-plans-lane-indicator" />
-                      <h3>{lane.label}</h3>
-                      <span>{laneTasks.length}</span>
-                    </header>
-                    <div className="leader-plans-lane-content">
-                      {laneTasks.length ? (
-                        laneTasks.map((task) => (
-                          <TaskCard key={task.jobId} task={task} locale={locale} t={t} />
-                        ))
-                      ) : (
-                        <p>{t('Không có công việc', 'No tasks')}</p>
-                      )}
-                    </div>
-                  </section>
-                )
-              })}
-            </div>
-          ) : (
-            <div className="leader-plans-table-wrap">
-              <table className="leader-plans-table">
-                <thead>
-                  <tr>
-                    <th>{t('Công việc', 'Task')}</th>
-                    <th>{t('Người phụ trách', 'Assignee')}</th>
-                    <th>{t('Kế hoạch', 'Plan')}</th>
-                    <th>{t('Hạn hoàn thành', 'Due date')}</th>
-                    <th>{t('Ưu tiên', 'Priority')}</th>
-                    <th>{t('Trạng thái', 'Status')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tasks.map((task) => (
-                    <TaskRow key={task.jobId} task={task} locale={locale} t={t} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        ) : (
-          <div className="leader-plans-empty">
-            <ClipboardList size={22} />
-            <strong>{t('Chưa có công việc được liên kết', 'No linked tasks yet')}</strong>
-            <span>
-              {t(
-                'Khi Leader gắn công việc thực tế vào kế hoạch, tiến độ sẽ xuất hiện tại đây.',
-                'Actual jobs linked by the Leader will appear here.',
-              )}
-            </span>
-          </div>
-        )}
-      </section>
-
+      <PlanTaskProgress
+        loading={loading}
+        tasks={tasks}
+        locale={locale}
+        taskView={taskView}
+        setTaskView={setTaskView}
+        t={t}
+      />
       {history && (
-        <section
-          className="leader-plans-history"
-          aria-label={t('Lịch sử kế hoạch', 'Plan history')}
-        >
-          <div className="leader-plans-list-heading">
-            <div>
-              <h2>{t('Lịch sử thay đổi', 'Change history')}</h2>
-              <p>{history.plan.title}</p>
-            </div>
-            <button
-              type="button"
-              className="leader-plans-text-button"
-              onClick={() => setHistory(null)}
-            >
-              {t('Đóng', 'Close')}
-            </button>
-          </div>
-          {history.history.length ? (
-            <ul>
-              {history.history.map((event) => (
-                <li key={event.id}>
-                  <strong>{event.actorName || t('Tài khoản đã xóa', 'Deleted account')}</strong>
-                  <span>{event.action}</span>
-                  <time>
-                    {new Date(event.createdAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB')}
-                  </time>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="leader-plans-empty">
-              {t('Chưa có lịch sử thay đổi.', 'No change history yet.')}
-            </p>
-          )}
-        </section>
+        <PlanHistory history={history} locale={locale} onClose={() => setHistory(null)} t={t} />
       )}
     </main>
-  )
-}
-
-function PlanCard({
-  plan,
-  locale,
-  canManage,
-  onEdit,
-  onDelete,
-  onHistory,
-  t,
-}: {
-  plan: EmployeePlanReport
-  locale: string
-  canManage: boolean
-  onEdit: () => void
-  onDelete: () => void
-  onHistory: () => void
-  t: (vi: string, en: string) => string
-}) {
-  const status =
-    plan.summary.overdue > 0
-      ? { label: t('Cần chú ý', 'Needs attention'), tone: 'attention' }
-      : plan.summary.total > 0 && plan.summary.completed === plan.summary.total
-        ? { label: t('Hoàn thành', 'Completed'), tone: 'complete' }
-        : plan.summary.inProgress > 0
-          ? { label: t('Đang thực hiện', 'In progress'), tone: 'active' }
-          : plan.summary.total === 0
-            ? { label: t('Chưa có việc', 'No tasks'), tone: 'empty' }
-            : { label: t('Sắp triển khai', 'Ready to start'), tone: 'pending' }
-  const teamSize = new Set(plan.tasks.map((task) => task.assigneeId)).size
-  return (
-    <article className="leader-plan-card">
-      <header>
-        <div className="leader-plan-card-main">
-          <div className="leader-plan-card-badges">
-            <span className="leader-plan-period-tag">
-              {plan.periodType === 'week' ? t('TUẦN', 'WEEK') : t('THÁNG', 'MONTH')}
-            </span>
-            <span className={`leader-plan-state state-${status.tone}`}>{status.label}</span>
-          </div>
-          <h3>{plan.title}</h3>
-          <p className="leader-plan-card-note">
-            {plan.note || t('Chưa có mô tả mục tiêu.', 'No objective details provided.')}
-          </p>
-        </div>
-        {canManage && (
-          <div className="leader-plan-actions">
-            <button
-              type="button"
-              aria-label={t('Chỉnh sửa kế hoạch', 'Edit plan')}
-              onClick={onEdit}
-            >
-              <Pencil size={15} />
-            </button>
-            <button
-              type="button"
-              aria-label={t('Xóa kế hoạch rỗng', 'Delete empty plan')}
-              onClick={onDelete}
-            >
-              <Trash2 size={15} />
-            </button>
-          </div>
-        )}
-      </header>
-      <div className="leader-plan-card-meta">
-        <span>
-          <CalendarDays size={14} />
-          {displayDate(plan.periodStart, locale)} – {displayDate(plan.periodEnd, locale)}
-        </span>
-        <span>
-          <ClipboardList size={14} />
-          {plan.summary.total} {t('công việc', 'tasks')}
-        </span>
-        <span>
-          <Users size={14} />
-          {teamSize} {t('thành viên', 'members')}
-        </span>
-      </div>
-      <div className="leader-plan-progress">
-        <div>
-          <span>{t('Tiến độ hoàn thành', 'Completion progress')}</span>
-          <strong>
-            {plan.summary.completed}/{plan.summary.total}
-            <span>{plan.summary.completionRate}%</span>
-          </strong>
-        </div>
-        <div
-          className="leader-plan-progress-track"
-          role="progressbar"
-          aria-label={t('Tiến độ kế hoạch', 'Plan progress')}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={plan.summary.completionRate}
-        >
-          <span style={{ width: `${plan.summary.completionRate}%` }} />
-        </div>
-        <div className="leader-plan-progress-stats">
-          <span>
-            <i className="stat-completed" />
-            {plan.summary.completed} {t('hoàn thành', 'done')}
-          </span>
-          <span>
-            <i className="stat-active" />
-            {plan.summary.inProgress} {t('đang thực hiện', 'in progress')}
-          </span>
-          {plan.summary.overdue > 0 && (
-            <span className="is-late">
-              <i className="stat-overdue" />
-              {plan.summary.overdue} {t('quá hạn', 'overdue')}
-            </span>
-          )}
-        </div>
-      </div>
-      <footer>
-        <span className="leader-plan-owner">
-          <span className="leader-plans-avatar" aria-hidden="true">
-            {initialsFor(plan.leaderName)}
-          </span>
-          <span>
-            <small>{t('PHỤ TRÁCH', 'OWNER')}</small>
-            <strong>{plan.leaderName}</strong>
-          </span>
-        </span>
-        <button type="button" className="leader-plans-text-button" onClick={onHistory}>
-          {t('Lịch sử', 'History')}
-        </button>
-      </footer>
-    </article>
-  )
-}
-
-function TaskCard({
-  task,
-  locale,
-  t,
-}: {
-  task: EmployeeTask
-  locale: string
-  t: (vi: string, en: string) => string
-}) {
-  const overdue = isOverdue(task)
-  return (
-    <article className={`leader-plans-task-card ${overdue ? 'is-overdue' : ''}`}>
-      <div className="leader-plans-task-card-top">
-        {task.priority && (
-          <span className={`leader-plan-priority priority-${task.priority}`}>
-            {t(priorityNames[task.priority][0], priorityNames[task.priority][1])}
-          </span>
-        )}
-        {overdue && <span className="leader-plans-overdue-tag">{t('Quá hạn', 'Overdue')}</span>}
-      </div>
-      <h4>{task.jobTitle}</h4>
-      <p className="leader-plans-task-plan">{task.planTitle}</p>
-      {task.reportNote && <p className="leader-plans-task-note">{task.reportNote}</p>}
-      <footer>
-        <span className="leader-plans-task-assignee">
-          <span className="leader-plans-avatar" aria-hidden="true">
-            {initialsFor(task.assigneeName)}
-          </span>
-          {task.assigneeName}
-        </span>
-        <span className={overdue ? 'is-late' : ''}>
-          <Clock3 size={13} />
-          {task.dueAt ? displayDate(task.dueAt, locale) : '—'}
-        </span>
-      </footer>
-    </article>
-  )
-}
-
-function TaskRow({
-  task,
-  locale,
-  t,
-}: {
-  task: EmployeeTask
-  locale: string
-  t: (vi: string, en: string) => string
-}) {
-  const overdue = isOverdue(task)
-  return (
-    <tr className={overdue ? 'is-overdue' : ''}>
-      <td>
-        <strong>{task.jobTitle}</strong>
-        {task.reportNote && <small>{task.reportNote}</small>}
-      </td>
-      <td>
-        <span className="leader-plans-table-assignee">
-          <span className="leader-plans-avatar" aria-hidden="true">
-            {initialsFor(task.assigneeName)}
-          </span>
-          {task.assigneeName}
-        </span>
-      </td>
-      <td>{task.planTitle}</td>
-      <td>
-        <span className={`leader-plans-table-due ${overdue ? 'is-late' : ''}`}>
-          {overdue && <AlertTriangle size={13} />}
-          {task.dueAt ? displayDate(task.dueAt, locale) : '—'}
-        </span>
-      </td>
-      <td>
-        {task.priority ? (
-          <span className={`leader-plan-priority priority-${task.priority}`}>
-            {t(priorityNames[task.priority][0], priorityNames[task.priority][1])}
-          </span>
-        ) : (
-          '—'
-        )}
-      </td>
-      <td>
-        <span className={`leader-plan-status status-${task.status}`}>
-          {t(statusNames[task.status][0], statusNames[task.status][1])}
-        </span>
-      </td>
-    </tr>
   )
 }

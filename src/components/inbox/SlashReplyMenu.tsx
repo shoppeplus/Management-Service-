@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { QUICK_REPLIES } from '../../modules/inbox/domain'
+import { QUICK_REPLIES } from '../../lib/inboxReplies'
 import { useI18n } from '../../i18n'
 
 interface SlashReplyMenuProps {

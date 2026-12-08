@@ -20,7 +20,7 @@ const parse = (schema, input, message) => {
 
 const settingsSchema = z
   .object({
-    mode: z.enum(['off', 'copilot', 'auto_reply']),
+    mode: z.enum(['off', 'auto_reply']),
     knowledgeBase: z.string().trim().max(12000),
   })
   .strict()
@@ -45,5 +45,11 @@ export const parseEmptyAssistantInput = (input) =>
 export function parseConversationId(value) {
   const result = id.safeParse(value)
   if (!result.success) fail(400, 'INVALID_PATH', 'Mã hội thoại không hợp lệ.')
+  return result.data
+}
+
+export function parseEscalationId(value) {
+  const result = id.safeParse(value)
+  if (!result.success) fail(400, 'INVALID_PATH', 'Mã bàn giao không hợp lệ.')
   return result.data
 }

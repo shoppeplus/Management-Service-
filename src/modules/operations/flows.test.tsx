@@ -65,6 +65,41 @@ const dialog = (name: string) => within(screen.getByRole('dialog', { name }))
 const detail = (name: string) => within(screen.getByRole('complementary', { name }))
 
 describe('Connected sales operations', () => {
+  it('shows a ticket customer after reload when the inbox has no conversation for them', async () => {
+    const inbox = await inboxService.load()
+    const customer = inbox.customers[0]
+    const data = await operationsService.createTicket({
+      customerId: customer.id,
+      orderId: null,
+      conversationId: null,
+      subject: 'Customer without conversation',
+      description: 'Support request created manually.',
+      category: 'other',
+      priority: 'normal',
+      assigneeId: null,
+    })
+    const ticket = data.tickets.find((item) => item.subject === 'Customer without conversation')!
+    const withSummary = {
+      ...data,
+      tickets: data.tickets.map((item) =>
+        item.id === ticket.id
+          ? Object.assign(item, {
+              customer: { id: customer.id, name: customer.name, phone: customer.phone },
+            })
+          : item,
+      ),
+    }
+    vi.spyOn(operationsService, 'load').mockResolvedValue(withSummary)
+    vi.spyOn(inboxService, 'load').mockResolvedValue({
+      ...inbox,
+      customers: inbox.customers.filter((item) => item.id !== customer.id),
+    })
+
+    await openModule('/care', 'Resolve every customer request')
+
+    expect(screen.getByText(customer.name)).toBeInTheDocument()
+  })
+
   it('creates a customer, reserves order stock and completes a Demo COD delivery across modules', async () => {
     const before = await operationsService.load()
     const product = before.products.find((item) => item.stock > 2)!

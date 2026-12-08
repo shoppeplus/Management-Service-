@@ -2,7 +2,10 @@ import { AlertTriangle, CheckCircle2, CircleHelp } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { APP_MODE } from '../../services/inboxService'
 import type { Channel, ChannelConnection } from '../../types/inbox'
-import type { IntegrationProvider, IntegrationSettingsStatus } from '../../modules/settings/service'
+import type {
+  IntegrationProvider,
+  IntegrationSettingsStatus,
+} from '../../services/integrationSettings'
 
 export type MarketplaceProvider = 'shopee' | 'lazada' | 'tiktokshop'
 export type MarketplaceDraft = Record<string, string>

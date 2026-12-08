@@ -63,6 +63,9 @@ describe('TikTok multi-shop management & webhook verification (Task 2)', () => {
     expect(publicShops).toHaveLength(3)
     expect(JSON.stringify(publicShops)).not.toContain('tt-demo-secret')
     expect(JSON.stringify(publicShops)).not.toContain('tt-demo-token')
+    expect(
+      DEFAULT_TIKTOK_SHOPS.every((shop) => !shop.appKey && !shop.appSecret && !shop.accessToken),
+    ).toBe(true)
   })
 
   it('filters TikTok shops according to F0 / F1 / F2 account scope', () => {
@@ -81,10 +84,11 @@ describe('TikTok multi-shop management & webhook verification (Task 2)', () => {
   })
 
   it('generates account-specific HMAC-SHA256 signatures and verifies webhooks', () => {
+    const webhookShops = [{ ...DEFAULT_TIKTOK_SHOPS[0], appSecret: 'test-only-secret' }]
     const rawBody = '{"type":"ORDER_STATUS_CHANGE","shop_id":"tiktok-shop-01"}'
     const params = { app_key: 'tt-demo-key-01', timestamp: '1700000000' }
     const signature = generateTikTokSignature(
-      'tt-demo-secret-01',
+      'test-only-secret',
       '/api/webhooks/tiktok',
       params,
       rawBody,
@@ -93,7 +97,7 @@ describe('TikTok multi-shop management & webhook verification (Task 2)', () => {
 
     expect(
       verifyTikTokWebhookSignature({
-        shops: DEFAULT_TIKTOK_SHOPS,
+        shops: webhookShops,
         shopId: 'tiktok-shop-01',
         params,
         rawBody,
@@ -103,7 +107,7 @@ describe('TikTok multi-shop management & webhook verification (Task 2)', () => {
 
     expect(
       verifyTikTokWebhookSignature({
-        shops: DEFAULT_TIKTOK_SHOPS,
+        shops: [{ ...webhookShops[0], shopId: 'tiktok-shop-02', appSecret: 'another-test-secret' }],
         shopId: 'tiktok-shop-02',
         params,
         rawBody,
@@ -174,11 +178,18 @@ describe('Product category tree & Inbox conversation filtering (Task 1)', () => 
           membership: 'Gold',
           location: 'TP.HCM',
           avatarColor: '#eadad2',
+          firstInboundAt: null,
+          tenure: 'unknown',
+          daysSinceFirstInbound: null,
+          potentialStatus: 'unrated',
+          potentialUpdatedBy: null,
+          potentialUpdatedAt: null,
         },
       ],
       conversations: [conv1, conv2],
       agents: [],
       teams: [],
+      newCustomerWindowDays: 14,
     }
 
     expect(matchesCategoryFilter(conv1, 'Mỹ phẩm')).toBe(true)

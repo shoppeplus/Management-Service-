@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import { useI18n } from '../i18n'
 import { operationLabel } from '../lib/operationLabels'
 import { dateTime } from '../lib/operationDomain'
-import type { AuditEvent } from '../modules/operations/types'
+import type { AuditEvent } from '../types/operations'
 
 export function ModulePageHeader({
   eyebrow,

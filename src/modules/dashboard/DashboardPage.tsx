@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { DashboardStockPanel } from './ui/summary/DashboardStockPanel'
+import { DashboardHeading } from './ui/summary/DashboardHeading'
 import {
-  ArrowRight,
   ArrowUpRight,
   CalendarDays,
   CheckCheck,
@@ -10,251 +10,48 @@ import {
   Headphones,
   ListChecks,
   Package,
-  Plus,
-  RefreshCw,
   ShoppingBag,
   Sparkles,
   Truck,
-  Wallet,
   X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import EmployeeOverviewPanel from '../../components/EmployeeOverviewPanel'
-import { useI18n } from '../../i18n'
-import { APP_MODE } from '../../services/inboxService'
-import { useOperations } from '../../lib/operationsContext'
-import { dateTime, money } from '../../lib/operationDomain'
+import { EmployeeOverviewPanel } from '../employee-overview/service'
+import { money } from '../../lib/operationDomain'
 import { operationLabel } from '../../lib/operationLabels'
-import { operationsErrorMessage } from '../operations/service'
-import { StatusBadge } from '../../components/OperationsUI'
-import { canAccessModule, useAppAccess } from '../../lib/access'
-import { buildDashboard } from '../../lib/dashboardMetrics'
-import type { DashboardPeriod } from '../../lib/dashboardMetrics'
-import {
-  PRODUCT_CATEGORY_TREE,
-  formatVndInteger,
-  productCategoryTreeFromProducts,
-} from '../../lib/productCategories'
-import {
-  filterScopedCategoryTree,
-  isConversationInCategoryScope,
-  useUserCategoryScope,
-} from '../../lib/useUserCategoryScope'
-import { filterDashboardOperations } from './domain'
+import { canAccessModule } from '../../lib/access'
+import { formatVndInteger } from '../../lib/productCategories'
 import './dashboard.css'
-
 import { Comparison, NoData, Panel, TrendChart } from './ui/DashboardCharts'
+import { useDashboardPageModel } from './ui/summary/useDashboardPageModel'
+import { renderDashboardOrders } from './ui/summary/renderDashboardOrders'
 
 export default function DashboardPage() {
-  const { inbox, data, refresh, notify, busy } = useOperations()
-  const { t, locale } = useI18n()
-  const access = useAppAccess()
-  const categoryScope = useUserCategoryScope()
-  const categoryTree = useMemo(
-    () =>
-      APP_MODE === 'live' ? productCategoryTreeFromProducts(data.products) : PRODUCT_CATEGORY_TREE,
-    [data.products],
-  )
-  const visibleCategoryTree = useMemo(
-    () => filterScopedCategoryTree(categoryTree, categoryScope),
-    [categoryScope, categoryTree],
-  )
-  const scopedInbox = useMemo(() => {
-    if (categoryScope.isTenantWide) return inbox
-    return {
-      ...inbox,
-      conversations: inbox.conversations.filter((conv) =>
-        isConversationInCategoryScope(conv, categoryScope, categoryTree),
-      ),
-    }
-  }, [categoryScope, categoryTree, inbox])
-  const scopedData = useMemo(
-    () =>
-      filterDashboardOperations(data, {
-        isTenantWide: categoryScope.isTenantWide,
-        categories: categoryScope.categories,
-        userIds: categoryScope.userIds,
-        conversationIds: scopedInbox.conversations.map((conversation) => conversation.id),
-        customerIds: [
-          ...new Set(scopedInbox.conversations.map((conversation) => conversation.customerId)),
-        ],
-      }),
-    [categoryScope, data, scopedInbox],
-  )
-  const categorySummaries = useMemo(() => {
-    const summaryTree =
-      APP_MODE === 'live'
-        ? productCategoryTreeFromProducts(scopedData.products)
-        : visibleCategoryTree
-    return summaryTree.map((category) => ({
-      id: category.id,
-      name: category.name,
-      englishName: category.englishName,
-      subcategories: category.children.map((child) => ({
-        name: child.name,
-        englishName: child.englishName,
-      })),
-      products: category.products.map((product) => ({
-        id: product.id,
-        name: product.name,
-        sku: product.sku,
-        price: product.priceVnd,
-      })),
-    }))
-  }, [scopedData.products, visibleCategoryTree])
-  const [days, setDays] = useState<DashboardPeriod>(30)
-  const [now, setNow] = useState(() => new Date())
-  const [updatedAt, setUpdatedAt] = useState(() => new Date())
-  const [refreshing, setRefreshing] = useState(false)
-  const [refreshError, setRefreshError] = useState('')
-  const refreshLock = useRef(false)
-  const mounted = useRef(true)
-  useEffect(() => {
-    mounted.current = true
-    const timer = setInterval(() => setNow(new Date()), 60_000)
-    return () => {
-      mounted.current = false
-      clearInterval(timer)
-    }
-  }, [])
-  const overview = useMemo(
-    () => buildDashboard(scopedInbox, scopedData, days, now),
-    [scopedInbox, scopedData, days, now],
-  )
-  const count = (value: number) => value.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB')
-  const displayDate = (value: string) =>
-    new Date(`${value}T12:00:00`).toLocaleDateString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    })
-  const customers = new Map(inbox.customers.map((customer) => [customer.id, customer]))
-  const reload = async () => {
-    if (refreshLock.current || busy) return
-    refreshLock.current = true
-    setRefreshing(true)
-    setRefreshError('')
-    try {
-      await refresh()
-      if (mounted.current) {
-        const current = new Date()
-        setNow(current)
-        setUpdatedAt(current)
-        notify(t('Đã cập nhật số liệu tổng quan.', 'Overview updated.'))
-      }
-    } catch (cause) {
-      if (mounted.current) {
-        const message = operationsErrorMessage(cause, locale)
-        setRefreshError(message)
-        notify(message, 'error')
-      }
-    } finally {
-      refreshLock.current = false
-      if (mounted.current) setRefreshing(false)
-    }
-  }
-  const metrics = [
-    {
-      key: 'orderValue' as const,
-      title: t('Giá trị đơn hợp lệ', 'Eligible order value'),
-      hint: t('Không gồm đơn hủy hoặc hoàn', 'Excludes cancelled / returned'),
-      icon: Wallet,
-      tone: 'purple',
-      formatter: (value: number) => money(value, locale),
-    },
-    {
-      key: 'orderCount' as const,
-      title: t('Đơn hàng được tạo', 'Orders created'),
-      hint: t('Tất cả trạng thái trong kỳ', 'All statuses in the period'),
-      icon: ShoppingBag,
-      tone: 'blue',
-      formatter: count,
-    },
-  ]
-  const workload = [
-    {
-      label: t('Đơn cần xử lý', 'Orders to process'),
-      value: overview.workload.ordersToProcess,
-      detail: t('Nháp, xác nhận và đóng gói', 'Draft, confirmed and packing'),
-      icon: ShoppingBag,
-      href: '/orders',
-      module: 'Orders',
-      tone: 'blue',
-    },
-    {
-      label: t('Yêu cầu chăm sóc', 'Open support requests'),
-      value: overview.workload.openTickets,
-      detail: t(
-        `${overview.workload.overdueTickets} yêu cầu quá hạn`,
-        `${overview.workload.overdueTickets} overdue requests`,
-      ),
-      icon: Headphones,
-      href: '/care',
-      module: 'Customer Care',
-      tone: 'amber',
-    },
-    {
-      label: t('Vận chuyển gặp sự cố', 'Delivery exceptions'),
-      value: overview.workload.shipmentExceptions,
-      detail: t('Cần kiểm tra và liên hệ khách', 'Review and contact the customer'),
-      icon: Truck,
-      href: '/logistics',
-      module: 'Logistics',
-      tone: 'red',
-    },
-  ]
-  const visibleWorkload = workload.filter(({ module }) => canAccessModule(module, access))
-  const visibleAttention = overview.attention.filter(
-    (item) =>
-      item.kind !== 'conversation' &&
-      canAccessModule(item.kind === 'ticket' ? 'Customer Care' : 'Logistics', access),
-  )
-  const attentionLabels = {
-    overdue: t('Quá hạn', 'Overdue'),
-    urgent: t('Khẩn cấp', 'Urgent'),
-    unread: t('Chưa đọc', 'Unread'),
-    exception: t('Sự cố giao hàng', 'Delivery exception'),
-  }
-  const orderStatusTotal = overview.orderStatuses.reduce((sum, item) => sum + item.count, 0)
-  const maximumQuantity = Math.max(1, ...overview.topProducts.map((product) => product.quantity))
-
+  const model = useDashboardPageModel()
+  const {
+    t,
+    locale,
+    access,
+    categoryScope,
+    categorySummaries,
+    days,
+    setDays,
+    updatedAt,
+    refreshError,
+    setRefreshError,
+    overview,
+    count,
+    displayDate,
+    metrics,
+    visibleWorkload,
+    visibleAttention,
+    attentionLabels,
+    orderStatusTotal,
+    maximumQuantity,
+  } = model
   return (
     <main className="dashboard-page" aria-label={t('Tổng quan kinh doanh', 'Business overview')}>
-      <header className="dashboard-heading">
-        <div>
-          <span className="dashboard-eyebrow">
-            <span />
-            {t('KHÔNG GIAN KINH DOANH', 'BUSINESS WORKSPACE')}
-          </span>
-          <h1>
-            {t('Tổng quan', 'Overview')}
-            <span className="dashboard-heading-dot">.</span>
-          </h1>
-          <p>
-            {t(
-              'Một góc nhìn rõ ràng để bắt đầu ngày làm việc.',
-              'A clear view of your business, ready for the day ahead.',
-            )}
-          </p>
-        </div>
-        <div className="dashboard-heading-actions">
-          <button
-            type="button"
-            className="dashboard-refresh"
-            disabled={refreshing || busy}
-            onClick={() => void reload()}
-          >
-            <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
-            {refreshing ? t('Đang cập nhật', 'Refreshing') : t('Làm mới', 'Refresh')}
-          </button>
-          {canAccessModule('Orders', access) && (
-            <Link to="/orders?create=1" className="button button-primary">
-              <Plus size={16} />
-              {t('Tạo đơn hàng', 'Create order')}
-            </Link>
-          )}
-        </div>
-      </header>
+      <DashboardHeading model={model} />
       {categoryScope.error && (
         <div className="dashboard-refresh-error" role="alert">
           {t(
@@ -436,84 +233,7 @@ export default function DashboardPage() {
       </div>
       {canAccessModule('Orders', access) && (
         <div className="dashboard-orders-grid">
-          <Panel
-            title={t('Đơn hàng gần đây', 'Recent orders')}
-            description={t(
-              'Những đơn mới nhất trong kỳ đã chọn.',
-              'The latest orders created in the selected period.',
-            )}
-            className="dashboard-orders"
-            action={
-              <Link className="dashboard-text-link" to="/orders">
-                {t('Tất cả đơn', 'All orders')}
-                <ArrowRight size={14} />
-              </Link>
-            }
-          >
-            {overview.orders.length ? (
-              <div className="dashboard-table-scroll">
-                <table>
-                  <caption className="visually-hidden">
-                    {t('Đơn hàng gần đây trong kỳ', 'Recent orders in this period')}
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">{t('Đơn hàng / Khách hàng', 'Order / Customer')}</th>
-                      <th scope="col">{t('Ngày tạo', 'Created')}</th>
-                      <th scope="col">{t('Trạng thái', 'Status')}</th>
-                      <th scope="col">{t('Thanh toán', 'Payment')}</th>
-                      <th scope="col">{t('Tổng tiền', 'Total')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {overview.orders.map((order) => (
-                      <tr key={order.id}>
-                        <td>
-                          <Link
-                            className="dashboard-order-number"
-                            to={`/orders?id=${encodeURIComponent(order.id)}`}
-                          >
-                            {order.number}
-                            <ArrowUpRight size={12} />
-                          </Link>
-                          {canAccessModule('CRM', access) ? (
-                            <Link
-                              className="dashboard-order-customer"
-                              to={`/customers?id=${encodeURIComponent(order.customerId)}`}
-                            >
-                              {customers.get(order.customerId)?.name || order.recipientName}
-                            </Link>
-                          ) : (
-                            <span className="dashboard-order-customer">
-                              {customers.get(order.customerId)?.name || order.recipientName}
-                            </span>
-                          )}
-                        </td>
-                        <td className="dashboard-nowrap">
-                          <time dateTime={order.createdAt}>
-                            {dateTime(order.createdAt, locale)}
-                          </time>
-                        </td>
-                        <td>
-                          <StatusBadge value={order.status} />
-                        </td>
-                        <td>
-                          <span className={`dashboard-payment is-${order.paymentStatus}`}>
-                            {operationLabel(order.paymentStatus, locale)}
-                          </span>
-                        </td>
-                        <td className="dashboard-order-total">{money(order.total, locale)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <NoData icon={ShoppingBag}>
-                {t('Chưa có đơn hàng trong kỳ này.', 'No orders created in this period.')}
-              </NoData>
-            )}
-          </Panel>
+          {renderDashboardOrders(model)}
           <Panel
             title={t('Trạng thái đơn hàng', 'Order breakdown')}
             description={t('Các đơn được tạo trong kỳ.', 'Orders created in the selected period.')}
@@ -651,69 +371,7 @@ export default function DashboardPage() {
           </Panel>
         )}
       </div>
-      {canAccessModule('Inventory', access) && (
-        <Panel
-          title={t('Lưu ý tồn kho', 'Stock watch')}
-          description={t(
-            'Sản phẩm còn tối đa 10 đơn vị ở thời điểm hiện tại.',
-            'Products with 10 or fewer units currently in stock.',
-          )}
-          className="dashboard-stock"
-          action={
-            <span
-              className={`dashboard-stock-count ${overview.workload.lowStockProducts.length ? 'has-items' : ''}`}
-            >
-              <Package size={15} />
-              {overview.workload.lowStockProducts.length} {t('sản phẩm', 'products')}
-            </span>
-          }
-        >
-          {overview.workload.lowStockProducts.length ? (
-            <>
-              <div className="dashboard-stock-grid">
-                {overview.workload.lowStockProducts.slice(0, 6).map((product) => (
-                  <article key={product.id}>
-                    <span
-                      className={`dashboard-stock-indicator ${product.stock === 0 ? 'is-empty' : ''}`}
-                    >
-                      <Package size={18} />
-                    </span>
-                    <div>
-                      <strong>{product.name}</strong>
-                      <small>{product.sku}</small>
-                    </div>
-                    <span
-                      className={`dashboard-stock-value ${product.stock === 0 ? 'is-empty' : ''}`}
-                    >
-                      {product.stock === 0
-                        ? t('Hết hàng', 'Out of stock')
-                        : `${product.stock} ${product.unit || t('đơn vị', 'units')}`}
-                    </span>
-                  </article>
-                ))}
-              </div>
-              {overview.workload.lowStockProducts.length > 6 && (
-                <p className="dashboard-panel-note">
-                  {t(
-                    `Và ${overview.workload.lowStockProducts.length - 6} sản phẩm khác cần kiểm tra tồn kho.`,
-                    `And ${overview.workload.lowStockProducts.length - 6} more products need a stock check.`,
-                  )}
-                </p>
-              )}
-            </>
-          ) : (
-            <div className="dashboard-stock-clear">
-              <CheckCheck size={19} />
-              <span>
-                {t(
-                  'Tồn kho đang ổn định. Chưa có sản phẩm ở mức cảnh báo.',
-                  'Stock looks healthy. No products are below the alert threshold.',
-                )}
-              </span>
-            </div>
-          )}
-        </Panel>
-      )}
+      {canAccessModule('Inventory', access) && <DashboardStockPanel model={model} />}
       <footer className="dashboard-page-footer">
         <span>
           <span />

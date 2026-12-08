@@ -3,10 +3,157 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { openDatabase } from './database.mjs'
 
+function withDatabaseEnvironment(nodeEnv, work, allowSqlite = false) {
+  const previous = {
+    nodeEnv: process.env.NODE_ENV,
+    databaseUrl: process.env.DATABASE_URL,
+    allowSqlite: process.env.ALLOW_SQLITE_IN_PRODUCTION,
+  }
+  process.env.NODE_ENV = nodeEnv
+  delete process.env.DATABASE_URL
+  delete process.env.ALLOW_SQLITE_IN_PRODUCTION
+  if (allowSqlite) process.env.ALLOW_SQLITE_IN_PRODUCTION = 'true'
+  try {
+    return work()
+  } finally {
+    if (previous.nodeEnv === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = previous.nodeEnv
+    if (previous.databaseUrl === undefined) delete process.env.DATABASE_URL
+    else process.env.DATABASE_URL = previous.databaseUrl
+    if (previous.allowSqlite === undefined) delete process.env.ALLOW_SQLITE_IN_PRODUCTION
+    else process.env.ALLOW_SQLITE_IN_PRODUCTION = previous.allowSqlite
+  }
+}
+
 describe('Inventory schema upgrades', () => {
+  it('blocks SQLite startup in production until PostgreSQL is configured', () => {
+    withDatabaseEnvironment('production', () => {
+      expect(() => openDatabase()).toThrow(
+        'Production startup blocked: PostgreSQL is required for staging/production',
+      )
+    })
+  })
+
+  it('blocks SQLite startup in staging until PostgreSQL is configured', () => {
+    withDatabaseEnvironment('staging', () => {
+      expect(() => openDatabase()).toThrow(
+        'Production startup blocked: PostgreSQL is required for staging/production',
+      )
+    })
+  })
+
+  it('allows production SQLite when the single-node environment flag is enabled', () => {
+    withDatabaseEnvironment(
+      'production',
+      () => {
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const db = openDatabase()
+        try {
+          expect(db.prepare('SELECT 1 AS ready').get()).toEqual({ ready: 1 })
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining('Single-Node SQLite Volume'))
+        } finally {
+          db.close()
+          warning.mockRestore()
+        }
+      },
+      true,
+    )
+  })
+
+  it('allows production SQLite when explicitly enabled in options', () => {
+    withDatabaseEnvironment('production', () => {
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const db = openDatabase(':memory:', { allowSqliteInProduction: true })
+      try {
+        expect(db.prepare('SELECT 1 AS ready').get()).toEqual({ ready: 1 })
+        expect(warning).toHaveBeenCalledWith(expect.stringContaining('Single-Node SQLite Volume'))
+      } finally {
+        db.close()
+        warning.mockRestore()
+      }
+    })
+  })
+
+  it('backfills first inbound timestamps while preserving customer profiles', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'customer-classification-upgrade-'))
+    const path = join(directory, 'inventory.sqlite')
+    let db = new DatabaseSync(path)
+    try {
+      db.exec(`PRAGMA foreign_keys=ON;
+        CREATE TABLE schema_migrations(version TEXT PRIMARY KEY,checksum TEXT NOT NULL,applied_at TEXT NOT NULL);`)
+      const migrations = readdirSync(new URL('./migrations/', import.meta.url))
+        .filter((file) => /^\d+.*\.sql$/.test(file) && file < '034_customer_classification.sql')
+        .sort()
+      for (const file of migrations) {
+        const sql = readFileSync(new URL(`./migrations/${file}`, import.meta.url), 'utf8')
+        const foreignKeysOff = /^\s*PRAGMA foreign_keys\s*=\s*OFF\s*;/i.test(sql)
+        if (foreignKeysOff) db.exec('PRAGMA foreign_keys=OFF')
+        try {
+          db.exec('BEGIN IMMEDIATE')
+          db.exec(sql)
+          db.prepare('INSERT INTO schema_migrations VALUES(?,?,?)').run(
+            file,
+            createHash('sha256').update(sql).digest('hex'),
+            '2026-01-01T00:00:00.000Z',
+          )
+          db.exec('COMMIT')
+          if (foreignKeysOff && db.prepare('PRAGMA foreign_key_check').all().length)
+            throw new Error(`Foreign key check failed after migration: ${file}`)
+        } catch (error) {
+          db.exec('ROLLBACK')
+          throw error
+        } finally {
+          if (foreignKeysOff) db.exec('PRAGMA foreign_keys=ON')
+        }
+      }
+      db.exec(`
+        INSERT INTO tenants(id,name,created_at) VALUES('tenant-a','Tenant A','2026-01-01T00:00:00.000Z');
+        INSERT INTO users(id,tenant_id,name,role) VALUES('owner-a','tenant-a','Owner','owner');
+        INSERT INTO customers(id,tenant_id,name,created_at,updated_at)
+          VALUES('customer-a','tenant-a','Customer','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');
+        INSERT INTO customer_profiles(tenant_id,customer_id,status,source,created_at,updated_at)
+          VALUES('tenant-a','customer-a','active','manual','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');
+        INSERT INTO conversations(
+          id,tenant_id,customer_id,channel,subject,last_message_at,due_at,created_at,updated_at
+        ) VALUES('conversation-a','tenant-a','customer-a','livechat','Customer chat',
+          '2026-01-03T00:00:00.000Z','2026-01-04T00:00:00.000Z',
+          '2026-01-02T00:00:00.000Z','2026-01-03T00:00:00.000Z');
+        INSERT INTO messages(id,tenant_id,conversation_id,type,text,sent_at,created_at)
+          VALUES('outgoing-a','tenant-a','conversation-a','outgoing','Reply',
+            '2026-01-02T00:00:00.000Z','2026-01-02T00:00:00.000Z');
+        INSERT INTO messages(id,tenant_id,conversation_id,type,text,sent_at,created_at)
+          VALUES('incoming-later','tenant-a','conversation-a','incoming','Later',
+            '2026-01-03T00:00:00.000Z','2026-01-03T00:00:00.000Z');
+        INSERT INTO messages(id,tenant_id,conversation_id,type,text,sent_at,created_at)
+          VALUES('incoming-earlier','tenant-a','conversation-a','incoming','Earlier',
+            '2026-01-02T12:00:00.000Z','2026-01-03T00:00:00.000Z');
+      `)
+      db.close()
+      db = openDatabase(path)
+
+      expect(
+        db
+          .prepare(
+            `SELECT status,source,first_inbound_at,potential_status
+             FROM customer_profiles WHERE tenant_id=? AND customer_id=?`,
+          )
+          .get('tenant-a', 'customer-a'),
+      ).toEqual({
+        status: 'active',
+        source: 'manual',
+        first_inbound_at: '2026-01-02T12:00:00.000Z',
+        potential_status: 'unrated',
+      })
+      expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+    } finally {
+      db.close()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('removes legacy SerpAPI credentials when upgrading', () => {
     const directory = mkdtempSync(join(tmpdir(), 'integration-upgrade-'))
     const path = join(directory, 'inventory.sqlite')

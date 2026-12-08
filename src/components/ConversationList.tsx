@@ -20,6 +20,7 @@ import { isConversationInCategoryScope, useUserCategoryScope } from '../lib/useU
 import { APP_MODE } from '../services/inboxService'
 import { ConversationCategoryBadge, InboxCategoryDrawer } from './InboxCategoryDrawer'
 import { Avatar } from './shared'
+import { CustomerClassificationBadges } from './CustomerClassification'
 import { useI18n } from '../i18n'
 
 const mailboxViews: InboxView[] =
@@ -149,7 +150,9 @@ export function ConversationList({
     Number(filters.channel !== 'all') +
     Number(filters.assignee !== 'all') +
     Number(currentCategory !== 'all') +
-    Number(currentShopId !== 'all')
+    Number(currentShopId !== 'all') +
+    Number(Boolean(filters.tenure && filters.tenure !== 'all')) +
+    Number(Boolean(filters.potentialStatus && filters.potentialStatus !== 'all'))
   const mailboxCount = (view: InboxView) =>
     scopedAllConversations.filter((conversation) => {
       if (view === 'archive') return conversation.status === 'closed'
@@ -337,6 +340,34 @@ export function ConversationList({
             </select>
           </label>
           <label>
+            {t('Phân loại khách', 'Customer tenure')}
+            <select
+              aria-label={t('Lọc theo khách mới hoặc khách cũ', 'Filter by customer tenure')}
+              value={filters.tenure ?? 'all'}
+              onChange={(e) => onFilters({ tenure: e.target.value as InboxFilters['tenure'] })}
+            >
+              <option value="all">{t('Tất cả khách hàng', 'All customers')}</option>
+              <option value="new">{t('Khách mới', 'New customers')}</option>
+              <option value="existing">{t('Khách cũ', 'Existing customers')}</option>
+              <option value="unknown">{t('Chưa inbox', 'No inbound yet')}</option>
+            </select>
+          </label>
+          <label>
+            {t('Tiềm năng', 'Potential')}
+            <select
+              aria-label={t('Lọc theo tiềm năng', 'Filter by potential')}
+              value={filters.potentialStatus ?? 'all'}
+              onChange={(e) =>
+                onFilters({ potentialStatus: e.target.value as InboxFilters['potentialStatus'] })
+              }
+            >
+              <option value="all">{t('Tất cả đánh giá', 'All ratings')}</option>
+              <option value="potential">{t('Tiềm năng', 'Potential')}</option>
+              <option value="non_potential">{t('Không tiềm năng', 'Not potential')}</option>
+              <option value="unrated">{t('Chưa đánh giá', 'Unrated')}</option>
+            </select>
+          </label>
+          <label>
             {t('Phụ trách', 'Assignee')}
             <select
               aria-label={t('Lọc theo nhân viên', 'Filter by assignee')}
@@ -466,6 +497,12 @@ export function ConversationItem({
           <strong>{customer.name}</strong>
           <time dateTime={c.lastMessageAt}>{formatTime(c.lastMessageAt, locale)}</time>
         </span>
+        <CustomerClassificationBadges
+          compact
+          firstInboundAt={customer.firstInboundAt}
+          potentialStatus={customer.potentialStatus}
+          windowDays={data.newCustomerWindowDays}
+        />
         <span className="last-message">
           {last?.type === 'outgoing'
             ? t('Bạn: ', 'You: ')

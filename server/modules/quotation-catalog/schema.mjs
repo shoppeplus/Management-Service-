@@ -9,7 +9,7 @@ const fail = (status, code, message) => {
 export const quotationCatalogFilterSchema = z
   .object({
     warehouseId: z
-      .string({ invalid_type_error: 'Mã kho không hợp lệ.' })
+      .string({ error: 'Mã kho không hợp lệ.' })
       .refine((v) => boundedText(v, 200), { message: 'Mã kho không hợp lệ.' })
       .optional(),
   })

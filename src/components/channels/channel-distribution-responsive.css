@@ -1,0 +1,56 @@
+@media (max-width: 900px) {
+  .channel-summary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .channel-distribution-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .channel-filter-groups {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .channel-assignment-filter select {
+    width: 100%;
+    max-width: none;
+  }
+
+  .channel-assignment-filter {
+    width: 100%;
+  }
+
+  .channel-card-header {
+    flex-wrap: wrap;
+  }
+
+  .channel-status-pill,
+  .channel-pending-pill {
+    margin-left: auto;
+  }
+
+  .channel-card-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .channel-card-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .channel-distribution-card,
+  .channel-category-pills > button,
+  .channel-person-row {
+    transition: none;
+  }
+
+  .channel-skeleton-card span {
+    animation: none;
+  }
+}

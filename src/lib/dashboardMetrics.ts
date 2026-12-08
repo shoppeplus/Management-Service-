@@ -1,11 +1,5 @@
 import type { Channel, Conversation, InboxData } from '../types/inbox'
-import type {
-  AuditEvent,
-  OperationsData,
-  Order,
-  OrderStatus,
-  Product,
-} from '../modules/operations/types'
+import type { AuditEvent, OperationsData, Order, OrderStatus, Product } from '../types/operations'
 
 export type DashboardPeriod = 7 | 30 | 90
 export type DashboardCustomRange = { start: string; end: string }

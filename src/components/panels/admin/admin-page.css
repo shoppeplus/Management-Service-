@@ -1,0 +1,57 @@
+@media (max-width: 760px) {
+  .admin-page .dashboard-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-departments,
+  .admin-lower-grid,
+  .admin-report-grid {
+    grid-template-columns: 1fr;
+  }
+  .admin-account-filters {
+    grid-template-columns: 1fr;
+  }
+  .admin-account-summary {
+    gap: 8px;
+    padding: 12px 12px 0;
+  }
+  .admin-account-summary article {
+    padding: 11px;
+  }
+  .admin-account-filters {
+    padding: 12px;
+  }
+  .admin-lower-grid,
+  .admin-report-grid {
+    gap: 12px;
+  }
+  .admin-report-table th,
+  .admin-report-table td {
+    padding: 9px 8px;
+  }
+  .admin-report-table th:first-child,
+  .admin-report-table td:first-child {
+    padding-left: 12px;
+  }
+}
+@media (max-width: 420px) {
+  .admin-page .dashboard-metrics {
+    grid-template-columns: 1fr;
+  }
+  .admin-custom-range {
+    width: 100%;
+    gap: 6px;
+  }
+  .admin-custom-range input {
+    width: auto;
+    flex: 1 1 0;
+    font-size: 11px;
+  }
+  .admin-custom-range button {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+  .admin-filter-bar .dashboard-updated {
+    width: 100%;
+    margin-left: 0;
+  }
+}

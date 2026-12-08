@@ -1,8 +1,10 @@
 import { createInboxAssistant } from './service.mjs'
+import { getFacebookMessengerService } from '../facebook-messenger/service.mjs'
 import {
   parseAssistantSettings,
   parseConversationAssistantSettings,
   parseConversationId,
+  parseEscalationId,
   parseEmptyAssistantInput,
 } from './schema.mjs'
 
@@ -20,15 +22,32 @@ function decodeConversationId(value) {
   }
 }
 
+function decodeEscalationId(value) {
+  try {
+    return parseEscalationId(decodeURIComponent(value))
+  } catch (error) {
+    if (error?.code === 'INVALID_PATH') throw error
+    const invalid = new Error('Đường dẫn mục bàn giao không hợp lệ.')
+    invalid.status = 400
+    invalid.code = 'INVALID_PATH'
+    throw invalid
+  }
+}
+
 const serviceCache = new WeakMap()
 
-const getAssistantService = (db, business, integrations) => {
+const getAssistantService = (db, business, integrations, facebookMessenger) => {
   const cached = serviceCache.get(db)
-  if (cached && cached.business === business && cached.integrations === integrations) {
+  if (
+    cached &&
+    cached.business === business &&
+    cached.integrations === integrations &&
+    cached.facebookMessenger === facebookMessenger
+  ) {
     return cached.instance
   }
-  const instance = createInboxAssistant(db, { business, integrations })
-  serviceCache.set(db, { business, integrations, instance })
+  const instance = createInboxAssistant(db, { business, integrations, facebookMessenger })
+  serviceCache.set(db, { business, integrations, facebookMessenger, instance })
   return instance
 }
 
@@ -39,15 +58,30 @@ export async function handleRoute({
   db,
   business,
   integrations,
+  facebookMessenger,
   readJson,
   send,
 }) {
   if (!url.pathname.startsWith(basePath)) return false
   const { method } = request
-  const assistant = getAssistantService(db, business, integrations)
+  const assistant = getAssistantService(
+    db,
+    business,
+    integrations,
+    facebookMessenger || getFacebookMessengerService(db),
+  )
 
   if (url.pathname === `${basePath}/escalations` && method === 'GET') {
     send(200, assistant.listEscalations(actor))
+    return true
+  }
+
+  const resolveEscalationMatch = url.pathname.match(
+    /^\/api\/v1\/inbox-assistant\/escalations\/([^/]+)\/resolve$/,
+  )
+  if (resolveEscalationMatch && method === 'POST') {
+    parseEmptyAssistantInput(await readJson())
+    send(200, assistant.resolveEscalation(actor, decodeEscalationId(resolveEscalationMatch[1])))
     return true
   }
 
@@ -62,6 +96,16 @@ export async function handleRoute({
     return true
   }
 
+  const suggestionMatch = url.pathname.match(
+    /^\/api\/v1\/inbox-assistant\/conversations\/([^/]+)\/suggestion$/,
+  )
+  if (suggestionMatch && method === 'POST') {
+    parseEmptyAssistantInput(await readJson())
+    const conversationId = decodeConversationId(suggestionMatch[1])
+    send(200, await assistant.suggestReply(actor, conversationId))
+    return true
+  }
+
   const settingsMatch = url.pathname.match(
     /^\/api\/v1\/inbox-assistant\/conversations\/([^/]+)\/settings$/,
   )
@@ -73,16 +117,6 @@ export async function handleRoute({
     const conversationId = decodeConversationId(settingsMatch[1])
     const input = parseConversationAssistantSettings(await readJson())
     send(200, assistant.setConversationEnabled(actor, conversationId, input))
-    return true
-  }
-
-  const copilotMatch = url.pathname.match(
-    /^\/api\/v1\/inbox-assistant\/conversations\/([^/]+)\/copilot$/,
-  )
-  if (copilotMatch && method === 'POST') {
-    const conversationId = decodeConversationId(copilotMatch[1])
-    parseEmptyAssistantInput(await readJson())
-    send(200, await assistant.generateSuggestion(actor, conversationId))
     return true
   }
 

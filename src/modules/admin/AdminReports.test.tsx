@@ -22,6 +22,12 @@ const inboxFixture = (): InboxData => ({
       membership: 'Standard',
       location: '',
       avatarColor: '#eee',
+      firstInboundAt: null,
+      tenure: 'unknown',
+      daysSinceFirstInbound: null,
+      potentialStatus: 'unrated',
+      potentialUpdatedBy: null,
+      potentialUpdatedAt: null,
     },
   ],
   agents: [{ id: 'agent-a', name: 'Agent A', initials: 'AA', color: '#eee' }],
@@ -62,6 +68,7 @@ const inboxFixture = (): InboxData => ({
       ],
     },
   ],
+  newCustomerWindowDays: 14,
 })
 
 const orderFixture = (patch: Partial<Order> = {}): Order => ({
@@ -113,6 +120,7 @@ const operationsFixture = (
   tickets: Ticket[] = [ticketFixture()],
 ): OperationsData => ({
   schemaVersion: 1,
+  newCustomerWindowDays: 14,
   customerProfiles: [],
   products: [],
   orders,

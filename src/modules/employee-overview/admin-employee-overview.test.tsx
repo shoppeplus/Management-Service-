@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import AdminEmployeeOverview from '../../components/AdminEmployeeOverview'
+import AdminEmployeeOverview from './ui/AdminEmployeeOverview'
 import { employeeOverviewService } from './service'
 import type { EmployeeOverview, EmployeeSummary } from './types'
 

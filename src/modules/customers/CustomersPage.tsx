@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   BadgeCheck,
@@ -29,15 +29,37 @@ import {
 } from '../../components/OperationsUI'
 import CustomerForm from './CustomerForm'
 import type { Customer } from '../../types/inbox'
+import {
+  classifyCustomerTenure,
+  MAX_NEW_CUSTOMER_WINDOW_DAYS,
+  MIN_NEW_CUSTOMER_WINDOW_DAYS,
+} from '../../lib/customerClassification'
+import type { CustomerPotentialStatus, CustomerTenure } from '../../lib/customerClassification'
+import { isAdministrator, useAppAccess } from '../../lib/access'
+import {
+  CustomerClassificationBadges,
+  CustomerPotentialControl,
+} from '../../components/CustomerClassification'
 
 export default function CustomersPage() {
   const { t, locale, label } = useI18n()
-  const { inbox, data, busy, run } = useOperations()
+  const { inbox, data, busy, run, service } = useOperations()
+  const access = useAppAccess()
   const [params, setParams] = useSearchParams()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('all')
   const [membership, setMembership] = useState('all')
   const [owner, setOwner] = useState('all')
+  const [tenure, setTenure] = useState<CustomerTenure | 'all'>('all')
+  const [potentialStatus, setPotentialStatus] = useState<CustomerPotentialStatus | 'all'>('all')
+  const [windowDaysDraft, setWindowDaysDraft] = useState(data.newCustomerWindowDays)
+  const [windowError, setWindowError] = useState('')
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => setWindowDaysDraft(data.newCustomerWindowDays), [data.newCustomerWindowDays])
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [form, setForm] = useState<Customer | 'new' | null>(null)
   const selected = inbox.customers.find((customer) => customer.id === params.get('id'))
   const profiles = new Map(data.customerProfiles.map((profile) => [profile.customerId, profile]))
@@ -46,6 +68,13 @@ export default function CustomersPage() {
     return (
       (status === 'all' || profile?.status === status) &&
       (membership === 'all' || customer.membership === membership) &&
+      (tenure === 'all' ||
+        classifyCustomerTenure(
+          customer.firstInboundAt,
+          new Date(now).toISOString(),
+          data.newCustomerWindowDays,
+        ).tenure === tenure) &&
+      (potentialStatus === 'all' || profile?.potentialStatus === potentialStatus) &&
       (owner === 'all' ||
         (owner === 'unassigned' ? !profile?.ownerId : profile?.ownerId === owner)) &&
       normalizeSearch(
@@ -65,6 +94,23 @@ export default function CustomersPage() {
     setStatus('all')
     setMembership('all')
     setOwner('all')
+    setTenure('all')
+    setPotentialStatus('all')
+  }
+  const canRatePotential =
+    access.permissions.includes('inbox.message') || access.permissions.includes('crm.manage')
+  const canConfigureWindow = isAdministrator(access)
+  const saveWindowDays = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setWindowError('')
+    try {
+      await run(
+        () => service.updateNewCustomerWindowDays(windowDaysDraft),
+        t('Đã lưu ngưỡng phân loại khách mới.', 'New-customer classification window saved.'),
+      )
+    } catch (cause) {
+      setWindowError(operationsErrorMessage(cause, locale))
+    }
   }
   const deliveredRevenue = data.orders
     .filter((order) => order.status === 'delivered')
@@ -113,6 +159,50 @@ export default function CustomersPage() {
           },
         ]}
       />
+      {canConfigureWindow && (
+        <section className="customer-classification-settings">
+          <div>
+            <h2>{t('Phân loại khách hàng', 'Customer classification')}</h2>
+            <p>
+              {t(
+                'Khách nhắn tin lần đầu trong khoảng này được tính là khách mới.',
+                'A first-time inbound message within this window marks a customer as new.',
+              )}
+            </p>
+          </div>
+          <form onSubmit={saveWindowDays}>
+            <label>
+              <span>{t('Ngưỡng khách mới (ngày)', 'New-customer window (days)')}</span>
+              <input
+                type="number"
+                min={MIN_NEW_CUSTOMER_WINDOW_DAYS}
+                max={MAX_NEW_CUSTOMER_WINDOW_DAYS}
+                step="1"
+                value={windowDaysDraft}
+                disabled={busy}
+                onChange={(event) => setWindowDaysDraft(Number(event.target.value))}
+              />
+            </label>
+            <button
+              className="button button-primary"
+              disabled={
+                busy ||
+                !Number.isSafeInteger(windowDaysDraft) ||
+                windowDaysDraft < MIN_NEW_CUSTOMER_WINDOW_DAYS ||
+                windowDaysDraft > MAX_NEW_CUSTOMER_WINDOW_DAYS ||
+                windowDaysDraft === data.newCustomerWindowDays
+              }
+            >
+              {t('Lưu ngưỡng', 'Save window')}
+            </button>
+          </form>
+          {windowError && (
+            <p className="ops-form-error" role="alert">
+              {windowError}
+            </p>
+          )}
+        </section>
+      )}
       <div className={`ops-split ${selected ? 'has-detail' : ''}`}>
         <section className="ops-card">
           <SearchToolbar
@@ -120,6 +210,30 @@ export default function CustomersPage() {
             onChange={setSearch}
             placeholder={t('Tìm tên, email, số điện thoại…', 'Search name, email, phone…')}
           >
+            <select
+              className="ops-filter-select"
+              aria-label={t('Lọc theo thời gian khách hàng', 'Filter customer tenure')}
+              value={tenure}
+              onChange={(e) => setTenure(e.target.value as CustomerTenure | 'all')}
+            >
+              <option value="all">{t('Tất cả thời gian', 'All tenures')}</option>
+              <option value="new">{t('Khách mới', 'New customers')}</option>
+              <option value="existing">{t('Khách cũ', 'Existing customers')}</option>
+              <option value="unknown">{t('Chưa inbox', 'No inbound yet')}</option>
+            </select>
+            <select
+              className="ops-filter-select"
+              aria-label={t('Lọc theo tiềm năng', 'Filter by potential')}
+              value={potentialStatus}
+              onChange={(e) =>
+                setPotentialStatus(e.target.value as CustomerPotentialStatus | 'all')
+              }
+            >
+              <option value="all">{t('Tất cả tiềm năng', 'All ratings')}</option>
+              <option value="potential">{t('Tiềm năng', 'Potential')}</option>
+              <option value="non_potential">{t('Không tiềm năng', 'Not potential')}</option>
+              <option value="unrated">{t('Chưa đánh giá', 'Unrated')}</option>
+            </select>
             <select
               className="ops-filter-select"
               aria-label={t('Lọc vòng đời khách hàng', 'Filter customer lifecycle')}
@@ -170,6 +284,7 @@ export default function CustomersPage() {
                 <thead>
                   <tr>
                     <th>{t('Khách hàng', 'Customer')}</th>
+                    <th>{t('Phân loại', 'Classification')}</th>
                     <th>{t('Liên hệ', 'Contact')}</th>
                     <th>{t('Vòng đời', 'Lifecycle')}</th>
                     <th>{t('Hạng thành viên', 'Membership')}</th>
@@ -204,6 +319,13 @@ export default function CustomersPage() {
                               </small>
                             </span>
                           </button>
+                        </td>
+                        <td>
+                          <CustomerClassificationBadges
+                            firstInboundAt={customer.firstInboundAt}
+                            potentialStatus={profile?.potentialStatus ?? customer.potentialStatus}
+                            windowDays={data.newCustomerWindowDays}
+                          />
                         </td>
                         <td>
                           <span>{customer.phone || '—'}</span>
@@ -246,6 +368,8 @@ export default function CustomersPage() {
             key={selected.id}
             customer={selected}
             profile={profiles.get(selected.id)}
+            newCustomerWindowDays={data.newCustomerWindowDays}
+            canRatePotential={canRatePotential}
             onClose={() => setParams({})}
             onEdit={() => setForm(selected)}
             run={run}
@@ -267,6 +391,8 @@ export default function CustomersPage() {
 function CustomerDrawer({
   customer,
   profile,
+  newCustomerWindowDays,
+  canRatePotential,
   onClose,
   onEdit,
   run,
@@ -274,6 +400,8 @@ function CustomerDrawer({
 }: {
   customer: Customer
   profile?: CustomerProfile
+  newCustomerWindowDays: number
+  canRatePotential: boolean
   onClose: () => void
   onEdit: () => void
   run: ReturnType<typeof useOperations>['run']
@@ -349,6 +477,23 @@ function CustomerDrawer({
           <p>{customer.company || t('Khách hàng cá nhân', 'Individual customer')}</p>
           <span className="membership-badge">{label(customer.membership)}</span>
         </div>
+        <CustomerClassificationBadges
+          firstInboundAt={customer.firstInboundAt}
+          potentialStatus={profile?.potentialStatus ?? customer.potentialStatus}
+          windowDays={newCustomerWindowDays}
+        />
+        {canRatePotential && (
+          <CustomerPotentialControl
+            value={profile?.potentialStatus ?? customer.potentialStatus}
+            disabled={busy}
+            onChange={(status) =>
+              void act(
+                () => service.updateCustomerPotential(customer.id, status),
+                t('Đã cập nhật đánh giá tiềm năng.', 'Customer potential rating updated.'),
+              )
+            }
+          />
+        )}
         <button
           className="icon-button"
           aria-label={t('Chỉnh sửa khách hàng', 'Edit customer')}

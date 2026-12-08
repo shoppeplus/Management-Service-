@@ -4,6 +4,8 @@ import type { Channel } from '../../types/inbox'
 import { useI18n } from '../../i18n'
 import { ChannelIcon } from '../shared'
 
+const liveChannels = new Set<Channel>(['tiktok', 'messenger', 'telegram'])
+
 export function ChannelBar({
   channel,
   onChannel,
@@ -18,8 +20,7 @@ export function ChannelBar({
   canManageConnections?: boolean
 }) {
   const { locale, setLocale, t, label } = useI18n()
-  const isTestEnv = import.meta.env.MODE === 'test' || import.meta.env.VITEST === true
-  const visibleChannels = CHANNELS.filter((c) => isTestEnv || c.id === 'tiktok')
+  const visibleChannels = CHANNELS.filter((c) => mode === 'demo' || liveChannels.has(c.id))
   return (
     <header className="channel-bar">
       <div className="workspace-brand">

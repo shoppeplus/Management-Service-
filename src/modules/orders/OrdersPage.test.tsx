@@ -80,6 +80,7 @@ const snapshot = (): InventorySnapshot => ({
 const operationsContext = () => {
   const operations: OperationsData = {
     schemaVersion: 1,
+    newCustomerWindowDays: 14,
     customerProfiles: [],
     products: [
       {
@@ -98,6 +99,8 @@ const operationsContext = () => {
   }
   const service: OperationsService = {
     load: async () => operations,
+    updateCustomerPotential: async () => operations,
+    updateNewCustomerWindowDays: async () => operations,
     updateCustomerProfile: async () => operations,
     addCustomerNote: async () => operations,
     createOrder: async (input) => ({
@@ -151,11 +154,18 @@ const operationsContext = () => {
           membership: 'Standard',
           location: '12 Nguyễn Trãi, Hà Nội',
           avatarColor: '#123456',
+          firstInboundAt: null,
+          tenure: 'unknown',
+          daysSinceFirstInbound: null,
+          potentialStatus: 'unrated',
+          potentialUpdatedBy: null,
+          potentialUpdatedAt: null,
         },
       ],
       conversations: [],
       agents: [],
       teams: [],
+      newCustomerWindowDays: 14,
     },
     data: operations,
     service,

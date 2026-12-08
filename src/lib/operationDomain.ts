@@ -1,4 +1,4 @@
-import type { OrderStatus, ShipmentStatus, TicketStatus } from '../modules/operations/types'
+import type { OrderStatus, ShipmentStatus, TicketStatus } from '../types/operations'
 
 export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   draft: ['confirmed', 'cancelled'],

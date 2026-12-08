@@ -15,6 +15,12 @@ const customer: Customer = {
   membership: 'Standard',
   location: '',
   avatarColor: '#eee',
+  firstInboundAt: null,
+  tenure: 'unknown',
+  daysSinceFirstInbound: null,
+  potentialStatus: 'unrated',
+  potentialUpdatedBy: null,
+  potentialUpdatedAt: null,
 }
 
 const conversation: Conversation = {
@@ -46,15 +52,21 @@ const conversation: Conversation = {
 
 afterEach(cleanup)
 
-function renderDetails(messages = conversation.messages) {
+function renderDetails(
+  messages = conversation.messages,
+  customerOverrides: Partial<Customer> = {},
+) {
   const onOpenSales = vi.fn()
   const onUpdateCustomer = vi.fn().mockResolvedValue(undefined)
+  const onUpdateCustomerPotential = vi.fn().mockResolvedValue(undefined)
   render(
     <CustomerDetails
-      customer={customer}
+      customer={{ ...customer, ...customerOverrides }}
+      newCustomerWindowDays={14}
       conversation={{ ...conversation, messages }}
       onUpdateConversation={vi.fn().mockResolvedValue(undefined)}
       onUpdateCustomer={onUpdateCustomer}
+      onUpdateCustomerPotential={onUpdateCustomerPotential}
       onOpenSales={onOpenSales}
       onClose={vi.fn()}
       onNotify={vi.fn()}
@@ -62,10 +74,11 @@ function renderDetails(messages = conversation.messages) {
       mode="demo"
       canManageConversation
       canEditCustomer
+      canRatePotential
       canCreateOrder
     />,
   )
-  return { onOpenSales, onUpdateCustomer }
+  return { onOpenSales, onUpdateCustomer, onUpdateCustomerPotential }
 }
 
 describe('Customer details quick actions', () => {
@@ -77,6 +90,25 @@ describe('Customer details quick actions', () => {
     await user.click(within(details).getByRole('button', { name: 'Tạo đơn nhanh' }))
 
     expect(onOpenSales).toHaveBeenCalledOnce()
+  })
+
+  it('lets authorized inbox agents rate a customer without mixing tenure and potential', async () => {
+    const user = userEvent.setup()
+    const { onUpdateCustomerPotential } = renderDetails(conversation.messages, {
+      id: 'fbmc-fc8ad48281ca1418ce582c279181cc67',
+      potentialStatus: 'potential',
+    })
+    const details = screen.getByRole('complementary', { name: 'Thông tin khách hàng' })
+
+    expect(within(details).getAllByText('Tiềm năng')).toHaveLength(1)
+    expect(within(details).getByText('#...9181cc67').getAttribute('title')).toBe(
+      'fbmc-fc8ad48281ca1418ce582c279181cc67',
+    )
+    expect(within(details).getByRole('group').querySelectorAll('button')).toHaveLength(2)
+
+    await user.click(within(details).getByRole('button', { name: 'Tiềm năng' }))
+
+    expect(onUpdateCustomerPotential).toHaveBeenCalledWith('unrated')
   })
 
   it('extracts customer contact details locally and asks for confirmation before saving', async () => {

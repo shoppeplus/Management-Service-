@@ -1,0 +1,389 @@
+.channel-distribution-card {
+  display: grid;
+  min-width: 0;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid #e6e5ed;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 3px 10px rgb(39 34 66 / 4%);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
+}
+
+.channel-distribution-card:hover {
+  border-color: #d8d2ed;
+  box-shadow: 0 7px 18px rgb(39 34 66 / 7%);
+  transform: translateY(-1px);
+}
+
+.channel-card-header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 11px;
+  padding: 15px 16px;
+  border-bottom: 1px solid #f0eff4;
+}
+
+.channel-platform-icon {
+  width: 40px;
+  height: 40px;
+  border: 1px solid transparent;
+}
+
+.channel-brand-messenger {
+  color: #1877f2;
+  border-color: #dbeafe;
+  background: #eff6ff;
+}
+
+.channel-brand-telegram {
+  color: #168fc4;
+  border-color: #d9f0fa;
+  background: #eefaff;
+}
+
+.channel-brand-tiktok {
+  color: #25232c;
+  border-color: #e7e5ec;
+  background: #f5f4f7;
+}
+
+.channel-brand-shopee {
+  color: #df563c;
+  border-color: #fbe0d9;
+  background: #fff3ef;
+}
+
+.channel-brand-lazada {
+  color: #7651c9;
+  border-color: #e9dfff;
+  background: #f6f1ff;
+}
+
+.channel-card-title {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+
+.channel-card-title strong {
+  overflow: hidden;
+  color: #333244;
+  font-size: 13px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-card-title small {
+  color: #858397;
+  font-size: 10px;
+}
+
+.channel-status-pill,
+.channel-pending-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.channel-status-pill.is-configured {
+  color: #15734f;
+  border-color: #ccebdc;
+  background: #eef9f3;
+}
+
+.channel-status-pill.needs-setup {
+  color: #95600f;
+  border-color: #f2dfb6;
+  background: #fff8e9;
+}
+
+.channel-pending-pill {
+  color: #83550b;
+  border-color: #f1dfb8;
+  background: #fff7e7;
+}
+
+.channel-card-body {
+  display: grid;
+  gap: 17px;
+  padding: 16px;
+}
+
+.channel-card-summary-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 13px 16px;
+}
+
+.channel-card-summary-body > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.channel-card-summary-body small {
+  color: #858397;
+  font-size: 9px;
+}
+
+.channel-card-summary-body > div > span {
+  overflow: hidden;
+  color: #4d4b5e;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-category-picker,
+.channel-lead-picker,
+.channel-categories-display,
+.channel-sales-picker {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+}
+
+.channel-picker-heading {
+  display: flex;
+  min-height: 19px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #555367;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.channel-picker-heading > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.channel-picker-heading small {
+  color: #898798;
+  font-size: 10px;
+  font-weight: 450;
+}
+
+.channel-picker-heading button,
+.channel-text-button {
+  padding: 3px 0;
+  border: 0;
+  color: #6754bd;
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.channel-picker-heading button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.channel-category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.channel-category-pills > button {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid #e4e2eb;
+  border-radius: 7px;
+  color: #646174;
+  background: #fff;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.channel-category-pills > button:hover:not(:disabled) {
+  border-color: #c8bee9;
+  background: #faf9ff;
+}
+
+.channel-category-pills > button.selected {
+  color: #5848aa;
+  border-color: #cfc5f1;
+  background: #f2efff;
+}
+
+.channel-category-pills > button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.channel-category-pills.read-only {
+  gap: 6px;
+}
+
+.channel-category-tag {
+  padding: 4px 8px;
+  border: 1px solid #e3def5;
+  border-radius: 6px;
+  color: #6654ad;
+  background: #f7f5ff;
+  font-size: 10px;
+  font-weight: 550;
+}
+
+.channel-selectable-list {
+  display: grid;
+  gap: 6px;
+}
+
+.channel-person-row {
+  display: flex;
+  min-width: 0;
+  min-height: 42px;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border: 1px solid #e8e7ed;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.channel-person-row:hover {
+  border-color: #d4cdef;
+  background: #fcfbff;
+}
+
+.channel-person-row.selected {
+  border-color: #cfc5ee;
+  background: #f8f6ff;
+}
+
+.channel-person-avatar {
+  width: 28px;
+  height: 28px;
+  color: #5e51a6;
+  background: #ece9fa;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.channel-person-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: #49485a;
+  font-size: 11px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-person-row input {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  accent-color: #6555bd;
+}
+
+.channel-load-counts {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  color: #777589;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.channel-load-counts b {
+  color: #4f4d61;
+  font-weight: 650;
+}
+
+.channel-load-counts em {
+  padding: 2px 5px;
+  border-radius: 5px;
+  color: #176eac;
+  background: #eaf5ff;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.channel-preview-loading {
+  min-width: 68px;
+  color: #848296;
+  font-size: 9px;
+}
+
+.channel-unassigned-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid #f2e5c9;
+  border-radius: 9px;
+  background: #fffbf2;
+}
+
+.channel-unassigned-icon {
+  width: 32px;
+  height: 32px;
+  color: #a36a13;
+  background: #fff1d2;
+}
+
+.channel-unassigned-box > span:last-child {
+  display: grid;
+  gap: 3px;
+}
+
+.channel-unassigned-box small {
+  color: #746a59;
+  font-size: 10px;
+}
+
+.channel-unassigned-box strong {
+  color: #674510;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.channel-inline-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 10px 11px;
+  border: 1px dashed #e4e2eb;
+  border-radius: 8px;
+  color: #777589;
+  background: #fafafd;
+  font-size: 10px;
+  line-height: 1.5;
+}

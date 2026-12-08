@@ -3,8 +3,9 @@ import { CHANNELS } from '../../lib/inbox'
 import { useI18n } from '../../i18n'
 import { dateTime } from '../../lib/operationDomain'
 import { operationLabel } from '../../lib/operationLabels'
-import { Metric, formatDuration, isInPeriod } from './ReportMetric'
-import type { AdminReportProps } from './ReportMetric'
+import { Metric } from './ReportMetric'
+import { formatDuration, isInPeriod } from './reportUtils'
+import type { AdminReportProps } from './reportUtils'
 
 export function CustomerCareReport({ inbox, data, overview, now }: AdminReportProps) {
   const { t, locale } = useI18n()

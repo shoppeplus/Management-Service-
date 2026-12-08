@@ -13,7 +13,17 @@ import {
   SHIPMENT_TRANSITIONS,
   TICKET_TRANSITIONS,
 } from '../../lib/operationDomain'
-import { assertKeys, assertOperationsData, cleanText, nonNegativeInteger } from './validation'
+import {
+  MAX_NEW_CUSTOMER_WINDOW_DAYS,
+  MIN_NEW_CUSTOMER_WINDOW_DAYS,
+} from '../../lib/customerClassification'
+import {
+  assertKeys,
+  assertOperationsData,
+  cleanText,
+  isRecord,
+  nonNegativeInteger,
+} from './validation'
 import { reject } from '../../lib/operationErrors'
 import type {
   AuditEvent,
@@ -71,8 +81,33 @@ export function createDemoOperationsService(
           'Saved operations data is corrupted. Restore Demo data.',
         )
       }
-      assertOperationsData(parsed, references)
-      data = clone(parsed)
+      const upgraded = isRecord(parsed)
+        ? {
+            ...parsed,
+            newCustomerWindowDays: references.newCustomerWindowDays,
+            customerProfiles: Array.isArray(parsed.customerProfiles)
+              ? parsed.customerProfiles.map((profile) => {
+                  if (!isRecord(profile)) return profile
+                  const customer = references.customers.find(
+                    (item) => item.id === profile.customerId,
+                  )
+                  return customer
+                    ? {
+                        ...profile,
+                        firstInboundAt: customer.firstInboundAt,
+                        tenure: customer.tenure,
+                        daysSinceFirstInbound: customer.daysSinceFirstInbound,
+                        potentialStatus: customer.potentialStatus,
+                        potentialUpdatedBy: customer.potentialUpdatedBy,
+                        potentialUpdatedAt: customer.potentialUpdatedAt,
+                      }
+                    : profile
+                })
+              : parsed.customerProfiles,
+          }
+        : parsed
+      assertOperationsData(upgraded, references)
+      data = clone(upgraded)
     } else data = clone(memory ?? createOperationsDemoData(references))
     // Existing Demo catalogs gain illustrations without changing stock, prices or custom metadata.
     for (const product of data.products) {
@@ -89,6 +124,12 @@ export function createDemoOperationsService(
       if (!data.customerProfiles.some((profile) => profile.customerId === customer.id)) {
         data.customerProfiles.push({
           customerId: customer.id,
+          firstInboundAt: customer.firstInboundAt,
+          tenure: customer.tenure,
+          daysSinceFirstInbound: customer.daysSinceFirstInbound,
+          potentialStatus: customer.potentialStatus,
+          potentialUpdatedBy: customer.potentialUpdatedBy,
+          potentialUpdatedAt: customer.potentialUpdatedAt,
           status: 'lead',
           ownerId: null,
           source: 'manual',
@@ -98,6 +139,19 @@ export function createDemoOperationsService(
           updatedAt: stamp(),
         })
       }
+    }
+    data.newCustomerWindowDays = references.newCustomerWindowDays
+    for (const profile of data.customerProfiles) {
+      const customer = references.customers.find((item) => item.id === profile.customerId)
+      if (!customer) continue
+      Object.assign(profile, {
+        firstInboundAt: customer.firstInboundAt,
+        tenure: customer.tenure,
+        daysSinceFirstInbound: customer.daysSinceFirstInbound,
+        potentialStatus: customer.potentialStatus,
+        potentialUpdatedBy: customer.potentialUpdatedBy,
+        potentialUpdatedAt: customer.potentialUpdatedAt,
+      })
     }
     assertOperationsData(data, references)
     return data
@@ -208,6 +262,39 @@ export function createDemoOperationsService(
           'customer.profile.updated',
           'Cập nhật phân loại và người phụ trách khách hàng.',
         )
+      })
+    },
+    async updateCustomerPotential(customerId, status) {
+      if (!['unrated', 'potential', 'non_potential'].includes(status))
+        reject('Trạng thái tiềm năng không hợp lệ.', 'Invalid customer potential status.')
+      const classification = await inbox.updateCustomerPotential(customerId, status)
+      return mutate((data, references) => {
+        requireCustomer(references, customerId)
+        const profile = profileFor(data, customerId)
+        Object.assign(profile, classification, { updatedAt: stamp() })
+        audit(
+          data,
+          references,
+          'customer',
+          customerId,
+          'customer.potential.updated',
+          'Cập nhật đánh giá tiềm năng khách hàng.',
+        )
+      })
+    },
+    async updateNewCustomerWindowDays(days) {
+      if (
+        !Number.isSafeInteger(days) ||
+        days < MIN_NEW_CUSTOMER_WINDOW_DAYS ||
+        days > MAX_NEW_CUSTOMER_WINDOW_DAYS
+      )
+        reject(
+          'Ngưỡng khách mới phải từ 1 đến 365 ngày.',
+          'The new-customer window must be between 1 and 365 days.',
+        )
+      await inbox.updateNewCustomerWindowDays(days)
+      return mutate((data) => {
+        data.newCustomerWindowDays = days
       })
     },
     addCustomerNote(customerId, text) {
@@ -754,6 +841,12 @@ export function createApiOperationsService(
   const encoded = encodeURIComponent
   return {
     load: (prefetchedInbox) => request('', 'GET', undefined, prefetchedInbox),
+    updateCustomerPotential: (customerId, status) =>
+      request(`/customers/${encoded(customerId)}/potential`, 'PATCH', {
+        potentialStatus: status,
+      }),
+    updateNewCustomerWindowDays: (days) =>
+      request('/customer-classification-settings', 'PATCH', { newCustomerWindowDays: days }),
     updateCustomerProfile: (customerId, patch) =>
       request(`/customers/${encoded(customerId)}/profile`, 'PATCH', patch),
     addCustomerNote: (customerId, text) =>

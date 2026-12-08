@@ -24,6 +24,8 @@ export interface ChannelSyncResult {
 }
 export type ConversationStatus = 'open' | 'pending' | 'resolved' | 'closed'
 export type Priority = 'low' | 'normal' | 'high' | 'urgent'
+export type { CustomerPotentialStatus, CustomerTenure } from './customerClassification'
+import type { CustomerPotentialStatus, CustomerTenure } from './customerClassification'
 export type InboxView =
   'mine' | 'all' | 'unassigned' | 'mentions' | 'bots' | 'teams' | 'views' | 'archive'
 export interface Agent {
@@ -45,6 +47,12 @@ export interface Customer {
   membership: 'Standard' | 'Silver' | 'Gold' | 'Platinum'
   location: string
   avatarColor: string
+  firstInboundAt: string | null
+  tenure: CustomerTenure
+  daysSinceFirstInbound: number | null
+  potentialStatus: CustomerPotentialStatus
+  potentialUpdatedBy: string | null
+  potentialUpdatedAt: string | null
 }
 export interface Attachment {
   id: string
@@ -90,13 +98,29 @@ export interface InboxData {
   conversations: Conversation[]
   agents: Agent[]
   teams: Team[]
+  newCustomerWindowDays: number
   connections?: ChannelConnection[]
+  cursor?: string
 }
+export interface InboxUnchanged {
+  unchanged: true
+  cursor: string
+}
+export type InboxPollResult = InboxData | InboxUnchanged
 export type ConversationPatch = Partial<
   Pick<Conversation, 'status' | 'priority' | 'assigneeId' | 'teamId' | 'unread' | 'tags' | 'dueAt'>
 >
-export type CustomerPatch = Partial<Omit<Customer, 'id' | 'avatarColor'>>
-export type CustomerInput = Omit<Customer, 'id' | 'avatarColor'>
+type CustomerClassificationFields =
+  | 'firstInboundAt'
+  | 'tenure'
+  | 'daysSinceFirstInbound'
+  | 'potentialStatus'
+  | 'potentialUpdatedBy'
+  | 'potentialUpdatedAt'
+export type CustomerPatch = Partial<
+  Omit<Customer, 'id' | 'avatarColor' | CustomerClassificationFields>
+>
+export type CustomerInput = Omit<Customer, 'id' | 'avatarColor' | CustomerClassificationFields>
 export interface SendMessageInput {
   text: string
   type: 'outgoing' | 'note'
@@ -104,12 +128,18 @@ export interface SendMessageInput {
 }
 export interface InboxService {
   load(): Promise<InboxData>
+  poll(knownCursor: string): Promise<InboxPollResult>
   listConnections(): Promise<ChannelConnection[]>
   syncConnection(id: string, requestId: string): Promise<ChannelSyncResult>
   beginChannelConnection(channel: Channel): Promise<string>
   createCustomer(input: CustomerInput): Promise<Customer>
   updateConversation(id: string, patch: ConversationPatch): Promise<Conversation>
   updateCustomer(id: string, patch: CustomerPatch): Promise<Customer>
+  updateCustomerPotential(
+    id: string,
+    status: CustomerPotentialStatus,
+  ): Promise<Pick<Customer, CustomerClassificationFields>>
+  updateNewCustomerWindowDays(days: number): Promise<number>
   sendMessage(id: string, input: SendMessageInput): Promise<Conversation>
   resetConversations(): Promise<InboxData>
   reset(): Promise<InboxData>

@@ -4,7 +4,7 @@ import { useI18n } from '../i18n'
 import {
   integrationSettingsService,
   type TikTokShopAssignmentOption,
-} from '../modules/settings/service'
+} from '../services/integrationSettings'
 
 type AssignableUser = {
   id: string

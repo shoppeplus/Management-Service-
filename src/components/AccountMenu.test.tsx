@@ -5,11 +5,11 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nContext } from '../i18n/context'
-import { inventoryService } from '../modules/inventory/service'
-import type { InventoryAccountSession } from '../modules/inventory/service'
+import { inventoryService } from '../services/inventory'
+import type { InventoryAccountSession } from '../services/inventory'
 import AccountMenu from './AccountMenu'
 
-vi.mock('../modules/inventory/service', () => ({
+vi.mock('../services/inventory', () => ({
   InventoryApiError: class InventoryApiError extends Error {},
   inventoryService: {
     checkSession: vi.fn(),

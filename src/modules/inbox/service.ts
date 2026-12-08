@@ -4,7 +4,6 @@ import type {
   AssistantMode,
   AssistantEscalation,
   AssistantSettings,
-  AssistantSuggestion,
   ConversationAssistantSettings,
   ConversationForAssistant,
 } from './types'
@@ -13,7 +12,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
 const isAssistantMode = (value: unknown): value is AssistantMode =>
-  value === 'off' || value === 'copilot' || value === 'auto_reply'
+  value === 'off' || value === 'auto_reply'
 
 function decodeSettings(value: unknown): AssistantSettings {
   if (
@@ -60,73 +59,15 @@ function decodeConversationSettings(value: unknown): ConversationAssistantSettin
   }
 }
 
-function decodeSuggestion(value: unknown): AssistantSuggestion {
+function decodeReplySuggestion(value: unknown): string {
   if (
     !isRecord(value) ||
-    typeof value.conversationId !== 'string' ||
-    typeof value.reply !== 'string' ||
-    typeof value.handoff !== 'boolean' ||
-    typeof value.handoffReason !== 'string' ||
-    !isRecord(value.extraction) ||
-    (value.extraction.phone !== null && typeof value.extraction.phone !== 'string') ||
-    (value.extraction.address !== null && typeof value.extraction.address !== 'string') ||
-    !Array.isArray(value.extraction.items) ||
-    !value.extraction.items.every(
-      (item) =>
-        isRecord(item) &&
-        typeof item.productId === 'string' &&
-        Number.isSafeInteger(item.quantity) &&
-        Number(item.quantity) > 0,
-    ) ||
-    !isRecord(value.context) ||
-    typeof value.context.channel !== 'string' ||
-    (value.context.shopId !== null && typeof value.context.shopId !== 'string') ||
-    (value.context.sourceUrl !== undefined &&
-      value.context.sourceUrl !== null &&
-      typeof value.context.sourceUrl !== 'string') ||
-    !Array.isArray(value.products) ||
-    !value.products.every(
-      (product) =>
-        isRecord(product) &&
-        typeof product.id === 'string' &&
-        typeof product.sku === 'string' &&
-        typeof product.name === 'string' &&
-        typeof product.category === 'string' &&
-        Number.isSafeInteger(product.price) &&
-        Number.isSafeInteger(product.available),
-    )
+    typeof value.suggestion !== 'string' ||
+    !value.suggestion.trim() ||
+    value.suggestion.length > 2000
   )
-    throw new Error('API trả về gợi ý Trợ lý AI không hợp lệ.')
-
-  return {
-    conversationId: value.conversationId,
-    reply: value.reply,
-    handoff: value.handoff,
-    handoffReason: value.handoffReason,
-    extraction: {
-      phone: value.extraction.phone,
-      address: value.extraction.address,
-      items: value.extraction.items.map((item) => ({
-        productId: String(item.productId),
-        quantity: Number(item.quantity),
-      })),
-    },
-    context: {
-      channel: value.context.channel,
-      shopId: value.context.shopId,
-      ...(typeof value.context.sourceUrl === 'string' || value.context.sourceUrl === null
-        ? { sourceUrl: value.context.sourceUrl }
-        : {}),
-    },
-    products: value.products.map((product) => ({
-      id: String(product.id),
-      sku: String(product.sku),
-      name: String(product.name),
-      category: String(product.category),
-      price: Number(product.price),
-      available: Number(product.available),
-    })),
-  }
+    throw new Error('API trả về gợi ý trả lời không hợp lệ.')
+  return value.suggestion
 }
 
 const isAssistantEscalation = (item: unknown): item is AssistantEscalation =>
@@ -147,7 +88,7 @@ function decodeEscalations(value: unknown): AssistantEscalation[] {
 }
 
 const demoSettings: AssistantSettings = {
-  mode: 'copilot',
+  mode: 'off',
   geminiConfigured: true,
   knowledgeBase: '',
 }
@@ -221,6 +162,16 @@ export const inboxAssistantService = {
     if (APP_MODE === 'demo') return []
     return decodeEscalations(await request('/inbox-assistant/escalations'))
   },
+  async resolveEscalation(escalationId: string): Promise<void> {
+    if (APP_MODE === 'demo') return
+    const result = await request(
+      `/inbox-assistant/escalations/${encodeURIComponent(escalationId)}/resolve`,
+      'POST',
+      {},
+    )
+    if (!isRecord(result) || result.id !== escalationId || result.status !== 'resolved')
+      throw new Error('API trả về kết quả xử lý bàn giao không hợp lệ.')
+  },
   async getSettings(): Promise<AssistantSettings> {
     if (APP_MODE === 'demo') return { ...demoSettings }
     return decodeSettings(await request('/inbox-assistant/settings'))
@@ -261,31 +212,16 @@ export const inboxAssistantService = {
       ),
     )
   },
-  async generateSuggestion(conversation: ConversationForAssistant): Promise<AssistantSuggestion> {
-    if (APP_MODE === 'demo') {
-      const settings = demoConversationSettings(conversation)
-      if (!settings.enabled || settings.paused)
-        throw new Error('Trợ lý AI đang tạm dừng cho hội thoại này.')
-      return {
-        conversationId: conversation.id,
-        reply: 'Dạ, em đã nhận được câu hỏi của mình. Em sẽ kiểm tra thông tin và phản hồi ngay ạ.',
-        handoff: false,
-        handoffReason: '',
-        extraction: { phone: null, address: null, items: [] },
-        context: {
-          channel: conversation.channel,
-          shopId: conversation.shopId ?? null,
-          sourceUrl: conversation.sourceUrl,
-        },
-        products: [],
-      }
-    }
-    const result = await request(
-      `/inbox-assistant/conversations/${encodeURIComponent(conversation.id)}/copilot`,
-      'POST',
-      {},
+  async suggestReply(conversation: ConversationForAssistant): Promise<string> {
+    if (APP_MODE === 'demo')
+      throw new Error('Gợi ý Gemini chỉ khả dụng khi ứng dụng kết nối Live Mode.')
+    return decodeReplySuggestion(
+      await request(
+        `/inbox-assistant/conversations/${encodeURIComponent(conversation.id)}/suggestion`,
+        'POST',
+        {},
+      ),
     )
-    return decodeSuggestion(result)
   },
   async processDueJobs(): Promise<{
     processedCount: number

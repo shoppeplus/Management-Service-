@@ -6,7 +6,11 @@ import { useI18n, translateMessage } from '../../i18n'
 import type { CustomerInput, InboxData } from '../../types/inbox'
 import type { OperationsData } from './types'
 import { loadTeamOperationsSnapshot, operationsService, operationsErrorMessage } from './service'
-import { OperationsContext } from '../../lib/operationsContext'
+import {
+  OperationsActionsContext,
+  OperationsContext,
+  OperationsStateContext,
+} from '../../lib/operationsContext'
 import { Modal } from '../../components/shared'
 
 type NoticeHandler = (text: string, kind: 'success' | 'error') => void
@@ -173,7 +177,7 @@ export default function OperationsProvider({
     },
     [locale, notify, t],
   )
-  const reset = async () => {
+  const reset = useCallback(async () => {
     setBusy(true)
     try {
       setData(await operationsService.reset())
@@ -185,22 +189,18 @@ export default function OperationsProvider({
     } finally {
       setBusy(false)
     }
-  }
-  const contextValue = useMemo(
-    () =>
-      inbox && data
-        ? {
-            inbox,
-            data,
-            service: operationsService,
-            busy,
-            run,
-            saveCustomer,
-            refresh,
-            notify,
-          }
-        : null,
-    [busy, data, inbox, notify, refresh, run, saveCustomer],
+  }, [])
+  const stateValue = useMemo(
+    () => (inbox && data ? { inbox, data, busy } : null),
+    [busy, data, inbox],
+  )
+  const actionsValue = useMemo(
+    () => ({ service: operationsService, run, saveCustomer, refresh, notify }),
+    [notify, refresh, run, saveCustomer],
+  )
+  const legacyValue = useMemo(
+    () => (stateValue ? { ...stateValue, ...actionsValue } : null),
+    [actionsValue, stateValue],
   )
   return (
     <>
@@ -209,7 +209,7 @@ export default function OperationsProvider({
           <LoaderCircle className="spin" size={24} />
           <h2>{t('Đang tải dữ liệu vận hành…', 'Loading operations…')}</h2>
         </div>
-      ) : error || !contextValue ? (
+      ) : error || !stateValue ? (
         <div className="ops-load-error">
           <AlertCircle size={34} />
           <h2>{t('Không thể tải phân hệ', 'Unable to load module')}</h2>
@@ -227,7 +227,13 @@ export default function OperationsProvider({
           </div>
         </div>
       ) : (
-        <OperationsContext.Provider value={contextValue}>{children}</OperationsContext.Provider>
+        <OperationsActionsContext.Provider value={actionsValue}>
+          <OperationsContext.Provider value={legacyValue}>
+            <OperationsStateContext.Provider value={stateValue}>
+              {children}
+            </OperationsStateContext.Provider>
+          </OperationsContext.Provider>
+        </OperationsActionsContext.Provider>
       )}
       <ToastHost notifyRef={toastRef} />
       {resetOpen && (

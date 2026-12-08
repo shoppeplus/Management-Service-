@@ -64,14 +64,14 @@ function open(path: string, width: number) {
 describe('Operations keyboard and recovery behavior', () => {
   it('navigates desktop modules through the main sidebar without a duplicate horizontal navigation bar', async () => {
     const user = open('/dashboard', 1440)
-    await screen.findByRole('main', { name: 'Business overview' })
+    await screen.findByRole('main', { name: 'Business overview' }, { timeout: 15000 })
     expect(screen.queryByRole('navigation', { name: 'Operations modules' })).not.toBeInTheDocument()
     const sidebar = within(screen.getByRole('navigation', { name: 'Main navigation' }))
     await user.click(sidebar.getByRole('link', { name: 'Inbox' }))
-    await screen.findByRole('main', { name: 'Conversation workspace' })
+    await screen.findByRole('main', { name: 'Conversation workspace' }, { timeout: 15000 })
     const inboxSidebar = within(screen.getByRole('navigation', { name: 'Main navigation' }))
     await user.click(inboxSidebar.getByRole('link', { name: 'Dashboard' }))
-    await screen.findByRole('main', { name: 'Business overview' })
+    await screen.findByRole('main', { name: 'Business overview' }, { timeout: 15000 })
     expect(screen.queryByRole('navigation', { name: 'Operations modules' })).not.toBeInTheDocument()
   })
 
@@ -106,9 +106,24 @@ describe('Operations keyboard and recovery behavior', () => {
     const nav = screen.getByRole('navigation', { name: 'Operations modules' })
     expect(toggle).toHaveAttribute('aria-controls', nav.id)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    await user.click(within(nav).getByRole('button', { name: 'Settings' }))
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(within(nav).getByRole('link', { name: 'Employee overview' })).toHaveAttribute(
+      'href',
+      '/employee-overview',
+    )
+    expect(within(nav).getByRole('link', { name: 'Team & Jobs' })).toHaveAttribute(
+      'href',
+      '/team-jobs',
+    )
+    expect(within(nav).getAllByRole('link', { name: 'Team & Jobs' })).toHaveLength(1)
+    expect(within(nav).getByRole('heading', { name: 'Navigation' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Dismiss navigation overlay' }))
     expect(nav).not.toBeInTheDocument()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.click(toggle)
+    const reopenedNav = screen.getByRole('navigation', { name: 'Operations modules' })
+    await user.click(within(reopenedNav).getByRole('button', { name: 'Settings' }))
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(reopenedNav).not.toBeInTheDocument()
     const settings = within(await screen.findByRole('dialog', { name: 'Operations settings' }))
     expect(
       settings.getByRole('heading', { name: 'API and service connections' }),

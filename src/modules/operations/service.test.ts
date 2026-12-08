@@ -59,6 +59,24 @@ afterEach(() => {
 })
 
 describe('Operations Demo adapter', () => {
+  it('updates customer potential and tenant tenure settings in the shared Demo snapshot', async () => {
+    const { service, inboxService, storage } = setup()
+
+    const rated = await service.updateCustomerPotential('CUS-001', 'potential')
+    expect(rated.customerProfiles[0]).toMatchObject({
+      customerId: 'CUS-001',
+      potentialStatus: 'potential',
+      potentialUpdatedBy: 'agent-linh',
+    })
+    expect((await inboxService.load()).customers[0].potentialStatus).toBe('potential')
+
+    const updated = await service.updateNewCustomerWindowDays(30)
+    expect(updated.newCustomerWindowDays).toBe(30)
+    expect((await inboxService.load()).newCustomerWindowDays).toBe(30)
+    const fresh = createDemoOperationsService({ inboxService, storage, now: fixedNow })
+    await expect(fresh.load()).resolves.toMatchObject({ newCustomerWindowDays: 30 })
+  })
+
   it('links an order to its customer conversation and makes retry requests idempotent', async () => {
     const { service, storage, inboxService } = setup()
     const orderInput = input({ conversationId: 'conv-001', clientRequestId: 'same-request' })
@@ -566,5 +584,5 @@ describe('Operations API adapter', () => {
 })
 
 function awaitNever() {
-  return { customers: [], agents: [], teams: [], conversations: [] }
+  return { customers: [], agents: [], teams: [], conversations: [], newCustomerWindowDays: 14 }
 }

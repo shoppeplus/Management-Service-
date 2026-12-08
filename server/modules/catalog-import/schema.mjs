@@ -29,17 +29,13 @@ export const catalogImportInputSchema = z
   .object({
     warehouseId: z
       .string({
-        required_error: 'Cần chọn kho hợp lệ để nhập danh mục.',
-        invalid_type_error: 'Cần chọn kho hợp lệ để nhập danh mục.',
+        error: 'Cần chọn kho hợp lệ để nhập danh mục.',
       })
       .refine((v) => v.trim().length > 0 && v.length <= 200, {
         message: 'Cần chọn kho hợp lệ để nhập danh mục.',
       }),
     rows: z
-      .array(z.unknown(), {
-        required_error: 'Mỗi lần nhập Excel cần từ 1 đến 500 dòng sản phẩm.',
-        invalid_type_error: 'Mỗi lần nhập Excel cần từ 1 đến 500 dòng sản phẩm.',
-      })
+      .array(z.unknown(), { error: 'Mỗi lần nhập Excel cần từ 1 đến 500 dòng sản phẩm.' })
       .min(1, 'Mỗi lần nhập Excel cần từ 1 đến 500 dòng sản phẩm.')
       .max(500, 'Mỗi lần nhập Excel cần từ 1 đến 500 dòng sản phẩm.'),
   })
@@ -49,15 +45,14 @@ export const catalogRowSchema = z
   .object({
     sku: z
       .string({
-        required_error: 'SKU cần từ 1 đến 50 ký tự.',
-        invalid_type_error: 'SKU cần từ 1 đến 50 ký tự.',
+        error: 'SKU cần từ 1 đến 50 ký tự.',
       })
       .refine((v) => v.trim().length > 0 && v.length <= 50, {
         message: 'SKU cần từ 1 đến 50 ký tự.',
       })
       .transform((v) => v.trim().toUpperCase()),
     quantity: z
-      .number({ invalid_type_error: 'Tồn đầu kỳ phải là số nguyên từ 0 đến 1.000.000.000.' })
+      .number({ error: 'Tồn đầu kỳ phải là số nguyên từ 0 đến 1.000.000.000.' })
       .refine((v) => Number.isSafeInteger(v) && v >= 0 && v <= 1000000000, {
         message: 'Tồn đầu kỳ phải là số nguyên từ 0 đến 1.000.000.000.',
       })

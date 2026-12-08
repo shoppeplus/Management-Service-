@@ -32,6 +32,12 @@ const customer: Customer = {
   membership: 'Gold',
   location: 'Hà Nội',
   avatarColor: '#b99bea',
+  firstInboundAt: null,
+  tenure: 'unknown',
+  daysSinceFirstInbound: null,
+  potentialStatus: 'unrated',
+  potentialUpdatedBy: null,
+  potentialUpdatedAt: null,
 }
 const conversation: Conversation = {
   id: 'conversation-1',

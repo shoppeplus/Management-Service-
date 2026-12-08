@@ -18,6 +18,8 @@ import {
   X,
 } from 'lucide-react'
 import type { Conversation, ConversationPatch, Customer, CustomerPatch } from '../types/inbox'
+import type { CustomerPotentialStatus } from '../lib/customerClassification'
+import { CustomerClassificationBadges, CustomerPotentialControl } from './CustomerClassification'
 import {
   extractCustomerProfileCandidates,
   type CustomerProfileCandidates,
@@ -26,9 +28,11 @@ import { translateMessage, useI18n } from '../i18n'
 
 interface Props {
   customer: Customer
+  newCustomerWindowDays: number
   conversation: Conversation
   onUpdateConversation: (patch: ConversationPatch) => Promise<void>
   onUpdateCustomer: (patch: CustomerPatch) => Promise<void>
+  onUpdateCustomerPotential: (status: CustomerPotentialStatus) => Promise<void>
   onOpenSales: () => void
   onClose: () => void
   onNotify: (message: string, kind?: 'success' | 'error') => void
@@ -36,6 +40,7 @@ interface Props {
   mode: 'demo' | 'live'
   canManageConversation: boolean
   canEditCustomer: boolean
+  canRatePotential: boolean
   canCreateOrder: boolean
 }
 
@@ -334,9 +339,11 @@ function EditCustomerModal({
 
 export default function CustomerDetails({
   customer,
+  newCustomerWindowDays,
   conversation,
   onUpdateConversation,
   onUpdateCustomer,
+  onUpdateCustomerPotential,
   onOpenSales,
   onClose,
   onNotify,
@@ -344,6 +351,7 @@ export default function CustomerDetails({
   mode,
   canManageConversation,
   canEditCustomer,
+  canRatePotential,
   canCreateOrder,
 }: Props) {
   const { t, label, locale } = useI18n()
@@ -549,21 +557,48 @@ export default function CustomerDetails({
               </button>
             )}
           </div>
-          <div className="customer-profile">
-            <div className="customer-avatar" style={{ backgroundColor: customer.avatarColor }}>
-              {initials(customer.name)}
+          <div className="customer-profile-overview">
+            <div className="customer-profile">
+              <div className="customer-avatar" style={{ backgroundColor: customer.avatarColor }}>
+                {initials(customer.name)}
+              </div>
+              <div>
+                <strong>{customer.name}</strong>
+                <span className="customer-id" title={customer.id}>
+                  {customer.id.length > 20 ? `#...${customer.id.slice(-8)}` : customer.id}
+                </span>
+                <span
+                  className={`membership-badge membership-${customer.membership.toLowerCase()}`}
+                >
+                  ✦{' '}
+                  {t(
+                    `Thành viên ${label(customer.membership)}`,
+                    `${label(customer.membership)} member`,
+                  )}
+                </span>
+              </div>
             </div>
-            <div>
-              <strong>{customer.name}</strong>
-              <span className="customer-id">{customer.id}</span>
-              <span className={`membership-badge membership-${customer.membership.toLowerCase()}`}>
-                ✦{' '}
-                {t(
-                  `Thành viên ${label(customer.membership)}`,
-                  `${label(customer.membership)} member`,
-                )}
-              </span>
+            <div className="customer-profile-classification">
+              <CustomerClassificationBadges
+                firstInboundAt={customer.firstInboundAt}
+                potentialStatus={customer.potentialStatus}
+                windowDays={newCustomerWindowDays}
+                showPotential={false}
+                showElapsed
+              />
             </div>
+            {canRatePotential && (
+              <div className="customer-rating">
+                <span className="customer-rating-label">
+                  {t('Đánh giá khách hàng', 'Customer rating')}
+                </span>
+                <CustomerPotentialControl
+                  value={customer.potentialStatus}
+                  disabled={busy}
+                  onChange={onUpdateCustomerPotential}
+                />
+              </div>
+            )}
           </div>
           {(canCreateOrder || canEditCustomer) && (
             <div className="customer-quick-actions">
@@ -588,7 +623,7 @@ export default function CustomerDetails({
               )}
             </div>
           )}
-          <dl className="info-list">
+          <dl className="info-list customer-contact-list">
             <div className="info-row">
               <dt>
                 <Phone size={14} /> {t('Điện thoại', 'Phone')}

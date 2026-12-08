@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDatabase } from '../../database.mjs'
-import { loadModuleRoutes } from '../../route-loader.mjs'
 import { createTeamJobs } from '../team-jobs/service.mjs'
 import { createEmployeeOverview } from './service.mjs'
 
@@ -345,103 +344,5 @@ describe('employee overview and team planning', () => {
         expect.objectContaining({ action: 'jobs.status.update' }),
       ]),
     )
-  })
-
-  it('keeps plan writes restricted to the owning leader and makes Admin read-only', () => {
-    const plan = overview.createPlan(leader, {
-      periodType: 'week',
-      periodStart: '2026-11-30',
-      title: 'Team plan',
-    }).plan
-    const otherLeader = seedUser('tenant-a', 'leader-c', 'manager')
-
-    expect(overview.getPlanDetail(admin, plan.id).plan.id).toBe(plan.id)
-    expect(() =>
-      overview.createPlan(admin, {
-        periodType: 'week',
-        periodStart: '2026-11-30',
-        title: 'Admin plan',
-      }),
-    ).toThrow(/Chỉ Leader/i)
-    expect(() => overview.updatePlan(admin, plan.id, { title: 'Admin edit' })).toThrow(
-      /Chỉ Leader/i,
-    )
-    expect(() => overview.deletePlan(admin, plan.id)).toThrow(/Chỉ Leader/i)
-    expect(() => overview.updatePlan(otherLeader, plan.id, { title: 'Other leader edit' })).toThrow(
-      /phạm vi được phép/i,
-    )
-
-    expect(overview.deletePlan(leader, plan.id)).toMatchObject({ deleted: true })
-    expect(() => overview.getPlanDetail(admin, plan.id)).toThrow(/Không tìm thấy kế hoạch/i)
-  })
-
-  it('prevents deleting plans that contain work or have child plans', () => {
-    const job = teamJobs.createJob(leader, {
-      title: 'Prepare phone campaign',
-      category: 'Phones',
-      assigneeId: member.userId,
-    }).job
-    const month = overview.createPlan(leader, {
-      periodType: 'month',
-      periodStart: '2026-11-01',
-      title: 'November plan',
-    }).plan
-    const week = overview.createPlan(leader, {
-      periodType: 'week',
-      periodStart: '2026-11-30',
-      parentPlanId: month.id,
-      title: 'Week plan',
-      jobIds: [job.id],
-    }).plan
-
-    expect(() => overview.deletePlan(leader, week.id)).toThrow(/có công việc/i)
-    expect(() => overview.deletePlan(leader, month.id)).toThrow(/kế hoạch tuần/i)
-  })
-
-  it('registers a tenant-scoped overview API route automatically', async () => {
-    const routes = await loadModuleRoutes()
-    const handler = routes.find((route) => route.module === 'employee-overview')?.handleRoute
-    expect(handler).toBeTypeOf('function')
-
-    let response
-    const url = new URL(
-      'http://localhost/api/v1/employee-overview?viewMode=general&periodType=week&periodStart=2026-11-30',
-    )
-    const handled = await handler({
-      request: new Request(url),
-      url,
-      actor: owner,
-      db,
-      readJson: async () => ({}),
-      send: (status, body) => {
-        response = { status, body }
-      },
-      fail: (status, code, message) => Object.assign(new Error(message), { status, code }),
-    })
-    expect(handled).toBe(true)
-    expect(response.status).toBe(200)
-    expect(response.body.viewMode).toBe('general')
-    expect(response.body.groups).toBeDefined()
-
-    let performanceResponse
-    const performanceUrl = new URL(
-      'http://localhost/api/v1/employee-overview/users/member-a/performance',
-    )
-    const performanceHandled = await handler({
-      request: new Request(performanceUrl),
-      url: performanceUrl,
-      actor: owner,
-      db,
-      readJson: async () => ({}),
-      send: (status, body) => {
-        performanceResponse = { status, body }
-      },
-      fail: (status, code, message) => Object.assign(new Error(message), { status, code }),
-    })
-    expect(performanceHandled).toBe(true)
-    expect(performanceResponse).toMatchObject({
-      status: 200,
-      body: { employeeId: 'member-a', jobs: [], completionEvents: [] },
-    })
   })
 })

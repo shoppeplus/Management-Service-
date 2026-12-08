@@ -21,6 +21,7 @@ export function createInventoryServer({
   businessService,
   marketIntelligenceService,
   integrationSettingsService,
+  facebookMessengerService,
 }) {
   const loginAttempts = new Map()
   let moduleRoutesPromise = null
@@ -265,6 +266,26 @@ export function createInventoryServer({
         }
       }
 
+      if (url.pathname === '/api/v1/integrations/settings/facebook/callback' && method === 'GET') {
+        const callbackRoute = (await getModuleRoutes()).find(
+          (route) =>
+            route.module === 'facebook-messenger' && route.file === 'facebook-messenger.routes.mjs',
+        )
+        if (!callbackRoute) throw fail(404, 'NOT_FOUND', 'API không tồn tại.')
+        const handled = await callbackRoute.handleRoute({
+          request,
+          response,
+          url,
+          actor: null,
+          db,
+          facebookMessenger: facebookMessengerService,
+          send: (status, data, headers) => reply(status, data, headers),
+          fail,
+        })
+        if (handled) return
+        throw fail(404, 'NOT_FOUND', 'API không tồn tại.')
+      }
+
       if (url.pathname === '/api/v1/health' && method === 'GET') {
         db.prepare('SELECT 1').get()
         return send(response, 200, { status: 'ok', module: 'inventory', apiVersion: 'v1' })
@@ -435,6 +456,7 @@ export function createInventoryServer({
           url,
           actor,
           db,
+          facebookMessenger: facebookMessengerService,
           inventory,
           business,
           accounts,

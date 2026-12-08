@@ -10,11 +10,34 @@ services:
         required: false
     environment:
       NODE_ENV: production
+      ALLOW_SQLITE_IN_PRODUCTION: 'true'
       INVENTORY_HOST: 0.0.0.0
       INVENTORY_PORT: 3002
       INVENTORY_DB_PATH: /app/var/inventory.sqlite
     ports:
       - '3002:3002'
+    volumes:
+      - smartsales_data:/app/var
+
+  facebook-webhook:
+    image: smartsales-api:latest
+    profiles:
+      - facebook-webhook
+    restart: unless-stopped
+    depends_on:
+      - api
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      ALLOW_SQLITE_IN_PRODUCTION: 'true'
+      FACEBOOK_WEBHOOK_HOST: 0.0.0.0
+      FACEBOOK_WEBHOOK_PORT: 3003
+      INVENTORY_DB_PATH: /app/var/inventory.sqlite
+    command: ['node', '--experimental-sqlite', 'server/facebook-webhook.mjs']
+    ports:
+      - '3003:3003'
     volumes:
       - smartsales_data:/app/var
 

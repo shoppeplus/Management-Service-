@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { isProductCategoryInScope } from './category-scope.mjs'
+import { isProductCategoryInScope } from '../../lib/category-scope.mjs'
 
 describe('product category scope hierarchy', () => {
   it('includes known child categories for Vietnamese or English parent assignments', () => {

@@ -1,6 +1,6 @@
-import { hierarchyTierForRole } from '../../access-control.mjs'
+import { hasPermission, hierarchyTierForRole } from '../../access-control.mjs'
 import { DomainError } from '../../database.mjs'
-import { normalize, requestGeminiSuggestion } from './gemini.mjs'
+import { normalize, requestGeminiReply } from './gemini.mjs'
 import { createInboxAssistantRepository } from './repository.mjs'
 
 const fail = (status, code, message) => {
@@ -11,7 +11,13 @@ const isAdmin = (actor) => ['owner', 'admin'].includes(actor.role)
 
 export function createInboxAssistant(
   db,
-  { business, integrations, fetchImpl = globalThis.fetch, now = () => new Date() },
+  {
+    business,
+    integrations,
+    facebookMessenger,
+    fetchImpl = globalThis.fetch,
+    now = () => new Date(),
+  },
 ) {
   const repository = createInboxAssistantRepository(db)
   const timestamp = () => now().toISOString()
@@ -110,7 +116,7 @@ export function createInboxAssistant(
       fail(503, 'GEMINI_API_UNAVAILABLE', 'Máy chủ chưa thể kết nối Gemini AI API.')
     const { apiKey, model } = requireGeminiCredentials(actor)
     const { products, messages } = productContext(actor, conversation)
-    return requestGeminiSuggestion({
+    return requestGeminiReply({
       fetchImpl,
       apiKey,
       model,
@@ -119,44 +125,6 @@ export function createInboxAssistant(
       products,
       messages,
     })
-  }
-
-  const generateSuggestion = async (actor, conversationId) => {
-    const conversation = requireConversation(actor, conversationId)
-    const settings = globalSettings(actor.tenantId)
-    if (settings.mode === 'off')
-      fail(409, 'AI_ASSISTANT_DISABLED', 'Admin chưa bật Trợ lý AI cho doanh nghiệp.')
-    const perConversation = repository.getConversationSettings(actor.tenantId, conversationId)
-    if (!perConversation.enabled)
-      fail(409, 'AI_ASSISTANT_NOT_ENABLED', 'Hãy bật Trợ lý AI cho hội thoại này trước.')
-    if (repository.hasClaim(actor.tenantId, conversationId))
-      fail(409, 'AI_HUMAN_HANDOVER', 'Trợ lý AI đang tạm dừng để nhân viên tiếp quản.')
-    const generated = await callGemini(actor, conversation, settings)
-    repository.recordEvent(
-      actor.tenantId,
-      conversationId,
-      null,
-      actor.userId,
-      'copilot.generated',
-      {
-        productCount: generated.products.length,
-        extractedItemCount: generated.extraction.items.length,
-      },
-      timestamp(),
-    )
-    return {
-      conversationId,
-      reply: generated.reply,
-      handoff: generated.handoff,
-      handoffReason: generated.handoffReason,
-      extraction: generated.extraction,
-      context: {
-        channel: conversation.channel,
-        shopId: conversation.shopId ?? null,
-        sourceUrl: conversation.sourceUrl ?? null,
-      },
-      products: generated.products,
-    }
   }
 
   const updateSettings = (actor, input) => {
@@ -189,12 +157,75 @@ export function createInboxAssistant(
     return conversationSettingsForActor(actor, conversationId)
   }
 
+  const suggestReply = async (actor, conversationId) => {
+    if (!hasPermission(db, actor.tenantId, actor.userId, actor.role, 'inbox.message'))
+      fail(403, 'FORBIDDEN', 'Bạn không có quyền gợi ý câu trả lời.')
+    const conversation = requireConversation(actor, conversationId)
+    const settings = globalSettings(actor.tenantId)
+    const conversationSettings = repository.getConversationSettings(actor.tenantId, conversationId)
+    const handoverTag = conversation.tags.some((tag) => normalize(tag) === 'ngat chuoi')
+    if (settings.mode !== 'auto_reply')
+      fail(409, 'AI_ASSISTANT_DISABLED', 'Admin chưa bật Trợ lý AI cho doanh nghiệp.')
+    if (!conversationSettings.enabled)
+      fail(409, 'AI_ASSISTANT_DISABLED', 'Hãy bật Trợ lý AI cho hội thoại này trước.')
+    if (
+      conversation.status === 'closed' ||
+      handoverTag ||
+      repository.hasClaim(actor.tenantId, conversationId)
+    )
+      fail(409, 'AI_HUMAN_HANDOVER', 'Hội thoại đang do nhân viên tiếp nhận.')
+
+    const generated = await callGemini(actor, conversation, settings)
+    if (generated.handoff)
+      fail(
+        409,
+        'AI_HANDOFF_REQUIRED',
+        generated.handoffReason || 'Gemini đề xuất nhân viên tiếp nhận hội thoại.',
+      )
+    return { suggestion: generated.reply }
+  }
+
+  const listEscalations = (actor) => {
+    const conversations = new Map(
+      business.inbox(actor).conversations.map((conversation) => [conversation.id, conversation]),
+    )
+    return repository
+      .listActiveEscalations(actor.tenantId)
+      .filter((escalation) => {
+        const conversation = conversations.get(escalation.conversation_id)
+        if (!conversation) return false
+        if (isAdmin(actor)) return true
+        if (actor.role === 'manager') return escalation.leader_id === actor.userId
+        return escalation.member_id === actor.userId || conversation.assigneeId === actor.userId
+      })
+      .map((escalation) => ({
+        id: escalation.id,
+        conversationId: escalation.conversation_id,
+        category: escalation.category,
+        reason: escalation.reason,
+        leaderId: escalation.leader_id,
+        memberId: escalation.member_id,
+        status: escalation.status,
+        createdAt: escalation.created_at,
+      }))
+  }
+
+  const resolveEscalation = (actor, escalationId) => {
+    if (!listEscalations(actor).some((item) => item.id === escalationId))
+      fail(404, 'NOT_FOUND', 'Không tìm thấy mục bàn giao cần xử lý.')
+    const updatedAt = timestamp()
+    if (!repository.resolveEscalation(actor.tenantId, escalationId, actor.userId, updatedAt))
+      fail(409, 'ESCALATION_ALREADY_RESOLVED', 'Mục bàn giao đã được xử lý.')
+    return { id: escalationId, status: 'resolved' }
+  }
+
   return {
     getSettings: settingsForActor,
     updateSettings,
     getConversationSettings: conversationSettingsForActor,
     setConversationEnabled,
-    generateSuggestion,
+    suggestReply,
+    resolveEscalation,
     async processDueJobs(actor) {
       const settings = globalSettings(actor.tenantId)
       if (settings.mode !== 'auto_reply')
@@ -275,14 +306,22 @@ export function createInboxAssistant(
             result.escalatedCount += 1
             continue
           }
-          if (conversation.channel !== 'telegram')
+          if (
+            conversation.channel !== 'telegram' &&
+            !(conversation.channel === 'messenger' && facebookMessenger)
+          )
             fail(
               503,
               'CHANNEL_NOT_CONNECTED',
               'Kênh này chưa có adapter gửi tin tự động. Không có tin nào được gửi.',
             )
           if (!repository.canSendJob(actor.tenantId, job.id)) continue
-          await business.sendAiMessage(actor, conversation.id, { text: generated.reply })
+          await business.sendAiMessage(
+            actor,
+            conversation.id,
+            { text: generated.reply },
+            conversation.channel === 'messenger' ? facebookMessenger : undefined,
+          )
           repository.completeJob(actor.tenantId, job.id, timestamp())
           repository.recordEvent(
             actor.tenantId,
@@ -311,29 +350,6 @@ export function createInboxAssistant(
       }
       return result
     },
-    listEscalations(actor) {
-      const conversations = new Map(
-        business.inbox(actor).conversations.map((conversation) => [conversation.id, conversation]),
-      )
-      return repository
-        .listActiveEscalations(actor.tenantId)
-        .filter((escalation) => {
-          const conversation = conversations.get(escalation.conversation_id)
-          if (!conversation) return false
-          if (isAdmin(actor)) return true
-          if (actor.role === 'manager') return escalation.leader_id === actor.userId
-          return escalation.member_id === actor.userId || conversation.assigneeId === actor.userId
-        })
-        .map((escalation) => ({
-          id: escalation.id,
-          conversationId: escalation.conversation_id,
-          category: escalation.category,
-          reason: escalation.reason,
-          leaderId: escalation.leader_id,
-          memberId: escalation.member_id,
-          status: escalation.status,
-          createdAt: escalation.created_at,
-        }))
-    },
+    listEscalations,
   }
 }

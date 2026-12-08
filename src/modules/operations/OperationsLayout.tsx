@@ -226,67 +226,97 @@ export default function OperationsLayout() {
           </div>
         </header>
         {menu && (
-          <nav
-            id="operations-navigation"
-            className="ops-mobile-navigation"
-            aria-label={t('Các phân hệ vận hành', 'Operations modules')}
-          >
-            <div className="ops-module-links">
-              {OPERATIONS_MODULES.filter(
-                (module) => currentName !== 'Admin' && canAccessModule(module.name, access),
-              ).map((module) => {
-                const Icon = icons[module.name as keyof typeof icons]
-                return (
-                  <NavLink key={module.path} to={module.path} onClick={() => setMenu(false)}>
-                    <Icon size={16} />
-                    {label(module.name)}
-                  </NavLink>
-                )
-              })}
-              {currentName === 'Admin' &&
-                ADMIN_NAV_LINKS.map(({ path, label: names, icon: Icon }) => (
-                  <NavLink key={path} to={path} end onClick={() => setMenu(false)}>
-                    <Icon size={16} />
-                    {t(names[0], names[1])}
-                  </NavLink>
-                ))}
-              {currentName !== 'Admin' && canAccessModule('Inbox', access) && (
-                <Link to="/inbox">
-                  <MessageSquare size={16} />
-                  {label('Inbox')}
-                </Link>
-              )}
-              {canAccessModule('Admin', access) && (
+          <>
+            <button
+              type="button"
+              className="ops-mobile-backdrop"
+              aria-label={t('Đóng lớp phủ điều hướng', 'Dismiss navigation overlay')}
+              onClick={() => setMenu(false)}
+            />
+            <nav
+              id="operations-navigation"
+              className="ops-mobile-navigation"
+              aria-label={t('Các phân hệ vận hành', 'Operations modules')}
+            >
+              <div className="ops-mobile-navigation-header">
+                <div>
+                  <p>{adminWorkspace ? t('QUẢN TRỊ', 'ADMINISTRATION') : 'SMARTSALES'}</p>
+                  <h2>
+                    {adminWorkspace
+                      ? t('Khu vực quản trị', 'Admin workspace')
+                      : t('Điều hướng', 'Navigation')}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  className="icon-button ops-mobile-close"
+                  aria-label={t('Đóng điều hướng', 'Close navigation')}
+                  onClick={() => setMenu(false)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="ops-module-links">
+                {OPERATIONS_MODULES.filter(
+                  (module) => currentName !== 'Admin' && canAccessModule(module.name, access),
+                ).map((module) => {
+                  const Icon =
+                    module.path === '/employee-overview'
+                      ? Users
+                      : icons[module.name as keyof typeof icons]
+                  const moduleLabel =
+                    module.path === '/employee-overview'
+                      ? t('Tổng quan nhân viên', 'Employee overview')
+                      : module.name === 'Accounting'
+                        ? t('Kế toán', 'Accounting')
+                        : label(module.name)
+                  return (
+                    <NavLink key={module.path} to={module.path} onClick={() => setMenu(false)}>
+                      <Icon size={18} />
+                      {moduleLabel}
+                    </NavLink>
+                  )
+                })}
+                {currentName === 'Admin' &&
+                  ADMIN_NAV_LINKS.map(({ path, label: names, icon: Icon }) => (
+                    <NavLink key={path} to={path} end onClick={() => setMenu(false)}>
+                      <Icon size={18} />
+                      {t(names[0], names[1])}
+                    </NavLink>
+                  ))}
+                {currentName !== 'Admin' && canAccessModule('Inbox', access) && (
+                  <Link to="/inbox" onClick={() => setMenu(false)}>
+                    <MessageSquare size={18} />
+                    {label('Inbox')}
+                  </Link>
+                )}
+              </div>
+              <div className="ops-mobile-navigation-footer">
+                {canAccessModule('Admin', access) && (
+                  <button
+                    className="ops-mobile-action"
+                    onClick={() => {
+                      setMenu(false)
+                      setDialog('Settings')
+                    }}
+                  >
+                    <Settings size={18} />
+                    {label('Settings')}
+                  </button>
+                )}
                 <button
                   className="ops-mobile-action"
                   onClick={() => {
                     setMenu(false)
-                    setDialog('Settings')
+                    setDialog('help')
                   }}
                 >
-                  <Settings size={16} />
-                  {label('Settings')}
+                  <HelpCircle size={18} />
+                  {t('Trợ giúp', 'Help')}
                 </button>
-              )}
-              <button
-                className="ops-mobile-action"
-                onClick={() => {
-                  setMenu(false)
-                  setDialog('help')
-                }}
-              >
-                <HelpCircle size={16} />
-                {t('Trợ giúp', 'Help')}
-              </button>
-            </div>
-            <button
-              className="icon-button ops-mobile-close"
-              aria-label={t('Đóng điều hướng', 'Close navigation')}
-              onClick={() => setMenu(false)}
-            >
-              <X size={18} />
-            </button>
-          </nav>
+              </div>
+            </nav>
+          </>
         )}
         <div className="ops-content">
           {inventoryRoute || marketRoute || accountingRoute || teamJobsRoute || leaderPlansRoute ? (
@@ -333,8 +363,8 @@ export default function OperationsLayout() {
                                   'Market intelligence requires the Live API, an owner/admin session, and GEMINI_API_KEY configured on the server. Gemini searches public web information and returns a concise analysis.',
                                 )
                               : t(
-                                  'Kho sử dụng API và phiên đăng nhập riêng. Tạo doanh nghiệp và quyền truy cập bằng công cụ quản trị server; mọi thay đổi tồn phải qua chứng từ. Xem docs/inventory-api.md để cấu hình.',
-                                  'Inventory uses its own API and login session. Provision a tenant and access through the server administration tool; all stock changes require documents. See docs/inventory-api.md for setup.',
+                                  'Kho sử dụng API và phiên đăng nhập riêng. Tạo doanh nghiệp và quyền truy cập bằng công cụ quản trị server; mọi thay đổi tồn phải qua chứng từ. Xem docs/05-inventory-and-wms.md để cấu hình.',
+                                  'Inventory uses its own API and login session. Provision a tenant and access through the server administration tool; all stock changes require documents. See docs/05-inventory-and-wms.md for setup.',
                                 )}
                         </p>
                         <button className="button button-primary" onClick={() => setDialog(null)}>

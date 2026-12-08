@@ -37,6 +37,7 @@ function fixture() {
     warehouseId,
     lines: [{ skuId, quantity: 5, unitCost: 500000 }],
   })
+
   command('document.approve', { id: receipt.id })
   command('document.post', { id: receipt.id })
   const business = createBusiness(db, { inventory })
@@ -50,7 +51,7 @@ afterEach(() => {
 describe('SQLite business data', () => {
   it('imports TikTok Shop Customer Service messages idempotently and scopes replies to assigned Shops', () => {
     const { db, actor, business } = fixture()
-    const timestamp = new Date('2026-03-16T10:00:00.000Z').toISOString()
+    const timestamp = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
     db.prepare(
       `INSERT INTO tiktokshop_accounts(
         tenant_id,shop_id,ciphertext,nonce,auth_tag,account_name,created_at,updated_at
@@ -69,7 +70,7 @@ describe('SQLite business data', () => {
       },
     ])
     const conversation = db
-      .prepare('SELECT id,shop_id,unread FROM conversations WHERE tenant_id=?')
+      .prepare('SELECT id,shop_id,unread,connection_id FROM conversations WHERE tenant_id=?')
       .get(actor.tenantId)
 
     expect(imported).toEqual({
@@ -88,6 +89,29 @@ describe('SQLite business data', () => {
       { external_id: 'remote-message-1', type: 'incoming', origin: 'human' },
       { external_id: 'remote-message-2', type: 'outgoing', origin: 'human' },
     ])
+    const customer = business.inbox(actor).customers.find((item) => item.name === 'Mai Anh')
+    expect(customer).toMatchObject({
+      firstInboundAt: timestamp,
+      tenure: 'existing',
+      potentialStatus: 'unrated',
+    })
+    expect(
+      business.updateCustomerPotential(actor, customer.id, { potentialStatus: 'potential' }),
+    ).toMatchObject({
+      firstInboundAt: timestamp,
+      potentialStatus: 'potential',
+      potentialUpdatedBy: actor.userId,
+    })
+    expect(
+      db
+        .prepare(
+          'SELECT action,entity_id,details_json FROM audit_events WHERE tenant_id=? AND action=?',
+        )
+        .get(actor.tenantId, 'customer.potential.updated'),
+    ).toMatchObject({
+      entity_id: customer.id,
+      action: 'customer.potential.updated',
+    })
     const adminId = randomUUID()
     db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
       adminId,
@@ -146,6 +170,40 @@ describe('SQLite business data', () => {
       `INSERT INTO tiktokshop_user_assignments(tenant_id,shop_id,user_id,assigned_by,created_at)
        VALUES(?,?,?,?,?)`,
     ).run(actor.tenantId, 'shop-1', memberId, actor.userId, timestamp)
+    const leaderId = randomUUID()
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      leaderId,
+      actor.tenantId,
+      'Assigned Lead',
+      'manager',
+    )
+    db.prepare(
+      `INSERT INTO user_assignments(id,tenant_id,user_id,leader_id,assigned_by,created_at)
+       VALUES(?,?,?,?,?,?)`,
+    ).run(randomUUID(), actor.tenantId, memberId, leaderId, actor.userId, timestamp)
+    db.prepare(
+      `INSERT INTO channel_lead_allocations(
+        tenant_id,connection_id,leader_id,assigned_by,created_at
+      ) VALUES(?,?,?,?,?)`,
+    ).run(actor.tenantId, conversation.connection_id, leaderId, actor.userId, timestamp)
+    db.prepare(
+      `INSERT INTO channel_sale_assignments(
+        tenant_id,connection_id,leader_id,sale_id,round_robin_order,assigned_by,created_at
+      ) VALUES(?,?,?,?,?,?,?)`,
+    ).run(
+      actor.tenantId,
+      conversation.connection_id,
+      leaderId,
+      memberId,
+      0,
+      actor.userId,
+      timestamp,
+    )
+    db.prepare('UPDATE conversations SET assignee_id=? WHERE tenant_id=? AND id=?').run(
+      memberId,
+      actor.tenantId,
+      conversation.id,
+    )
     const assignedMember = { tenantId: actor.tenantId, userId: memberId, role: 'staff' }
     const unassignedMember = { tenantId: actor.tenantId, userId: unassignedId, role: 'staff' }
     expect(business.getTikTokShopReplyTarget(assignedMember, conversation.id)).toEqual({
@@ -163,6 +221,55 @@ describe('SQLite business data', () => {
         sentAt: timestamp,
       }),
     ).toMatchObject({ id: conversation.id })
+  })
+
+  it('stores the tenant-specific customer classification window and audits the change', () => {
+    const { db, actor, business } = fixture()
+
+    expect(business.updateNewCustomerWindowDays(actor, { newCustomerWindowDays: 7 })).toEqual({
+      newCustomerWindowDays: 7,
+    })
+    expect(business.inbox(actor).newCustomerWindowDays).toBe(7)
+    expect(
+      JSON.parse(
+        db.prepare('SELECT config_json FROM tenants WHERE id=?').get(actor.tenantId).config_json,
+      ),
+    ).toMatchObject({ newCustomerWindowDays: 7 })
+    expect(
+      db.prepare('SELECT action,entity_id FROM audit_events WHERE tenant_id=?').all(actor.tenantId),
+    ).toContainEqual({
+      action: 'tenant.customer_classification_window.updated',
+      entity_id: actor.tenantId,
+    })
+    expect(() =>
+      business.updateNewCustomerWindowDays(actor, { newCustomerWindowDays: 366 }),
+    ).toThrow('số nguyên')
+    const adminId = randomUUID()
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      adminId,
+      actor.tenantId,
+      'Test Admin',
+      'admin',
+    )
+    expect(
+      business.updateNewCustomerWindowDays(
+        { tenantId: actor.tenantId, userId: adminId, role: 'admin' },
+        { newCustomerWindowDays: 8 },
+      ),
+    ).toEqual({ newCustomerWindowDays: 8 })
+    const managerId = randomUUID()
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      managerId,
+      actor.tenantId,
+      'Test Manager',
+      'manager',
+    )
+    expect(() =>
+      business.updateNewCustomerWindowDays(
+        { tenantId: actor.tenantId, userId: managerId, role: 'manager' },
+        { newCustomerWindowDays: 9 },
+      ),
+    ).toThrow('Chỉ F0')
   })
 
   it('creates a canonical customer and stock-backed order atomically', () => {
@@ -424,6 +531,19 @@ describe('SQLite business data', () => {
       allowedCustomer.id,
     )
     const scopedActor = { tenantId: actor.tenantId, userId: scopedUserId, role: 'staff' }
+    expect(() =>
+      business.updateCustomerPotential(scopedActor, otherCustomer.id, {
+        potentialStatus: 'potential',
+      }),
+    ).toThrow('ngoài phạm vi')
+    expect(
+      business.updateCustomerPotential(scopedActor, allowedCustomer.id, {
+        potentialStatus: 'non_potential',
+      }),
+    ).toMatchObject({
+      potentialStatus: 'non_potential',
+      potentialUpdatedBy: scopedUserId,
+    })
 
     expect(
       business.inbox(scopedActor).conversations.map((conversation) => conversation.id),
@@ -779,5 +899,246 @@ describe('SQLite business data', () => {
     expect(() => createShopOrder(member, 'shop-two', otherSkuId)).toThrow(
       'Đơn hàng không thuộc Shop được giao.',
     )
+  })
+
+  it('uses the same assignment scope for inventory orders, operations orders, and payment updates', () => {
+    const { db, actor, business, inventory, skuId, warehouseId } = fixture()
+    const timestamp = new Date().toISOString()
+    const staffAId = randomUUID()
+    const staffBId = randomUUID()
+    const staffA = { tenantId: actor.tenantId, userId: staffAId, role: 'staff' }
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      staffAId,
+      actor.tenantId,
+      'Staff A',
+      'staff',
+    )
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      staffBId,
+      actor.tenantId,
+      'Staff B',
+      'staff',
+    )
+    const otherSkuId = inventory.command(
+      actor,
+      'sku.create',
+      { sku: 'SKU-HOME', name: 'Home item', price: 250000, reorderPoint: 0 },
+      randomUUID(),
+    ).result.id
+    db.prepare('UPDATE inventory_skus SET category=? WHERE tenant_id=? AND id=?').run(
+      'Điện tử',
+      actor.tenantId,
+      skuId,
+    )
+    db.prepare('UPDATE inventory_skus SET category=? WHERE tenant_id=? AND id=?').run(
+      'Đồ gia dụng',
+      actor.tenantId,
+      otherSkuId,
+    )
+    db.prepare(
+      'INSERT INTO user_product_scopes(id,tenant_id,user_id,category,assigned_by,created_at) VALUES(?,?,?,?,?,?)',
+    ).run(randomUUID(), actor.tenantId, staffAId, 'Điện tử', actor.userId, timestamp)
+
+    const createCustomer = (name, ownerId) => {
+      const customer = business.createCustomer(actor, {
+        name,
+        phone: '',
+        email: '',
+        company: '',
+        membership: 'Standard',
+        location: '',
+      })
+      db.prepare('UPDATE customer_profiles SET owner_id=? WHERE tenant_id=? AND customer_id=?').run(
+        ownerId,
+        actor.tenantId,
+        customer.id,
+      )
+      return customer
+    }
+    const assignedCustomer = createCustomer('Customer A', staffAId)
+    const otherCustomer = createCustomer('Customer B', staffBId)
+    const createOrder = (customerId, productId) =>
+      business.createOrder(actor, {
+        customerId,
+        warehouseId,
+        items: [{ productId, quantity: 1 }],
+        discount: 0,
+        shippingFee: 0,
+        paymentMethod: 'cod',
+        shippingAddress: '1 Hanoi Street',
+        recipientName: 'Customer',
+        recipientPhone: '0903456789',
+        note: '',
+      }).orders[0]
+    const assignedOrder = createOrder(assignedCustomer.id, skuId)
+    const otherOrder = createOrder(otherCustomer.id, otherSkuId)
+    db.prepare(
+      'UPDATE sales_order_contexts SET fulfillment_status=? WHERE tenant_id=? AND sales_order_id=?',
+    ).run('confirmed', actor.tenantId, assignedOrder.id)
+    db.prepare(
+      'UPDATE sales_order_contexts SET fulfillment_status=? WHERE tenant_id=? AND sales_order_id=?',
+    ).run('confirmed', actor.tenantId, otherOrder.id)
+
+    expect(business.operations(staffA).orders.map((order) => order.id)).toEqual([assignedOrder.id])
+    expect(inventory.snapshot(staffA).salesOrders.map((order) => order.id)).toEqual([
+      assignedOrder.id,
+    ])
+    business.changePaymentStatus(staffA, assignedOrder.id, { status: 'paid' })
+    expect(() => business.changePaymentStatus(staffA, otherOrder.id, { status: 'paid' })).toThrow(
+      'Không tìm thấy đơn hàng.',
+    )
+    expect(
+      db
+        .prepare(
+          'SELECT payment_status FROM sales_order_contexts WHERE tenant_id=? AND sales_order_id=?',
+        )
+        .get(actor.tenantId, otherOrder.id).payment_status,
+    ).toBe('unpaid')
+  })
+
+  it('restricts CRM profile edits and owner assignment to the current data scope', () => {
+    const { db, actor, business } = fixture()
+    const managerId = randomUUID()
+    const staffAId = randomUUID()
+    const staffBId = randomUUID()
+    for (const [userId, name, role] of [
+      [managerId, 'Team Manager', 'manager'],
+      [staffAId, 'Staff A', 'staff'],
+      [staffBId, 'Staff B', 'staff'],
+    ]) {
+      db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+        userId,
+        actor.tenantId,
+        name,
+        role,
+      )
+    }
+    const timestamp = new Date().toISOString()
+    for (const userId of [staffAId, staffBId])
+      db.prepare(
+        'INSERT INTO user_assignments(id,tenant_id,user_id,leader_id,assigned_by,created_at) VALUES(?,?,?,?,?,?)',
+      ).run(randomUUID(), actor.tenantId, userId, managerId, actor.userId, timestamp)
+    const customer = business.createCustomer(actor, {
+      name: 'Assigned Customer',
+      phone: '',
+      email: '',
+      company: '',
+      membership: 'Standard',
+      location: '',
+    })
+    db.prepare('UPDATE customer_profiles SET owner_id=? WHERE tenant_id=? AND customer_id=?').run(
+      staffAId,
+      actor.tenantId,
+      customer.id,
+    )
+    const staffA = { tenantId: actor.tenantId, userId: staffAId, role: 'staff' }
+    const manager = { tenantId: actor.tenantId, userId: managerId, role: 'manager' }
+
+    expect(() =>
+      business.updateCustomerProfile(staffA, customer.id, { ownerId: staffBId }),
+    ).toThrow('ngoài phạm vi')
+    expect(
+      db
+        .prepare('SELECT owner_id FROM customer_profiles WHERE tenant_id=? AND customer_id=?')
+        .get(actor.tenantId, customer.id).owner_id,
+    ).toBe(staffAId)
+
+    business.updateCustomerProfile(manager, customer.id, { ownerId: staffBId })
+    expect(
+      db
+        .prepare('SELECT owner_id FROM customer_profiles WHERE tenant_id=? AND customer_id=?')
+        .get(actor.tenantId, customer.id).owner_id,
+    ).toBe(staffBId)
+    expect(() => business.updateCustomerProfile(staffA, customer.id, { status: 'active' })).toThrow(
+      'ngoài phạm vi',
+    )
+  })
+
+  it('rejects edits to tickets outside the assigned scope without changing their status', () => {
+    const { db, actor, business } = fixture()
+    const staffAId = randomUUID()
+    const staffBId = randomUUID()
+    for (const [userId, name] of [
+      [staffAId, 'Staff A'],
+      [staffBId, 'Staff B'],
+    ])
+      db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+        userId,
+        actor.tenantId,
+        name,
+        'staff',
+      )
+    const customer = business.createCustomer(actor, {
+      name: 'No Conversation Customer',
+      phone: '',
+      email: '',
+      company: '',
+      membership: 'Standard',
+      location: '',
+    })
+    const ticketId = business.createTicket(actor, {
+      customerId: customer.id,
+      orderId: null,
+      conversationId: null,
+      subject: 'Delivery question',
+      description: 'The customer needs a delivery update.',
+      category: 'delivery',
+      priority: 'normal',
+      assigneeId: staffBId,
+    }).tickets[0].id
+    const staffA = { tenantId: actor.tenantId, userId: staffAId, role: 'staff' }
+    const staffB = { tenantId: actor.tenantId, userId: staffBId, role: 'staff' }
+
+    expect(() => business.updateTicket(staffA, ticketId, { status: 'in_progress' })).toThrow(
+      'Không tìm thấy yêu cầu chăm sóc.',
+    )
+    expect(
+      db
+        .prepare('SELECT status FROM tickets WHERE tenant_id=? AND id=?')
+        .get(actor.tenantId, ticketId).status,
+    ).toBe('open')
+    expect(
+      business.updateTicket(staffB, ticketId, { status: 'in_progress' }).tickets[0].status,
+    ).toBe('in_progress')
+  })
+
+  it('includes a minimal customer summary for an assigned ticket without a conversation', () => {
+    const { db, actor, business } = fixture()
+    const staffId = randomUUID()
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      staffId,
+      actor.tenantId,
+      'Assigned Staff',
+      'staff',
+    )
+    const customer = business.createCustomer(actor, {
+      name: 'Ticket Customer',
+      phone: '0903456789',
+      email: '',
+      company: '',
+      membership: 'Standard',
+      location: '',
+    })
+    business.createTicket(actor, {
+      customerId: customer.id,
+      orderId: null,
+      conversationId: null,
+      subject: 'Delivery question',
+      description: 'The customer needs a delivery update.',
+      category: 'delivery',
+      priority: 'normal',
+      assigneeId: staffId,
+    })
+
+    const snapshot = business.operations({
+      tenantId: actor.tenantId,
+      userId: staffId,
+      role: 'staff',
+    })
+    expect(snapshot.tickets[0]).toMatchObject({
+      customerId: customer.id,
+      customer: { id: customer.id, name: 'Ticket Customer', phone: '0903456789' },
+    })
+    expect(snapshot.customerProfiles).toEqual([])
   })
 })

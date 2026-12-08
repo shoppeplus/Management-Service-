@@ -237,8 +237,15 @@ export function createOperationsDemoData(inbox: InboxData): OperationsData {
   })
   return {
     schemaVersion: 1,
+    newCustomerWindowDays: inbox.newCustomerWindowDays,
     customerProfiles: inbox.customers.map((customer, index) => ({
       customerId: customer.id,
+      firstInboundAt: customer.firstInboundAt,
+      tenure: customer.tenure,
+      daysSinceFirstInbound: customer.daysSinceFirstInbound,
+      potentialStatus: customer.potentialStatus,
+      potentialUpdatedBy: customer.potentialUpdatedBy,
+      potentialUpdatedAt: customer.potentialUpdatedAt,
       status: index === 3 ? 'lead' : index === 7 ? 'inactive' : 'active',
       ownerId: inbox.agents[index % inbox.agents.length]?.id ?? null,
       source:

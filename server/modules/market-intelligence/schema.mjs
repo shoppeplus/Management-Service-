@@ -14,8 +14,7 @@ export const hasControls = (value) =>
 const researchText = (label, min, max) =>
   z
     .string({
-      required_error: `${label} cần ${min}–${max} ký tự hợp lệ.`,
-      invalid_type_error: `${label} cần ${min}–${max} ký tự hợp lệ.`,
+      error: `${label} cần ${min}–${max} ký tự hợp lệ.`,
     })
     .refine((v) => v.trim().length >= min && v.length <= max && !hasControls(v), {
       message: `${label} cần ${min}–${max} ký tự hợp lệ.`,
@@ -32,8 +31,7 @@ export const researchBodySchema = z
 
 export const idempotencyKeySchema = z
   .string({
-    required_error: 'Cần Idempotency-Key từ 8 đến 128 ký tự.',
-    invalid_type_error: 'Cần Idempotency-Key từ 8 đến 128 ký tự.',
+    error: 'Cần Idempotency-Key từ 8 đến 128 ký tự.',
   })
   .regex(/^[A-Za-z0-9_.:-]{8,128}$/, 'Cần Idempotency-Key từ 8 đến 128 ký tự.')
 

@@ -60,6 +60,7 @@ const TASK_SCOPE_MODULES = new Set([
 const TASK_SCOPE_ADMIN_LINKS = new Set([
   '/admin/work',
   '/admin/team',
+  '/admin/channels',
   '/admin/employees',
   ...(LEADER_PLANS_ENABLED ? ['/admin/leader-plans'] : []),
 ])

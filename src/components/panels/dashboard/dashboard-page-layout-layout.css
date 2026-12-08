@@ -1,0 +1,329 @@
+@media (max-width: 560px) {
+  .dashboard-page {
+    padding: 20px 14px 16px;
+  }
+  .dashboard-heading {
+    flex-direction: column;
+    gap: 17px;
+    margin-bottom: 17px;
+  }
+  .dashboard-heading h1 {
+    font-size: 30px;
+  }
+  .dashboard-heading p {
+    max-width: none;
+    font-size: 11px;
+  }
+  .dashboard-eyebrow {
+    font-size: 11px;
+  }
+  .dashboard-heading-actions {
+    flex-direction: row;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .dashboard-heading-actions .button,
+  .dashboard-refresh {
+    font-size: 11px;
+    min-height: 39px;
+  }
+  .dashboard-filter-bar {
+    gap: 9px;
+    margin-bottom: 15px;
+  }
+  .dashboard-period-filter {
+    flex: 1;
+  }
+  .dashboard-period-filter button {
+    min-width: 0;
+    flex: 1;
+    font-size: 11px;
+    min-height: 34px;
+  }
+  .dashboard-updated {
+    font-size: 11px;
+    margin-left: auto;
+  }
+  .dashboard-date-range {
+    order: 3;
+    width: 100%;
+    font-size: 11px;
+    padding: 3px 1px;
+  }
+  .dashboard-metrics {
+    gap: 10px;
+  }
+  .dashboard-metric {
+    padding: 13px 12px;
+  }
+  .dashboard-metric-heading {
+    gap: 5px;
+  }
+  .dashboard-metric-heading > span:first-child {
+    font-size: 11px;
+  }
+  .dashboard-metric-heading .dashboard-icon {
+    width: 25px;
+    height: 27px;
+    border-radius: 7px;
+  }
+  .dashboard-metric-heading .dashboard-icon > svg {
+    width: 15px;
+  }
+  .dashboard-metric-value {
+    font-size: clamp(18px, 5.6vw, 25px);
+    margin-top: 11px;
+    letter-spacing: -0.55px;
+  }
+  .dashboard-metric > p {
+    font-size: 11px;
+    margin-bottom: 12px;
+    min-height: 27px;
+  }
+  .dashboard-comparison {
+    font-size: 11px;
+    gap: 2px;
+  }
+  .dashboard-comparison > strong {
+    font-size: 11px;
+  }
+  .dashboard-comparison > span {
+    width: 100%;
+    margin: 3px 0 0 13px;
+    font-size: 11px;
+  }
+  .dashboard-period-footnote {
+    font-size: 11px;
+    padding-top: 10px;
+  }
+  .dashboard-period-footnote > span:last-child {
+    gap: 4px;
+  }
+  .dashboard-period-footnote strong {
+    font-size: 11px;
+  }
+  .dashboard-work-section > header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .dashboard-work-section > header > span {
+    font-size: 11px;
+    margin-left: 24px;
+  }
+  .dashboard-work-section h2 {
+    font-size: 11px;
+  }
+  .dashboard-work-item {
+    padding: 13px 10px;
+    gap: 8px;
+  }
+  .dashboard-work-item .dashboard-icon {
+    width: 27px;
+    height: 29px;
+    border-radius: 7px;
+  }
+  .dashboard-work-item .dashboard-icon svg {
+    width: 15px;
+  }
+  .dashboard-work-item > div > span {
+    font-size: 11px;
+  }
+  .dashboard-work-item strong {
+    font-size: 22px;
+  }
+  .dashboard-work-item small {
+    font-size: 11px;
+  }
+  .dashboard-work-item > svg {
+    display: none;
+  }
+  .dashboard-main-grid,
+  .dashboard-orders-grid,
+  .dashboard-bottom-grid {
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+  .dashboard-panel-heading {
+    padding: 17px 16px 14px;
+  }
+  .dashboard-panel-heading h2 {
+    font-size: 12px;
+  }
+  .dashboard-panel-heading p {
+    font-size: 11px;
+  }
+  .dashboard-trend .dashboard-panel-heading {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .dashboard-segmented {
+    align-self: flex-start;
+  }
+  .dashboard-chart-summary {
+    padding: 0 16px 8px;
+    font-size: 11px;
+  }
+  .dashboard-chart {
+    padding: 8px 10px 0 2px;
+  }
+  .dashboard-chart svg {
+    min-height: 150px;
+  }
+  .dashboard-chart-controls {
+    margin: 0 16px;
+    gap: 7px;
+  }
+  .dashboard-chart-controls > label > svg {
+    display: none;
+  }
+  .dashboard-chart-controls > strong {
+    font-size: 11px;
+  }
+  .dashboard-chart-controls > button {
+    font-size: 11px;
+    min-height: 36px;
+  }
+  .dashboard-chart-controls select {
+    font-size: 11px;
+    min-height: 36px;
+    max-width: 100px;
+  }
+  .dashboard-panel-note {
+    padding: 11px 16px 15px;
+  }
+  .dashboard-bottom-grid {
+    grid-template-columns: 1fr;
+  }
+  .dashboard-team {
+    grid-column: auto;
+  }
+  .dashboard-team-list {
+    display: block;
+  }
+  .dashboard-status-list {
+    gap: 0 18px;
+  }
+  .dashboard-stock-grid {
+    grid-template-columns: 1fr;
+    padding: 0 16px 16px;
+    gap: 9px;
+  }
+  .dashboard-stock-count {
+    padding: 6px;
+    font-size: 11px;
+  }
+  .dashboard-stock-count svg {
+    width: 13px;
+  }
+  .dashboard-stock-grid strong {
+    font-size: 11px;
+  }
+  .dashboard-stock-grid small {
+    font-size: 11px;
+  }
+  .dashboard-stock-value {
+    font-size: 11px;
+  }
+  .dashboard-stock-clear {
+    padding: 2px 16px 19px;
+    align-items: flex-start;
+    font-size: 11px;
+  }
+  .dashboard-page-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    margin-top: 18px;
+  }
+  .dashboard-page-footer > span {
+    align-items: flex-start;
+    font-size: 11px;
+  }
+  .dashboard-page-footer > span > span {
+    margin-top: 5px;
+  }
+  .dashboard-page-footer > a {
+    font-size: 11px;
+    min-height: 36px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-page *,
+  .dashboard-page *::before,
+  .dashboard-page *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+/* Keep business data readable at every breakpoint. */
+.dashboard-tone-purple {
+  color: #8766b5;
+}
+.dashboard-tone-blue {
+  color: #577da4;
+}
+.dashboard-tone-amber {
+  color: #9b7738;
+}
+.dashboard-tone-green {
+  color: #4e8167;
+}
+.dashboard-tone-red {
+  color: #ae6477;
+}
+.dashboard-metric-heading > span:first-child,
+.dashboard-work-item > div > span,
+.dashboard-panel-heading h2,
+.dashboard-order-number,
+.dashboard-channel-label > span,
+.dashboard-product-list strong,
+.dashboard-team-list strong,
+.dashboard-stock-grid strong {
+  font-size: 12px;
+}
+.dashboard-comparison > strong,
+.dashboard-comparison > span,
+.dashboard-work-item small,
+.dashboard-panel-heading p,
+.dashboard-table-scroll th,
+.dashboard-table-scroll td,
+.dashboard-table-scroll .ops-badge,
+.dashboard-payment,
+.dashboard-order-customer,
+.dashboard-attention-copy small,
+.dashboard-reason,
+.dashboard-product-list small,
+.dashboard-product-amount,
+.dashboard-team-list small,
+.dashboard-stock-grid small,
+.dashboard-stock-value {
+  font-size: 11px;
+}
+.dashboard-metric-heading > span:first-child {
+  color: #676174;
+}
+.dashboard-metric > p,
+.dashboard-comparison > span {
+  color: #787283;
+}
+.dashboard-comparison.is-up {
+  color: #4e7a60;
+}
+.dashboard-comparison.is-down {
+  color: #ac6376;
+}
+.dashboard-payment.is-paid {
+  color: #4f7a61;
+}
+.dashboard-payment.is-refunded {
+  color: #92667c;
+}
+.dashboard-reason.is-overdue,
+.dashboard-reason.is-urgent {
+  color: #ad5c72;
+}
+.dashboard-reason.is-exception,
+.dashboard-stock-value {
+  color: #93723c;
+}

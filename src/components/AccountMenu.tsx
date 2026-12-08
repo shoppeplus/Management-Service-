@@ -3,8 +3,8 @@ import type { FormEvent } from 'react'
 import { ChevronDown, KeyRound, LogOut } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useI18n } from '../i18n'
-import { InventoryApiError, inventoryService } from '../modules/inventory/service'
-import type { InventoryAccountSession } from '../modules/inventory/service'
+import { InventoryApiError, inventoryService } from '../services/inventory'
+import type { InventoryAccountSession } from '../services/inventory'
 
 const roleLabel = (role: string, t: (vi: string, en: string) => string) =>
   ({

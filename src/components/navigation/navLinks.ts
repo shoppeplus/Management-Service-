@@ -3,6 +3,7 @@ import {
   ChartColumn,
   ClipboardList,
   Headphones,
+  Link2,
   ListChecks,
   ShoppingBag,
   TrendingUp,
@@ -45,6 +46,11 @@ export const ADMIN_NAV_LINKS: { path: string; label: [string, string]; icon: Luc
           path: '/admin/team',
           label: ['Tài khoản & phân quyền', 'Accounts & permissions'] as [string, string],
           icon: UsersRound,
+        },
+        {
+          path: '/admin/channels',
+          label: ['Kênh & phân bổ', 'Channels & assignments'] as [string, string],
+          icon: Link2,
         },
       ]
     : []),

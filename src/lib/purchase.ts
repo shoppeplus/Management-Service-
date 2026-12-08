@@ -1,5 +1,5 @@
 import type { Conversation } from '../types/inbox'
-import type { Product } from '../modules/operations/types'
+import type { Product } from '../types/operations'
 import type {
   ExtractedContactField,
   PurchaseAnalysis,

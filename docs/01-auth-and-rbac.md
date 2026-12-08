@@ -33,9 +33,9 @@ flowchart TD
 
   subgraph DB["SQLite WAL (BEGIN IMMEDIATE)"]
     T1[("tenants & users")]
-    T2[("user_credentials & access_tokens")]
+    T2[("account_credentials & access_tokens")]
     T3[("user_permission_overrides")]
-    T4[("auth_login_events & audit_events")]
+    T4[("login_events & audit_events")]
   end
 
   SVC -->|"HTTPS JSON + Credentials"| RL
@@ -60,16 +60,16 @@ flowchart TD
 
 ## 4. Hợp đồng API chính
 
-| Method     | Endpoint                             | Quyền                     | Mô tả                                                                  |
-| :--------- | :----------------------------------- | :------------------------ | :--------------------------------------------------------------------- |
-| `POST`     | `/api/v1/auth/register`              | Public (tắt được qua env) | Tạo `tenant`, `owner`, kho mặc định và cấp session                     |
-| `POST`     | `/api/v1/auth/login`                 | Public                    | Xác thực email/mật khẩu, ghi `auth_login_events`, cấp HTTP-only cookie |
-| `POST`     | `/api/v1/auth/logout`                | Session / Bearer          | Thu hồi cả Cookie token và Bearer token trong `access_tokens`          |
-| `GET`      | `/api/v1/auth/me`                    | Authenticated             | Trả thông tin actor, tenant, vai trò và danh sách quyền hiệu lực       |
-| `POST`     | `/api/v1/auth/password`              | Authenticated             | Đổi mật khẩu và thu hồi toàn bộ phiên cũ                               |
-| `GET/POST` | `/api/v1/auth/users`                 | Admin / Owner             | Xem danh sách và tạo nhân sự trong cùng tenant                         |
-| `PATCH`    | `/api/v1/auth/users/:id/permissions` | Admin / Manager           | Ghi đè quyền chi tiết cho nhân sự và thu hồi phiên hiện tại            |
-| `GET`      | `/api/v1/auth/users/:id/activity`    | Admin / Owner             | Nhật ký hoạt động theo nhân sự                                         |
+| Method     | Endpoint                             | Quyền                                  | Mô tả                                                             |
+| :--------- | :----------------------------------- | :------------------------------------- | :---------------------------------------------------------------- |
+| `POST`     | `/api/v1/auth/register`              | Public (tắt được qua env)              | Tạo `tenant`, `owner`, kho mặc định và cấp session                |
+| `POST`     | `/api/v1/auth/login`                 | Public                                 | Xác thực email/mật khẩu, ghi `login_events`, cấp HTTP-only cookie |
+| `POST`     | `/api/v1/auth/logout`                | Session / Bearer                       | Thu hồi cả Cookie token và Bearer token trong `access_tokens`     |
+| `GET`      | `/api/v1/auth/me`                    | Authenticated                          | Trả thông tin actor, tenant, vai trò và danh sách quyền hiệu lực  |
+| `POST`     | `/api/v1/auth/password`              | Authenticated                          | Đổi mật khẩu và thu hồi toàn bộ phiên cũ                          |
+| `GET/POST` | `/api/v1/auth/users`                 | Owner / Admin (`account.users.manage`) | Xem danh sách và tạo nhân sự trong cùng tenant                    |
+| `PATCH`    | `/api/v1/auth/users/:id/permissions` | Admin / Manager                        | Ghi đè quyền chi tiết cho nhân sự và thu hồi phiên hiện tại       |
+| `GET`      | `/api/v1/auth/users/:id/activity`    | Owner / Admin (F0)                     | Nhật ký hoạt động theo nhân sự                                    |
 
 ## 5. Quy tắc bảo mật & toàn vẹn cốt lõi
 

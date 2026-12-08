@@ -1,0 +1,93 @@
+import { EmptyState, SearchToolbar } from '../../../../components/OperationsUI'
+import type { LiveOrdersWorkspaceViewState } from './useLiveOrdersWorkspaceModel'
+import { renderOrdersProductCell } from './renderOrdersProductCell'
+import type { OrderStatus } from './orderTypes'
+
+export function renderOpsCard(model: LiveOrdersWorkspaceViewState) {
+  const {
+    t,
+    data,
+    search,
+    setSearch,
+    warehouseFilter,
+    setWarehouseFilter,
+    statusFilter,
+    setStatusFilter,
+    orders,
+    statusLabel,
+  } = model
+  if (!data) return null
+  return (
+    <section className="ops-card orders-card">
+      <div className="ops-card-heading">
+        <div>
+          <h2>{t('Danh sách đơn hàng', 'Order list')}</h2>
+          <span className="ops-muted">
+            {t(`${orders.length} đơn hàng`, `${orders.length} orders`)}
+          </span>
+        </div>
+      </div>
+      <SearchToolbar
+        value={search}
+        onChange={setSearch}
+        placeholder={t('Tìm mã đơn, khách hàng, SKU…', 'Search order, customer or SKU…')}
+      >
+        <select
+          className="ops-filter-select"
+          aria-label={t('Lọc kho', 'Filter warehouse')}
+          value={warehouseFilter}
+          onChange={(event) => setWarehouseFilter(event.target.value)}
+        >
+          <option value="">{t('Tất cả kho', 'All warehouses')}</option>
+          {data.warehouses.map((warehouse) => (
+            <option key={warehouse.id} value={warehouse.id}>
+              {warehouse.name}
+            </option>
+          ))}
+        </select>
+        <select
+          className="ops-filter-select"
+          aria-label={t('Lọc trạng thái đơn hàng', 'Filter order status')}
+          value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value as OrderStatus | 'all')}
+        >
+          <option value="all">{t('Mọi trạng thái', 'All statuses')}</option>
+          {(['draft', 'confirmed', 'fulfilled', 'returned', 'cancelled'] as OrderStatus[]).map(
+            (status) => (
+              <option key={status} value={status}>
+                {statusLabel(status)}
+              </option>
+            ),
+          )}
+        </select>
+      </SearchToolbar>
+      {orders.length ? (
+        <div className="ops-table-wrap">
+          <table className="ops-table">
+            <thead>
+              <tr>
+                <th>{t('Mã đơn', 'Order')}</th>
+                <th>{t('Khách hàng', 'Customer')}</th>
+                <th>{t('Kho', 'Warehouse')}</th>
+                <th>{t('Sản phẩm', 'Products')}</th>
+                <th>{t('Giá trị đơn', 'Order value')}</th>
+                <th>{t('Trạng thái', 'Status')}</th>
+                <th>{t('Thao tác', 'Actions')}</th>
+              </tr>
+            </thead>
+            {renderOrdersProductCell(model)}
+          </table>
+        </div>
+      ) : (
+        <EmptyState
+          message={t('Không có đơn hàng phù hợp.', 'No matching orders.')}
+          onClear={() => {
+            setSearch('')
+            setWarehouseFilter('')
+            setStatusFilter('all')
+          }}
+        />
+      )}
+    </section>
+  )
+}

@@ -27,7 +27,18 @@ export function transaction(db, work) {
   }
 }
 
-export function openDatabase(path = ':memory:') {
+export function openDatabase(path = ':memory:', options = {}) {
+  const productionMode = ['staging', 'production'].includes(process.env.NODE_ENV)
+  const allowSqliteInProduction =
+    options.allowSqliteInProduction === true || process.env.ALLOW_SQLITE_IN_PRODUCTION === 'true'
+  if (productionMode && !process.env.DATABASE_URL?.trim() && !allowSqliteInProduction)
+    throw new Error(
+      'Production startup blocked: PostgreSQL is required for staging/production, but only SQLite is configured.',
+    )
+  if (productionMode && allowSqliteInProduction)
+    console.warn(
+      'WARNING: Running in Single-Node SQLite Volume mode. Use a persistent volume and do not scale this service horizontally.',
+    )
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
   db.exec(

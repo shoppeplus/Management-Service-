@@ -58,7 +58,7 @@ export function listProductScopes(db, tenantId, userId = null) {
         `SELECT id,user_id AS userId,category,assigned_by AS assignedBy,created_at AS createdAt
         FROM user_product_scopes
         WHERE tenant_id=? AND user_id=?
-        ORDER BY category COLLATE NOCASE`,
+        ORDER BY LOWER(category)`,
       )
       .all(tenantId, userId)
   }
@@ -67,7 +67,7 @@ export function listProductScopes(db, tenantId, userId = null) {
       `SELECT id,user_id AS userId,category,assigned_by AS assignedBy,created_at AS createdAt
       FROM user_product_scopes
       WHERE tenant_id=?
-      ORDER BY user_id,category COLLATE NOCASE`,
+      ORDER BY user_id,LOWER(category)`,
     )
     .all(tenantId)
 }
@@ -102,7 +102,7 @@ export function listJobs(db, { tenantId, assigneeIds = null, status = null, cate
     params.push(status)
   }
   if (category) {
-    conditions.push('j.category=? COLLATE NOCASE')
+    conditions.push('LOWER(j.category)=LOWER(?)')
     params.push(category)
   }
   return db

@@ -36,10 +36,12 @@ export default function CarePage() {
     return () => clearInterval(timer)
   }, [])
   const selected = data.tickets.find((ticket) => ticket.id === params.get('id'))
+  const customerForTicket = (ticket: Ticket) =>
+    ticket.customer ?? inbox.customers.find((item) => item.id === ticket.customerId)
   const open = data.tickets.filter((ticket) => !['resolved', 'closed'].includes(ticket.status))
   const filtered = data.tickets
     .filter((ticket) => {
-      const customer = inbox.customers.find((item) => item.id === ticket.customerId)
+      const customer = customerForTicket(ticket)
       return (
         (status === 'all' || ticket.status === status) &&
         (priority === 'all' || ticket.priority === priority) &&
@@ -189,10 +191,7 @@ export default function CarePage() {
                           <span>{ticket.subject}</span>
                         </button>
                       </td>
-                      <td>
-                        {inbox.customers.find((customer) => customer.id === ticket.customerId)
-                          ?.name || ticket.customerId}
-                      </td>
+                      <td>{customerForTicket(ticket)?.name || ticket.customerId}</td>
                       <td>
                         <StatusBadge value={ticket.status} />
                       </td>
@@ -277,7 +276,7 @@ function TicketDrawer({
   const [resolution, setResolution] = useState(ticket.resolution)
   const [comment, setComment] = useState('')
   const [error, setError] = useState('')
-  const customer = inbox.customers.find((item) => item.id === ticket.customerId)
+  const customer = ticket.customer ?? inbox.customers.find((item) => item.id === ticket.customerId)
   const order = data.orders.find((item) => item.id === ticket.orderId)
   const resolved = ['resolved', 'closed'].includes(ticket.status)
   const checkpoint = resolved && ticket.resolvedAt ? Date.parse(ticket.resolvedAt) : now

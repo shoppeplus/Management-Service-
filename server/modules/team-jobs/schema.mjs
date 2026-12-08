@@ -14,8 +14,7 @@ const hasControlChars = (value) =>
 const safeText = (label, min, max) =>
   z
     .string({
-      required_error: `${label} không hợp lệ.`,
-      invalid_type_error: `${label} không hợp lệ.`,
+      error: `${label} không hợp lệ.`,
     })
     .refine((v) => v.trim().length >= min && v.length <= max && !hasControlChars(v), {
       message: `${label} cần ${min}–${max} ký tự hợp lệ.`,
@@ -47,7 +46,7 @@ export const createJobSchema = z
     description: safeText('Mô tả công việc', 0, 2000).optional().default(''),
     category: safeText('Danh mục sản phẩm', 0, 120).optional().default(''),
     assigneeId: safeId('ID người nhận việc'),
-    metadata: z.record(z.unknown()).optional().default({}),
+    metadata: z.record(z.string(), z.unknown()).optional().default({}),
     priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
   })
   .strict()

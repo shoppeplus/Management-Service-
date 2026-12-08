@@ -6,7 +6,7 @@ import {
   type TikTokShopCatalog,
   type TikTokShopOrderImportResult,
   type TikTokShopOrderWarehouse,
-} from '../../modules/settings/service'
+} from '../../services/integrationSettings'
 
 export default function TikTokShopSyncManager({
   shopId,
