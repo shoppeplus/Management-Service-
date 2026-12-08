@@ -31,7 +31,9 @@ export function openDatabase(path = ':memory:', options = {}) {
   const productionMode = ['staging', 'production'].includes(process.env.NODE_ENV)
   const allowSqliteInProduction =
     options.allowSqliteInProduction === true || process.env.ALLOW_SQLITE_IN_PRODUCTION === 'true'
-  if (productionMode && !process.env.DATABASE_URL?.trim() && !allowSqliteInProduction)
+  if (productionMode && process.env.DATABASE_URL?.trim())
+    throw new Error('Production startup blocked: DATABASE_URL requires a PostgreSQL adapter.')
+  if (productionMode && !allowSqliteInProduction)
     throw new Error(
       'Production startup blocked: PostgreSQL is required for staging/production, but only SQLite is configured.',
     )

@@ -22,7 +22,6 @@ export function createBusinessComponents(
   {
     inventory,
     now = () => new Date(),
-    telegramToken: fallbackTelegramToken,
     telegramTokenForActor = () => undefined,
     telegramFetch = fetch,
   } = {},
@@ -47,9 +46,8 @@ export function createBusinessComponents(
     requireAnyPermission,
     inferConversationCategory,
   } = createDependencies({ inventory, db, now })
-  const { telegramApi } = createTelegramClient({
+  const { telegramApi, requireBotToken } = createTelegramClient({
     telegramTokenForActor,
-    fallbackTelegramToken,
     telegramFetch,
   })
   const {
@@ -275,6 +273,7 @@ export function createBusinessComponents(
     updateTicket,
     addTicketComment,
     telegramApi,
+    requireBotToken,
     db,
   })
 }

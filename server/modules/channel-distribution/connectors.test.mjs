@@ -39,7 +39,7 @@ function fixture() {
   const business = createBusiness(db, {
     inventory: createInventory(db),
     now: () => new Date(timestamp),
-    telegramToken: 'test-token',
+    telegramTokenForActor: () => '12345:fixture',
     telegramFetch: async () =>
       new Response(
         JSON.stringify({
@@ -85,8 +85,8 @@ describe('channel distribution message connectors', () => {
     const { db, owner, lead, business, distribution } = fixture()
     db.prepare(
       `INSERT INTO channel_connections(
-        id,tenant_id,channel,account_name,status,created_at,updated_at
-      ) VALUES('telegram-a','tenant-a','telegram','Telegram Bot','connected',?,?)`,
+        id,tenant_id,channel,telegram_bot_id,account_name,status,created_at,updated_at
+      ) VALUES('telegram-a','tenant-a','telegram',12345,'Telegram Bot','connected',?,?)`,
     ).run(timestamp, timestamp)
 
     distribution.updateConnectionSettings(owner, 'telegram-a', {

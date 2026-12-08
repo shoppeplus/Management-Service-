@@ -82,7 +82,7 @@ export function createCryptoVault(
     }
   }
   const credentialsFor = (actor, provider) =>
-    readStored(actor, provider) ?? defaults[provider] ?? {}
+    readStored(actor, provider) ?? (provider === 'telegram' ? {} : (defaults[provider] ?? {}))
 
   const encryptWithAad = (aad, value) => {
     if (!key)

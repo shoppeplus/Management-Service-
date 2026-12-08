@@ -1,14 +1,19 @@
 import { fail } from './helpers.mjs'
 
-export function createTelegramClient({
-  telegramTokenForActor,
-  fallbackTelegramToken,
-  telegramFetch,
-}) {
-  const telegramApi = async (actor, method, parameters) => {
-    const telegramToken = telegramTokenForActor(actor) || fallbackTelegramToken
-    if (!telegramToken)
-      fail(503, 'TELEGRAM_NOT_CONFIGURED', 'Máy chủ chưa cấu hình TELEGRAM_BOT_TOKEN.')
+export function createTelegramClient({ telegramTokenForActor, telegramFetch }) {
+  const workspaceToken = (actor) => {
+    const token = telegramTokenForActor(actor)
+    if (!token) fail(503, 'TELEGRAM_NOT_CONFIGURED', 'Hãy lưu token Telegram cho doanh nghiệp này.')
+    return token
+  }
+  const requireBotToken = (actor, botId) => {
+    const token = workspaceToken(actor)
+    if (!Number.isSafeInteger(botId) || !token.startsWith(botId + ':'))
+      fail(409, 'TELEGRAM_BOT_CHANGED', 'Bot Telegram đã thay đổi. Hãy liên kết lại.')
+    return token
+  }
+  const telegramApi = async (actor, method, parameters, botId) => {
+    const telegramToken = method === 'getMe' ? workspaceToken(actor) : requireBotToken(actor, botId)
     let response
     try {
       response = await telegramFetch(`https://api.telegram.org/bot${telegramToken}/${method}`, {
@@ -43,5 +48,5 @@ export function createTelegramClient({
     }
     return result.result
   }
-  return { telegramApi }
+  return { telegramApi, requireBotToken }
 }

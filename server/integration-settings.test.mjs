@@ -94,6 +94,15 @@ describe('integration settings', () => {
     vi.restoreAllMocks()
   })
 
+  it('requires a saved workspace credential for Telegram even with a process-wide default', () => {
+    const scoped = createIntegrationSettings(db, {
+      encryptionKey,
+      defaults: { ...defaults, telegram: { botToken: 'fixture-global' } },
+    })
+    expect(scoped.credentialsFor(owner, 'telegram').botToken).toBeUndefined()
+    expect(scoped.status(owner).providers.telegram.configured).toBe(false)
+  })
+
   it('tests and stores provider credentials encrypted and scoped to the workspace', async () => {
     const gemini = await service.save(owner, 'gemini', {
       apiKey: 'gemini-secret-key-value',

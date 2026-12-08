@@ -18,7 +18,6 @@ export function createIntegrationSettings(db, options = {}) {
         apiKey: process.env.GEMINI_API_KEY || '',
         model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
       },
-      telegram: { botToken: process.env.TELEGRAM_BOT_TOKEN || '' },
       shopee: {},
       lazada: {},
       tiktok: {

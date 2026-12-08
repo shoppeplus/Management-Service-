@@ -142,7 +142,7 @@ export function createMessageCommands({
       if (!/^\d+$/.test(chatIdText) || !Number.isSafeInteger(Number(chatIdText)))
         fail(422, 'INVALID_INPUT', 'Mã chat Telegram không hợp lệ.')
       const connection = get(
-        "SELECT id FROM channel_connections WHERE tenant_id=? AND id=? AND channel='telegram' AND status='connected'",
+        "SELECT telegram_bot_id FROM channel_connections WHERE tenant_id=? AND id=? AND channel='telegram' AND status='connected'",
         actor.tenantId,
         conversation.connection_id,
       )
@@ -162,10 +162,15 @@ export function createMessageCommands({
             stamp(),
           )
         })
-      const sent = await telegramApi(actor, 'sendMessage', {
-        chat_id: Number(chatIdText),
-        text: body,
-      })
+      const sent = await telegramApi(
+        actor,
+        'sendMessage',
+        {
+          chat_id: Number(chatIdText),
+          text: body,
+        },
+        connection.telegram_bot_id,
+      )
       if (!Number.isSafeInteger(sent?.message_id))
         fail(502, 'TELEGRAM_INVALID_RESPONSE', 'Telegram không xác nhận tin nhắn đã gửi.')
       const sentAt =

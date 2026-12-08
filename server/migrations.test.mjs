@@ -29,6 +29,18 @@ function withDatabaseEnvironment(nodeEnv, work, allowSqlite = false) {
 }
 
 describe('Inventory schema upgrades', () => {
+  it.each(['staging', 'production'])(
+    'rejects DATABASE_URL in %s even with SQLite opt-in',
+    (mode) => {
+      withDatabaseEnvironment(mode, () => {
+        process.env.DATABASE_URL = 'postgresql://localhost/smartsales'
+        expect(() => openDatabase(':memory:', { allowSqliteInProduction: true }).close()).toThrow(
+          /PostgreSQL adapter/,
+        )
+      })
+    },
+  )
+
   it('blocks SQLite startup in production until PostgreSQL is configured', () => {
     withDatabaseEnvironment('production', () => {
       expect(() => openDatabase()).toThrow(

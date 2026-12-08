@@ -53,7 +53,7 @@ export function createIntegrationSettingsOperations({
           ...providerStatus('gemini', Boolean(defaults.gemini?.apiKey)),
           model: geminiModel,
         },
-        telegram: providerStatus('telegram', Boolean(defaults.telegram?.botToken)),
+        telegram: providerStatus('telegram'),
         shopee: providerStatus('shopee'),
         lazada: providerStatus('lazada'),
         tiktok: providerStatus('tiktok'),
@@ -108,6 +108,12 @@ export function createIntegrationSettingsOperations({
         )
         if (name === 'tiktokshop')
           storeTikTokShopAccounts(actor.tenantId, credentials, connection.shops)
+        if (name === 'telegram')
+          db.prepare(
+            `UPDATE channel_connections SET status='disconnected',updated_at=?
+             WHERE tenant_id=? AND channel='telegram' AND status='connected'
+               AND telegram_bot_id IS NOT ?`,
+          ).run(timestamp, actor.tenantId, Number(credentials.botToken.split(':')[0]))
       })
       return { provider: name, accountName: connection.accountName, status: status(actor) }
     },
@@ -116,6 +122,11 @@ export function createIntegrationSettingsOperations({
       const name = parseProviderName(providerName(provider))
       transaction(db, () => {
         removeRow.run(actor.tenantId, name)
+        if (name === 'telegram')
+          db.prepare(
+            `UPDATE channel_connections SET status='disconnected',updated_at=?
+             WHERE tenant_id=? AND channel='telegram' AND status='connected'`,
+          ).run(now().toISOString(), actor.tenantId)
         if (name === 'tiktokshop')
           db.prepare('DELETE FROM tiktokshop_accounts WHERE tenant_id=?').run(actor.tenantId)
       })

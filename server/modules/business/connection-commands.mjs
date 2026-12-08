@@ -38,6 +38,7 @@ export function createConnectionCommands({
   updateTicket,
   addTicketComment,
   telegramApi,
+  requireBotToken,
   db,
 }) {
   const unavailable = () =>
@@ -94,39 +95,31 @@ export function createConnectionCommands({
         if (!bot || !Number.isSafeInteger(bot.id) || typeof bot.username !== 'string')
           fail(502, 'TELEGRAM_INVALID_RESPONSE', 'Thông tin bot Telegram không hợp lệ.')
         const accountName = `@${text(bot.username, 'Tên bot', 1, 100)}`
-        const assigned = get(
-          "SELECT tenant_id FROM channel_connections WHERE channel='telegram' AND account_name=? AND tenant_id<>? LIMIT 1",
-          accountName,
-          actor.tenantId,
-        )
-        if (assigned)
-          fail(409, 'TELEGRAM_BOT_IN_USE', 'Bot Telegram này đã được gắn với doanh nghiệp khác.')
-        const existing = get(
-          "SELECT id FROM channel_connections WHERE tenant_id=? AND channel='telegram' AND account_name=? ORDER BY created_at LIMIT 1",
-          actor.tenantId,
-          accountName,
-        )
-        const id = existing?.id ?? newId()
-        const connectedAt = stamp()
-        if (existing) {
-          run(
-            "UPDATE channel_connections SET status='connected',detail=?,updated_at=? WHERE tenant_id=? AND id=?",
-            'Telegram Bot API · đồng bộ thủ công',
-            connectedAt,
+        transaction(db, () => {
+          requireBotToken(actor, bot.id)
+          const connectedAt = stamp()
+          const linked = run(
+            `INSERT INTO channel_connections(id,tenant_id,channel,telegram_bot_id,account_name,status,detail,created_at,updated_at)
+             SELECT ?,?,'telegram',?,?,'connected',?,?,?
+             WHERE NOT EXISTS (
+               SELECT 1 FROM channel_connections
+               WHERE telegram_bot_id=? AND tenant_id<>? AND status='connected'
+             )
+             ON CONFLICT(tenant_id,telegram_bot_id) DO UPDATE SET
+               account_name=excluded.account_name,status='connected',updated_at=excluded.updated_at`,
+            newId(),
             actor.tenantId,
-            id,
-          )
-        } else {
-          run(
-            "INSERT INTO channel_connections(id,tenant_id,channel,account_name,status,detail,created_at,updated_at) VALUES(?,?,'telegram',?,'connected',?,?,?)",
-            id,
-            actor.tenantId,
+            bot.id,
             accountName,
             'Telegram Bot API · đồng bộ thủ công',
             connectedAt,
             connectedAt,
+            bot.id,
+            actor.tenantId,
           )
-        }
+          if (!linked.changes)
+            fail(409, 'TELEGRAM_BOT_IN_USE', 'Bot Telegram này đã được gắn với doanh nghiệp khác.')
+        })
         return { authorizationUrl: `https://t.me/${encodeURIComponent(bot.username)}` }
       }
       return unavailable()
@@ -142,12 +135,19 @@ export function createConnectionCommands({
         connectionId,
       )
       if (!connection) fail(404, 'NOT_FOUND', 'Không tìm thấy kết nối Telegram.')
-      const updates = await telegramApi(actor, 'getUpdates', {
-        offset: connection.provider_cursor + 1,
-        limit: 100,
-        timeout: 0,
-        allowed_updates: ['message'],
-      })
+      if (connection.status !== 'connected')
+        fail(409, 'CHANNEL_NOT_CONNECTED', 'Hãy liên kết lại bot Telegram trước khi đồng bộ.')
+      const updates = await telegramApi(
+        actor,
+        'getUpdates',
+        {
+          offset: connection.provider_cursor + 1,
+          limit: 100,
+          timeout: 0,
+          allowed_updates: ['message'],
+        },
+        connection.telegram_bot_id,
+      )
       if (!Array.isArray(updates))
         fail(502, 'TELEGRAM_INVALID_RESPONSE', 'Telegram trả về danh sách tin nhắn không hợp lệ.')
       const stampNow = stamp()
@@ -300,15 +300,18 @@ export function createConnectionCommands({
           )
           importedMessages += 1
         }
-        run(
-          "UPDATE channel_connections SET provider_cursor=MAX(provider_cursor,?),status='connected',last_synced_at=?,detail=?,updated_at=? WHERE tenant_id=? AND id=?",
+        const updated = run(
+          "UPDATE channel_connections SET provider_cursor=MAX(provider_cursor,?),last_synced_at=?,detail=?,updated_at=? WHERE tenant_id=? AND id=? AND status='connected' AND telegram_bot_id=?",
           cursor,
           stampNow,
           `Telegram Bot API · đồng bộ thủ công (${importedMessages} tin nhắn mới)`,
           stampNow,
           actor.tenantId,
           connection.id,
+          connection.telegram_bot_id,
         )
+        if (!updated.changes)
+          fail(409, 'CHANNEL_NOT_CONNECTED', 'Kết nối Telegram đã ngắt trong khi đồng bộ.')
         if (importedMessages)
           audit(actor, 'telegram.messages.synced', connection.id, {
             importedMessages,

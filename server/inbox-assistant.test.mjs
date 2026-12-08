@@ -392,8 +392,8 @@ describe('Inbox assistant backend', () => {
     const connectionId = randomUUID()
     f.db
       .prepare(
-        `INSERT INTO channel_connections(id,tenant_id,channel,account_name,status,created_at,updated_at)
-     VALUES(?,?, 'telegram','Test bot','connected',?,?)`,
+        `INSERT INTO channel_connections(id,tenant_id,channel,telegram_bot_id,account_name,status,created_at,updated_at)
+     VALUES(?,?, 'telegram',12345,'Test bot','connected',?,?)`,
       )
       .run(connectionId, f.tenantId, now, now)
     f.db
@@ -443,7 +443,7 @@ describe('Inbox assistant backend', () => {
     }))
     const business = createBusiness(f.db, {
       inventory: f.inventory,
-      telegramTokenForActor: () => 'unit-test-token',
+      telegramTokenForActor: () => '12345:unit-test',
       telegramFetch,
     })
 
@@ -477,8 +477,8 @@ describe('Inbox assistant backend', () => {
     const customerId = f.db.prepare('SELECT id FROM customers WHERE tenant_id=?').get(f.tenantId).id
     f.db
       .prepare(
-        `INSERT INTO channel_connections(id,tenant_id,channel,account_name,status,created_at,updated_at)
-     VALUES(?,?, 'telegram','Test bot','connected',?,?)`,
+        `INSERT INTO channel_connections(id,tenant_id,channel,telegram_bot_id,account_name,status,created_at,updated_at)
+     VALUES(?,?, 'telegram',12345,'Test bot','connected',?,?)`,
       )
       .run(connectionId, f.tenantId, now, now)
     f.db
@@ -523,7 +523,7 @@ describe('Inbox assistant backend', () => {
     }))
     const business = createBusiness(f.db, {
       inventory: f.inventory,
-      telegramTokenForActor: () => 'unit-test-token',
+      telegramTokenForActor: () => '12345:unit-test',
       telegramFetch,
     })
     const assistant = createInboxAssistant(f.db, {

@@ -75,7 +75,7 @@ Trong **Cài đặt**, nhập và kiểm tra API key Gemini hoặc bot token Tel
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
-Giữ khóa này bí mật và ổn định; nếu thay đổi, máy chủ không thể giải mã credentials đã lưu. Có thể cấu hình Gemini và Telegram bằng biến môi trường phía máy chủ tương ứng.
+Giữ khóa này bí mật và ổn định để máy chủ giải mã được credentials đã lưu. Gemini có thể dùng biến môi trường phía máy chủ. Với Telegram, lưu token trong **Cài đặt** của từng doanh nghiệp, sau đó kết nối bot trong Inbox. Sau migration `036`, các kết nối cũ chỉ lưu tên bot cần được liên kết lại. Lịch sử vẫn thuộc kết nối cũ. Nếu có phân bổ nhân viên theo kênh, cấu hình phân bổ cho kết nối mới.
 
 TikTok Shop hỗ trợ OAuth seller thật, lưu nhiều shop theo tenant, làm mới token và đồng bộ hội thoại/sản phẩm/đơn hàng qua backend. Cần cấu hình `TIKTOK_SHOP_APP_KEY`, `TIKTOK_SHOP_APP_SECRET`, `TIKTOK_SHOP_SERVICE_ID`, `TIKTOK_SHOP_REDIRECT_URI` cùng `INTEGRATION_ENCRYPTION_KEY` ở API server; callback HTTPS phải được đăng ký chính xác trong TikTok Shop Partner Center. OAuth token được mã hóa AES-256-GCM ở backend, không trả về trình duyệt. Shopee và Lazada hiện hỗ trợ nhập credentials, kiểm tra API seller chỉ đọc, lưu và ngắt kết nối.
 
