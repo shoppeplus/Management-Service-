@@ -77,3 +77,5 @@ flowchart TD
 - **Tiền tệ an toàn:** 100% đơn giá, chiết khấu, phí ship và tổng tiền lưu dạng số nguyên `INTEGER` (VNĐ), chống tràn `Number.MAX_SAFE_INTEGER`.
 - **Nguyên tử hóa giữ kho:** Xác nhận đơn nhiều dòng bọc trong `BEGIN IMMEDIATE`; nếu 1 dòng thiếu tồn kho, toàn bộ giữ chỗ trước đó được rollback sạch.
 - **Bảo mật báo giá:** `quotation-catalog` chỉ trả metadata trình bày đã duyệt, tuyệt đối không trả giá vốn hoặc metadata nội bộ.
+- **Snapshot bảo hành theo dòng hàng:** đơn lưu số tháng khách được cam kết tại thời điểm bán (có thể điều chỉnh trên từng dòng), không đổi khi cấu hình SKU được sửa về sau. Hạn khách bắt đầu từ ngày giao thực tế có chứng từ và không sớm hơn hạn NCC của hàng thực giao. Nếu một dòng lấy hàng từ nhiều lô, áp dụng hạn NCC muộn nhất cho toàn dòng (`one_line_max`).
+- **Thiếu căn cứ giao hàng:** nếu chưa ghi nhận ngày giao thực tế, dòng đơn ở trạng thái `reconciliation_required`; không dùng ngày nhập hay ngày ước tính để kết luận thời hạn bảo hành khách. Khi tiếp nhận claim, thiết bị serial phải khớp dòng bán đã xuất; hàng không serial truy theo dòng đơn và số lượng.

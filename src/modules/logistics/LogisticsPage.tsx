@@ -250,6 +250,7 @@ export default function LogisticsPage() {
   const [carrier, setCarrier] = useState<CarrierId | 'all'>('all')
   const [creating, setCreating] = useState(false)
   const [description, setDescription] = useState('')
+  const [actualDeliveredAt, setActualDeliveredAt] = useState('')
   const [pendingTransition, setPendingTransition] = useState<ShipmentStatus | null>(null)
   const [error, setError] = useState('')
   const orderFilter = params.get('order')
@@ -299,6 +300,7 @@ export default function LogisticsPage() {
       return next
     })
     setDescription('')
+    setActualDeliveredAt('')
     setError('')
     setPendingTransition(null)
   }
@@ -346,10 +348,17 @@ export default function LogisticsPage() {
     setError('')
     try {
       await run(
-        () => service.advanceShipment(shipment.id, next, description.trim() || undefined),
+        () =>
+          service.advanceShipment(
+            shipment.id,
+            next,
+            description.trim() || undefined,
+            next === 'delivered' && actualDeliveredAt ? actualDeliveredAt : undefined,
+          ),
         t('Đã cập nhật vận đơn và đơn hàng liên quan.', 'Shipment and related order updated.'),
       )
       setDescription('')
+      setActualDeliveredAt('')
       setPendingTransition(null)
     } catch (cause) {
       setError(operationsErrorMessage(cause, locale))
@@ -693,8 +702,8 @@ export default function LogisticsPage() {
             <p>
               {pendingTransition === 'delivered'
                 ? t(
-                    'Đơn hàng sẽ chuyển sang đã giao. Nếu thanh toán COD chưa thu, Demo ghi nhận đã thu tiền. Không có giao dịch tiền thực.',
-                    'The order will be marked delivered. For unpaid COD orders, the Demo records payment collection. No real funds are transferred.',
+                    'Nhập ngày bàn giao thực tế theo xác nhận giao hàng. Nếu chưa có căn cứ, bỏ trống để hồ sơ bảo hành chờ đối soát.',
+                    'Enter the actual handover date from delivery evidence. Leave blank if unavailable; warranty records will require reconciliation.',
                   )
                 : pendingTransition === 'returned'
                   ? t(
@@ -706,6 +715,17 @@ export default function LogisticsPage() {
                       'Cancel the shipment awaiting pickup. The order remains in packing so a replacement shipment can be created.',
                     )}
             </p>
+            {pendingTransition === 'delivered' && (
+              <label className="ops-field">
+                {t('Ngày giao thực tế (theo chứng từ)', 'Actual delivery date (from evidence)')}
+                <input
+                  type="date"
+                  value={actualDeliveredAt}
+                  disabled={busy}
+                  onChange={(event) => setActualDeliveredAt(event.target.value)}
+                />
+              </label>
+            )}
             {['returned', 'exception'].includes(pendingTransition) && (
               <label className="ops-field">
                 {t('Lý do hoàn hàng', 'Return reason')}

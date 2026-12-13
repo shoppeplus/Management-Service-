@@ -27,7 +27,6 @@ export function useIntegrationState({ onManageChannels }: Props) {
   const [connectionError, setConnectionError] = useState('')
   const [connectionNotice, setConnectionNotice] = useState('')
   const [loading, setLoading] = useState(true)
-  const [telegramSyncBusy, setTelegramSyncBusy] = useState(false)
   const [credentialBusy, setCredentialBusy] = useState<IntegrationProvider | null>(null)
   const [credentialError, setCredentialError] = useState('')
   const [credentialNotice, setCredentialNotice] = useState('')
@@ -36,7 +35,6 @@ export function useIntegrationState({ onManageChannels }: Props) {
   const [drafts, setDrafts] = useState<CredentialDrafts>({
     geminiKey: '',
     geminiModel: 'gemini-3.8-flash',
-    telegramToken: '',
     shopee: {
       partnerId: '',
       partnerKey: '',
@@ -199,8 +197,6 @@ export function useIntegrationState({ onManageChannels }: Props) {
     connectionNotice,
     setConnectionNotice,
     loading,
-    telegramSyncBusy,
-    setTelegramSyncBusy,
     credentialBusy,
     setCredentialBusy,
     credentialError,

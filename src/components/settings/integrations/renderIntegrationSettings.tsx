@@ -17,7 +17,6 @@ import IntegrationTile from '../IntegrationTile'
 import type { IntegrationSettingsPanelViewState } from './useIntegrationSettingsPanelModel'
 import { renderIntegrationSettingsSection } from './renderIntegrationSettingsSection'
 import { renderIntegrationMarketplaceGrid } from './renderIntegrationMarketplaceGrid'
-import { renderIntegrationTelegramLayout } from './renderIntegrationTelegramLayout'
 
 export function renderIntegrationSettings(model: IntegrationSettingsPanelViewState) {
   const {
@@ -200,24 +199,22 @@ export function renderIntegrationSettings(model: IntegrationSettingsPanelViewSta
         </section>
       )}
 
-      {(selectedIntegration === 'telegram' || selectedIntegration === 'channels') && (
+      {selectedIntegration === 'channels' && (
         <section className="integration-settings-section">
-          {selectedIntegration === 'channels' && (
-            <header>
-              <span className="integration-section-icon messaging">
-                <MessageSquare size={17} aria-hidden="true" />
-              </span>
-              <div>
-                <h4>{t('Mạng xã hội và hộp thư', 'Social and messaging channels')}</h4>
-                <p>
-                  {t(
-                    'Kết nối tài khoản nhận tin và phản hồi khách hàng.',
-                    'Connect accounts for receiving and replying to customer messages.',
-                  )}
-                </p>
-              </div>
-            </header>
-          )}
+          <header>
+            <span className="integration-section-icon messaging">
+              <MessageSquare size={17} aria-hidden="true" />
+            </span>
+            <div>
+              <h4>{t('Mạng xã hội và hộp thư', 'Social and messaging channels')}</h4>
+              <p>
+                {t(
+                  'Kết nối tài khoản nhận tin và phản hồi khách hàng.',
+                  'Connect accounts for receiving and replying to customer messages.',
+                )}
+              </p>
+            </div>
+          </header>
           {connectionError && (
             <p className="integration-inline-error" role="alert">
               {connectionError}
@@ -228,38 +225,22 @@ export function renderIntegrationSettings(model: IntegrationSettingsPanelViewSta
               {connectionNotice}
             </p>
           )}
-          {selectedIntegration === 'telegram' ? (
-            renderIntegrationTelegramLayout(model)
-          ) : (
-            <div className="integration-channel-grid">
-              {SOCIAL_CHANNELS.map(channelRow)}
-              {(['livechat', 'email'] as Channel[]).map(channelRow)}
-            </div>
-          )}
-          {selectedIntegration === 'channels' && (
-            <div className="integration-actions">
-              <p>
-                {t(
-                  'Telegram đồng bộ tin nhắn khi bấm thủ công; các kênh còn lại cần API hộp thư chính thức.',
-                  'Telegram syncs messages on demand; other channels require official inbox APIs.',
-                )}
-              </p>
-              {onManageChannels ? (
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  onClick={onManageChannels}
-                >
-                  {t('Quản lý nguồn tin nhắn', 'Manage message sources')}
-                </button>
-              ) : (
-                <Link className="button button-secondary" to="/inbox">
-                  {t('Mở Hộp thư', 'Open Inbox')}
-                  <ExternalLink size={14} aria-hidden="true" />
-                </Link>
-              )}
-            </div>
-          )}
+          <div className="integration-channel-grid">
+            {SOCIAL_CHANNELS.map(channelRow)}
+            {(['livechat', 'email'] as Channel[]).map(channelRow)}
+          </div>
+          <div className="integration-actions">
+            {onManageChannels ? (
+              <button className="button button-secondary" type="button" onClick={onManageChannels}>
+                {t('Quản lý nguồn tin nhắn', 'Manage message sources')}
+              </button>
+            ) : (
+              <Link className="button button-secondary" to="/inbox">
+                {t('Mở Hộp thư', 'Open Inbox')}
+                <ExternalLink size={14} aria-hidden="true" />
+              </Link>
+            )}
+          </div>
         </section>
       )}
 

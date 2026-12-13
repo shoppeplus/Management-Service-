@@ -31,15 +31,16 @@ export function createDependencies({ inventory, db, now }) {
     messageText,
     sentAt,
     delivery = 'sent',
+    deliveryStatus = 'sent',
     authorName = null,
     createdAt = sentAt,
     origin = 'human',
   }) => {
     return run(
       `INSERT INTO messages(
-        id,tenant_id,conversation_id,external_id,type,text,sent_at,delivery,
+        id,tenant_id,conversation_id,external_id,type,text,sent_at,delivery,delivery_status,
         author_name,created_at,origin
-      ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(tenant_id,conversation_id,external_id) DO NOTHING`,
       id,
       tenantId,
@@ -49,6 +50,7 @@ export function createDependencies({ inventory, db, now }) {
       messageText,
       sentAt,
       delivery,
+      deliveryStatus,
       authorName,
       createdAt,
       origin,

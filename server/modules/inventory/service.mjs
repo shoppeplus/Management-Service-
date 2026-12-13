@@ -16,6 +16,9 @@ import { createInventoryPurchaseRestock } from './purchase-restock.mjs'
 import { createInventoryStockDocuments } from './stock-documents.mjs'
 import { createInventoryReservationsSerials } from './reservations-serials.mjs'
 import { createInventoryCountsWarrantyQuality } from './counts-warranty-quality.mjs'
+import { createSerialWarranty } from './serial-warranty.mjs'
+import { createStockLots } from './stock-lots.mjs'
+import { createSerialMovement } from './serial-movement.mjs'
 import { createInventorySnapshot } from './snapshot.mjs'
 
 export const DEFAULT_INVENTORY_CONFIG = {
@@ -25,6 +28,9 @@ export const DEFAULT_INVENTORY_CONFIG = {
   allowNegativeAvailable: false,
   reservationExpiryHours: 24,
   valuationMethod: 'weighted_average',
+  warrantyCriticalDays: 15,
+  warrantyWarningDays: 60,
+  warrantyWarningPercent: 20,
 }
 const canonical = (value) =>
   Array.isArray(value)
@@ -61,6 +67,30 @@ export function createInventory(db) {
     audit(authorized, action, result.id, input)
     return result
   }
+  const executeImportWorkflowInTransaction = (actor, action, input) => {
+    const authorized = authorize(actor, null)
+    const canReview =
+      ['owner', 'admin'].includes(authorized.role) ||
+      (authorized.permissions.includes('document.approve') &&
+        authorized.permissions.includes('document.post'))
+    const allowedActions = new Set([
+      'sku.create',
+      'sku.update',
+      'document.create',
+      'document.approve',
+      'document.post',
+    ])
+    if (!canReview || !allowedActions.has(action))
+      fail('FORBIDDEN', 'Không đủ quyền duyệt lô nhập kho.', 403)
+    const workflowActor = {
+      ...authorized,
+      permissions: [...new Set([...authorized.permissions, action])],
+      openingStockImport: true,
+    }
+    const result = execute(workflowActor, action, input)
+    audit(authorized, action, result.id, input)
+    return result
+  }
   const sales = createSales(db, { executeInventory: executeInTransaction })
 
   const masterData = createInventoryMasterData(helpers, {
@@ -71,11 +101,16 @@ export function createInventory(db) {
   })
   const purchaseRestock = createInventoryPurchaseRestock(helpers)
   const reservationsSerials = createInventoryReservationsSerials(helpers)
-  const countsWarrantyQuality = createInventoryCountsWarrantyQuality(helpers)
+  const stockLots = createStockLots(helpers)
+  const serialWarranty = createSerialWarranty(helpers)
+  const serialMovement = createSerialMovement(helpers)
+  const countsWarrantyQuality = createInventoryCountsWarrantyQuality(helpers, stockLots)
   const stockDocuments = createInventoryStockDocuments(helpers, {
     ...reservationsSerials,
     ...purchaseRestock,
-    recordSerialIssue: countsWarrantyQuality.recordSerialIssue,
+    serialMovement,
+    recordSerialIssue: serialWarranty,
+    stockLots,
   })
   const modules = [
     { execute: masterData },
@@ -93,6 +128,7 @@ export function createInventory(db) {
   const snapshotData = snapshot.snapshotData
   return {
     executeInTransaction,
+    executeImportWorkflowInTransaction,
     snapshot(actor, filters = {}) {
       return snapshot.snapshot(actor, filters)
     },

@@ -63,11 +63,9 @@
   padding: 10px 14px;
   border-bottom: 1px solid #e4e6ed;
   background: #f7f8fb;
-  color: #626b7d;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.045em;
-  text-transform: uppercase;
+  color: var(--secondary-text);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .team-assignment-table th:first-child {

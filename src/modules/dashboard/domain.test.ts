@@ -208,6 +208,39 @@ describe('Dashboard account data scope', () => {
     expect(filtered.products.map((product) => product.id)).toEqual(['camera'])
   })
 
+  it('filters products under dynamically loaded child categories', () => {
+    const source = operations()
+    source.products[0].category = 'Đồ chơi'
+    const categoryTree = [
+      {
+        id: 'toys',
+        name: 'Giải trí',
+        englishName: 'Toys',
+        code: 'TOYS',
+        children: [
+          {
+            id: 'toys-child',
+            name: 'Đồ chơi',
+            englishName: 'Playthings',
+            parentName: 'Giải trí',
+            products: [],
+          },
+        ],
+        products: [],
+      },
+    ]
+
+    const filtered = filterDashboardOperations(source, {
+      isTenantWide: false,
+      categories: ['Giải trí'],
+      categoryTree,
+      conversationIds: [],
+      customerIds: [],
+    })
+
+    expect(filtered.products.map((product) => product.id)).toEqual(['camera'])
+  })
+
   it('filters categorized products and keeps only related in-scope orders, tickets, shipments and audit events', () => {
     const source = operations()
     const filtered = filterDashboardOperations(source, {

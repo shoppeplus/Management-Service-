@@ -573,13 +573,17 @@ function CustomerDrawer({
               value={profile?.source || 'manual'}
               onChange={(e) => void update({ source: e.target.value as CustomerProfile['source'] })}
             >
+              {profile?.source === 'telegram' && (
+                <option value="telegram" disabled>
+                  {operationLabel('telegram', locale)}
+                </option>
+              )}
               {[
                 'manual',
                 'referral',
                 'whatsapp',
                 'instagram',
                 'messenger',
-                'telegram',
                 'livechat',
                 'email',
               ].map((value) => (

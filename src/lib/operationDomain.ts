@@ -31,12 +31,14 @@ export const normalizeSearch = (value: string) =>
     .replace(/đ/g, 'd')
     .replace(/Đ/g, 'D')
     .toLowerCase()
-export const money = (value: number, locale: 'vi' | 'en') =>
-  new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
-    style: 'currency',
-    currency: 'VND',
-    maximumFractionDigits: 0,
-  }).format(value)
+export const money = (value: number | undefined, locale: 'vi' | 'en') =>
+  value === undefined || !Number.isFinite(value)
+    ? '—'
+    : new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+        style: 'currency',
+        currency: 'VND',
+        maximumFractionDigits: 0,
+      }).format(value)
 export const dateTime = (value: string, locale: 'vi' | 'en') =>
   new Date(value).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
     day: '2-digit',

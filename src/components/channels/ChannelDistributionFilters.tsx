@@ -6,7 +6,7 @@ import type {
 } from '../../services/channelDistribution'
 import ChannelFilterDropdown, { type ChannelFilterOption } from './ChannelFilterDropdown'
 
-export type PlatformFilter = 'all' | 'messenger' | 'telegram' | 'tiktok' | 'shopee' | 'lazada'
+export type PlatformFilter = 'all' | 'messenger' | 'tiktok' | 'shopee' | 'lazada'
 export type AssignmentFilter = 'all' | 'configured' | 'needs_setup'
 export type OwnerFilter = 'all' | 'unassigned' | string
 export type DistributionView = 'table' | 'cards'
@@ -14,7 +14,6 @@ type Connection = AdminDistributionChannel | LeadDistributionChannel
 
 const platformNames: Record<Exclude<PlatformFilter, 'all'>, [string, string]> = {
   messenger: ['Messenger', 'Messenger'],
-  telegram: ['Telegram', 'Telegram'],
   tiktok: ['TikTok Shop', 'TikTok Shop'],
   shopee: ['Shopee', 'Shopee'],
   lazada: ['Lazada', 'Lazada'],

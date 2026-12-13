@@ -1,5 +1,7 @@
-import { ClipboardList, Plus } from 'lucide-react'
+import { purchaseValue } from '../../lib/purchaseValue'
+import { ClipboardList } from 'lucide-react'
 import { dateTime, money } from '../../lib/operationDomain'
+import { useNavigate } from 'react-router-dom'
 import { Panel, Table } from './ui/InventoryPrimitives'
 import type { useInventoryDerived } from './useInventoryDerived'
 import type { useInventoryPageController } from './useInventoryPageController'
@@ -14,11 +16,12 @@ export function PurchaseOrdersPanel({
   controller: Controller
   derived: Derived
 }) {
+  const navigate = useNavigate()
   const {
     data,
     t,
     locale,
-    tab,
+    panel,
     busy,
     loading,
     inventoryEnabled,
@@ -26,7 +29,6 @@ export function PurchaseOrdersPanel({
     setRestockRequestForOrder,
     setPurchaseOrderCreateOpen,
     setPurchaseOrderReceive,
-    setTab,
     execute,
   } = controller
   const {
@@ -42,7 +44,7 @@ export function PurchaseOrdersPanel({
   if (!data) return null
   return (
     <>
-      {tab === 'purchaseOrders' && (
+      {panel === 'purchaseOrders' && (
         <Panel
           title={t('Đơn mua hàng và tiến độ nhận', 'Purchase orders and receiving progress')}
           action={
@@ -57,32 +59,22 @@ export function PurchaseOrdersPanel({
                   {t('Tạo yêu cầu nhập hàng', 'Create restock request')}
                 </button>
               )}
-              {can('purchaseOrder.create') && (
-                <button
-                  className="button button-secondary"
-                  disabled={busy || loading || !inventoryEnabled}
-                  onClick={() => {
-                    setRestockRequestForOrder(null)
-                    setPurchaseOrderCreateOpen(true)
-                  }}
-                >
-                  <Plus size={14} />
-                  {t('Tạo đơn mua', 'Create purchase order')}
-                </button>
-              )}
             </div>
           }
         >
           <p className="inv-note inv-panel-note">
             {t(
-              'Số lượng đã nhận chỉ tăng sau khi phiếu nhận được ghi sổ. Có thể nhận nhiều đợt; số đang chờ ghi sổ được giữ riêng để tránh nhận vượt đơn.',
-              'Received quantities increase only after the receiving document is posted. Orders can be received in parts; pending receipts are tracked separately to prevent over-receiving.',
+              'Có thể nhận nhiều đợt. Chỉ phiếu đã ghi sổ mới tính vào số lượng đã nhận.',
+              'Partial receipts are allowed. Only posted receipts count toward received quantities.',
             )}
           </p>
           {can('purchaseRequest.read') && (
             <>
-              <h3>{t('Yêu cầu bổ sung hàng', 'Restock requests')}</h3>
+              <h3 className="inv-purchase-section">
+                {t('Yêu cầu bổ sung hàng', 'Restock requests')}
+              </h3>
               <Table
+                layout="requests"
                 columns={[
                   t('Yêu cầu', 'Request'),
                   t('Kho', 'Warehouse'),
@@ -145,7 +137,11 @@ export function PurchaseOrdersPanel({
               </Table>
             </>
           )}
+          {can('purchaseRequest.read') && (
+            <h3 className="inv-purchase-section">{t('Đơn mua hàng', 'Purchase orders')}</h3>
+          )}
           <Table
+            layout="orders"
             columns={[
               t('Đơn mua / nhà cung cấp', 'Order / supplier'),
               t('Kho', 'Warehouse'),
@@ -197,15 +193,7 @@ export function PurchaseOrdersPanel({
                       </div>
                     ))}
                   </td>
-                  <td>
-                    {money(
-                      purchaseOrder.lines.reduce(
-                        (total, line) => total + line.quantity * line.unitCost,
-                        0,
-                      ),
-                      locale,
-                    )}
-                  </td>
+                  <td>{money(purchaseValue(purchaseOrder.lines), locale)}</td>
                   <td>
                     <div className="inv-actions">
                       {purchaseOrder.status === 'draft' && can('purchaseOrder.approve') && (
@@ -243,7 +231,11 @@ export function PurchaseOrdersPanel({
                         <button
                           className="inv-text-button"
                           disabled={busy || loading}
-                          onClick={() => setTab('documents')}
+                          onClick={() =>
+                            navigate(
+                              '/inventory/documents?order=' + encodeURIComponent(purchaseOrder.id),
+                            )
+                          }
                         >
                           {t('Xem phiếu nhận', 'View receiving documents')}
                         </button>

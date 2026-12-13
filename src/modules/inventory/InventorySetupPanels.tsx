@@ -6,7 +6,7 @@ type Controller = ReturnType<typeof useInventoryPageController>
 type Derived = ReturnType<typeof useInventoryDerived>
 
 export function SetupPanels({ controller, derived }: { controller: Controller; derived: Derived }) {
-  const { data, t, tab, busy, loading, inventoryEnabled, setConfigOpen, setEditRecord, setForm } =
+  const { data, t, panel, busy, loading, inventoryEnabled, setConfigOpen, setEditRecord, setForm } =
     controller
   const { skus, empty } = derived
   const can = (action: string) => Boolean(data?.permissions.includes(action))
@@ -23,7 +23,7 @@ export function SetupPanels({ controller, derived }: { controller: Controller; d
     )
   return (
     <>
-      {tab === 'warehouses' && (
+      {panel === 'warehouses' && (
         <>
           <Panel
             title={t('Cấu hình doanh nghiệp', 'Business configuration')}
@@ -112,12 +112,6 @@ export function SetupPanels({ controller, derived }: { controller: Controller; d
             title={t('Danh tính SKU dùng trong kho', 'Inventory SKU identities')}
             action={actionButton('sku', 'sku.create', t('Đăng ký SKU', 'Register SKU'))}
           >
-            <p className="inv-note inv-panel-note">
-              {t(
-                'Danh tính hàng hóa cho giao dịch kho. Danh mục sản phẩm, biến thể và thuộc tính động thuộc giai đoạn Sản phẩm.',
-                'Item identities for inventory transactions. Product catalog, variants and dynamic attributes belong to the Product phase.',
-              )}
-            </p>
             <Table
               columns={[
                 'SKU',

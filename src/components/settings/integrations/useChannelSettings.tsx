@@ -1,7 +1,5 @@
-import { RefreshCw } from 'lucide-react'
-import { CHANNELS, formatDate, formatTime } from '../../../lib/inbox'
-import type { Channel, ChannelConnection } from '../../../types/inbox'
-import { inboxService } from '../../../services/inboxService'
+import { CHANNELS } from '../../../lib/inbox'
+import type { Channel } from '../../../types/inbox'
 import {
   integrationSettingsService,
   type IntegrationProvider,
@@ -16,15 +14,9 @@ export function useChannelSettings({ onManageChannels }: Props) {
   const previous = useCredentialActions({ onManageChannels })
   const {
     t,
-    locale,
     settingsStatus,
     connections,
-    setConnections,
     setTikTokShopAccounts,
-    setConnectionError,
-    setConnectionNotice,
-    telegramSyncBusy,
-    setTelegramSyncBusy,
     setCredentialBusy,
     setCredentialError,
     setCredentialNotice,
@@ -83,10 +75,6 @@ export function useChannelSettings({ onManageChannels }: Props) {
   }
 
   const canSaveCredentials = Boolean(settingsStatus?.canSaveCredentials)
-  const telegramWorkspaceTokenLocked = Boolean(
-    settingsStatus?.providers.telegram.configured &&
-    settingsStatus.providers.telegram.source === 'workspace',
-  )
   const canSaveGemini =
     canSaveCredentials &&
     Boolean(drafts.geminiModel.trim()) &&
@@ -96,33 +84,6 @@ export function useChannelSettings({ onManageChannels }: Props) {
       ? t('Cấu hình của doanh nghiệp', 'Workspace configuration')
       : t('Cấu hình máy chủ', 'Server configuration')
 
-  const syncTelegram = async (connection: ChannelConnection) => {
-    setTelegramSyncBusy(true)
-    setConnectionError('')
-    setConnectionNotice('')
-    try {
-      const result = await inboxService.syncConnection(connection.id, crypto.randomUUID())
-      setConnections((current) =>
-        current.map((item) => (item.id === connection.id ? result.connection : item)),
-      )
-      setConnectionNotice(
-        t(
-          `Đã đồng bộ ${result.importedMessages} tin nhắn Telegram.`,
-          `Synced ${result.importedMessages} Telegram messages.`,
-        ),
-      )
-    } catch (cause) {
-      setConnectionError(
-        errorMessage(
-          cause,
-          t('Không đồng bộ được tin nhắn Telegram.', 'Unable to sync Telegram messages.'),
-        ),
-      )
-    } finally {
-      setTelegramSyncBusy(false)
-    }
-  }
-
   const connectionFor = (channel: Channel) => connections.find((item) => item.channel === channel)
   const channelRow = (channel: Channel) => {
     const info = CHANNELS.find((item) => item.id === channel)!
@@ -130,28 +91,8 @@ export function useChannelSettings({ onManageChannels }: Props) {
     return (
       <div className="integration-channel-row" key={channel}>
         <span className="integration-channel-name">{info.label}</span>
-        <ChannelStatus channel={channel} connection={connection} />
+        <ChannelStatus connection={connection} />
         {connection?.accountName && <small>{connection.accountName}</small>}
-        {channel === 'telegram' && connection && (
-          <small className="integration-channel-sync-meta">
-            {connection.lastSyncedAt
-              ? `${t('Lần đồng bộ cuối', 'Last sync')}: ${formatDate(connection.lastSyncedAt, locale)} ${formatTime(connection.lastSyncedAt, locale)}`
-              : t('Chưa đồng bộ tin nhắn', 'No messages synced yet')}
-          </small>
-        )}
-        {channel === 'telegram' && connection?.status === 'connected' && (
-          <button
-            className="button button-secondary integration-channel-sync"
-            type="button"
-            disabled={telegramSyncBusy}
-            onClick={() => void syncTelegram(connection)}
-          >
-            <RefreshCw size={13} className={telegramSyncBusy ? 'spin' : ''} />
-            {telegramSyncBusy
-              ? t('Đang đồng bộ…', 'Syncing…')
-              : t('Đồng bộ tin nhắn', 'Sync messages')}
-          </button>
-        )}
       </div>
     )
   }
@@ -161,7 +102,6 @@ export function useChannelSettings({ onManageChannels }: Props) {
     onManageChannels,
     updateTikTokShopCategories,
     canSaveCredentials,
-    telegramWorkspaceTokenLocked,
     canSaveGemini,
     sourceLabel,
     channelRow,

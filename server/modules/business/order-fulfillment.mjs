@@ -1,5 +1,6 @@
 import { transaction } from '../../database.mjs'
 import { allowed, orderTransitions, fail, text, shipmentTransitions } from './helpers.mjs'
+import { addWarrantyMonths } from '../../lib/warranty-dates.mjs'
 
 export function createOrderFulfillment({
   requirePermission,
@@ -8,11 +9,118 @@ export function createOrderFulfillment({
   audit,
   newId,
   get,
+  all,
   requireOrder,
   db,
   inventory,
   operationsSnapshot,
 }) {
+  const normalizeDeliveredAt = (value) => {
+    if (value === undefined || value === null || value === '') return null
+    if (
+      typeof value !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/.test(value)
+    )
+      fail(422, 'INVALID_INPUT', 'Ngày giao thực tế phải là ngày ISO hợp lệ.')
+    const parsed = new Date(value)
+    if (
+      !Number.isFinite(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== value.slice(0, 10) ||
+      parsed.getTime() > Date.now()
+    )
+      fail(422, 'INVALID_INPUT', 'Ngày giao thực tế phải hợp lệ và không ở tương lai.')
+    return parsed.toISOString()
+  }
+  const updateCustomerWarranty = (actor, orderId, actualDeliveredAt) => {
+    const lines = all(
+      'SELECT id,customer_warranty_months FROM sales_order_lines WHERE tenant_id=? AND sales_order_id=?',
+      actor.tenantId,
+      orderId,
+    )
+    const salesOrder = get(
+      'SELECT fulfillment_document_id FROM sales_orders WHERE tenant_id=? AND id=?',
+      actor.tenantId,
+      orderId,
+    )
+    for (const line of lines) {
+      if (!line.customer_warranty_months) {
+        run(
+          `UPDATE sales_order_lines SET customer_warranty_started_at=NULL,
+            customer_warranty_ends_at=NULL,customer_warranty_status='not_applicable'
+            WHERE tenant_id=? AND id=?`,
+          actor.tenantId,
+          line.id,
+        )
+        continue
+      }
+      if (!actualDeliveredAt) {
+        run(
+          `UPDATE sales_order_lines SET customer_warranty_started_at=NULL,
+            customer_warranty_ends_at=NULL,customer_warranty_status='reconciliation_required'
+            WHERE tenant_id=? AND id=?`,
+          actor.tenantId,
+          line.id,
+        )
+        continue
+      }
+      const lotWarranty = get(
+        `SELECT MAX(lot.supplier_warranty_ends_at) AS ends_at
+         FROM stock_lot_movements movement
+         JOIN ledger entry ON entry.tenant_id=movement.tenant_id AND entry.id=movement.ledger_id
+         JOIN stock_document_lines document_line
+           ON document_line.tenant_id=movement.tenant_id
+           AND document_line.document_id=movement.document_id
+           AND document_line.sku_id=entry.sku_id
+           AND document_line.location_id=entry.location_id
+         JOIN reservation_allocations allocation
+           ON allocation.tenant_id=document_line.tenant_id
+           AND allocation.document_line_id=document_line.id
+         JOIN sales_order_line_reservations order_reservation
+           ON order_reservation.tenant_id=allocation.tenant_id
+           AND order_reservation.reservation_id=allocation.reservation_id
+         JOIN stock_lots lot ON lot.tenant_id=movement.tenant_id AND lot.id=movement.lot_id
+         WHERE movement.tenant_id=? AND movement.document_id=? AND movement.kind='issue'
+           AND order_reservation.sales_order_line_id=?`,
+        actor.tenantId,
+        salesOrder?.fulfillment_document_id,
+        line.id,
+      )?.ends_at
+      const serialWarranty = get(
+        `SELECT MAX(serial.supplier_warranty_ends_at) AS ends_at
+         FROM serial_issues issue
+         JOIN serials serial ON serial.tenant_id=issue.tenant_id AND serial.id=issue.serial_id
+         WHERE issue.tenant_id=? AND issue.sales_order_line_id=?`,
+        actor.tenantId,
+        line.id,
+      )?.ends_at
+      const supplierWarrantyEndsAt = [lotWarranty, serialWarranty]
+        .filter((date) => date !== null && date !== undefined)
+        .sort()
+        .at(-1)
+      const calculatedEnd = addWarrantyMonths(actualDeliveredAt, line.customer_warranty_months)
+      const endAt =
+        supplierWarrantyEndsAt && supplierWarrantyEndsAt > calculatedEnd
+          ? supplierWarrantyEndsAt
+          : calculatedEnd
+      run(
+        `UPDATE sales_order_lines SET customer_warranty_started_at=?,
+          customer_warranty_ends_at=?,customer_warranty_status='active'
+          WHERE tenant_id=? AND id=?`,
+        actualDeliveredAt,
+        endAt,
+        actor.tenantId,
+        line.id,
+      )
+      run(
+        `UPDATE serial_issues SET warranty_months=?,warranty_ends_at=?
+         WHERE tenant_id=? AND sales_order_line_id=?`,
+        line.customer_warranty_months,
+        endAt,
+        actor.tenantId,
+        line.id,
+      )
+    }
+  }
   const changeOrderStatus = (actor, orderId, input) => {
     requirePermission(actor, 'orders.manage')
     allowed(input, ['status'])
@@ -116,7 +224,7 @@ export function createOrderFulfillment({
   }
   const advanceShipment = (actor, shipmentId, input) => {
     requirePermission(actor, 'logistics.manage')
-    allowed(input, ['status', 'description'])
+    allowed(input, ['status', 'description', 'actualDeliveredAt'])
     const current = get(
       'SELECT * FROM shipments WHERE tenant_id=? AND id=?',
       actor.tenantId,
@@ -132,6 +240,9 @@ export function createOrderFulfillment({
       1,
       2000,
     )
+    const actualDeliveredAt = normalizeDeliveredAt(input.actualDeliveredAt)
+    if (actualDeliveredAt && status !== 'delivered')
+      fail(422, 'INVALID_INPUT', 'Chỉ sự kiện Đã giao mới nhận ngày giao thực tế.')
     const order = requireOrder(actor, current.sales_order_id)
     transaction(db, () => {
       if (status === 'in_transit' && order.inventory_status === 'confirmed')
@@ -144,13 +255,14 @@ export function createOrderFulfillment({
         shipmentId,
       )
       run(
-        'INSERT INTO shipment_events(id,tenant_id,shipment_id,status,description,created_at) VALUES(?,?,?,?,?,?)',
+        'INSERT INTO shipment_events(id,tenant_id,shipment_id,status,description,created_at,actual_delivered_at) VALUES(?,?,?,?,?,?,?)',
         newId(),
         actor.tenantId,
         shipmentId,
         status,
         description,
         stamp(),
+        status === 'delivered' ? actualDeliveredAt : null,
       )
       const mappedStatus =
         status === 'in_transit'
@@ -168,6 +280,8 @@ export function createOrderFulfillment({
           actor.tenantId,
           order.sales_order_id,
         )
+      if (status === 'delivered')
+        updateCustomerWarranty(actor, order.sales_order_id, actualDeliveredAt)
       audit(actor, `shipment.${status}`, shipmentId, { description })
     })
     return operationsSnapshot(actor)

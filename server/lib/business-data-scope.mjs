@@ -1,13 +1,10 @@
+import { productShopLinks } from './product-shop-links.mjs'
 import { getUserDataScope } from '../access-control.mjs'
-import { isProductCategoryInScope } from './category-scope.mjs'
-
-const normalizeCategory = (category) =>
-  category
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[đĐ]/g, 'd')
-    .trim()
-    .toLowerCase()
+import {
+  matchesProductScope,
+  normalizeCategory,
+  tenantProductCategories,
+} from './category-scope.mjs'
 
 const normalizeProductMatchText = (value) =>
   normalizeCategory(value)
@@ -154,14 +151,15 @@ export function createBusinessDataScope(db) {
       )
     }
     const categorySet = new Set(categories.map(normalizeCategory))
+    const productCategories = tenantProductCategories(db, actor.tenantId, categories)
     const productTerms = new Set()
     if (!userScope.isTenantWide && categorySet.size > 0) {
       const tenantProducts = all(
-        'SELECT sku,name,category FROM inventory_skus WHERE tenant_id=?',
+        'SELECT sku,name,category,sub_category FROM inventory_skus WHERE tenant_id=?',
         actor.tenantId,
       )
       for (const product of tenantProducts) {
-        if (!isProductCategoryInScope(product.category, categorySet)) continue
+        if (!matchesProductScope(product, productCategories)) continue
         const sku = normalizeProductMatchText(product.sku)
         const name = normalizeProductMatchText(product.name)
         if (sku.length >= 3) productTerms.add(sku)
@@ -172,6 +170,7 @@ export function createBusinessDataScope(db) {
       tier: userScope.tier,
       isTenantWide: userScope.isTenantWide,
       categories: categorySet,
+      productCategories,
       productTerms,
       userIds,
       shopIds,
@@ -247,7 +246,7 @@ export function createBusinessDataScope(db) {
 
   const isProductInScope = (scope, product, linkedShopIds) => {
     if (scope.isTenantWide) return true
-    if (!isProductCategoryInScope(product.category, scope.categories)) return false
+    if (!matchesProductScope(product, scope.productCategories)) return false
     if (scope.shopIds.size > 0)
       return [...linkedShopIds].some((shopId) => scope.shopIds.has(shopId))
     return linkedShopIds.size === 0
@@ -260,18 +259,7 @@ export function createBusinessDataScope(db) {
       ...new Set(orders.flatMap((order) => order.items.map((item) => item.productId))),
     ]
     const products = rowsByIds('inventory_skus', 'id', actor.tenantId, skuIds)
-    const productAssignments = rowsByIds(
-      'tiktokshop_product_assignments',
-      'sku_id',
-      actor.tenantId,
-      skuIds,
-    )
-    const shopIdsByProduct = new Map()
-    for (const assignment of productAssignments) {
-      const shopIds = shopIdsByProduct.get(assignment.sku_id) ?? new Set()
-      shopIds.add(assignment.shop_id)
-      shopIdsByProduct.set(assignment.sku_id, shopIds)
-    }
+    const shopIdsByProduct = productShopLinks(db, actor.tenantId, skuIds)
     const productIds = new Set(
       products
         .filter((product) =>

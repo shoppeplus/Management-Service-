@@ -24,6 +24,8 @@ export interface Supplier {
   active?: boolean | number
 }
 export interface InventorySku {
+  subCategory?: string
+  fulfillmentMode?: 'stocked' | 'bundle' | 'preorder' | 'gift'
   id: string
   sku: string
   name: string
@@ -54,9 +56,63 @@ export interface StockBalance {
   damaged: number
   warranty: number
   available: number
-  inventoryValue: number
-  averageCost: number
+  inventoryValue?: number
+  averageCost?: number
   updatedAt: string
+  lots?: StockLot[]
+  nearestWarrantyEndsAt?: string | null
+}
+export interface StockLot {
+  sourceDocumentId?: string | null
+  originLotId?: string | null
+  supplierWarrantyEndsAt?: string | null
+  id: string
+  skuId: string
+  warehouseId: string
+  locationId: string
+  receivedAt: string
+  warrantyEndsAt: string | null
+  quantityReceived: number
+  quantityRemaining: number
+  provenance: 'receipt' | 'transfer' | 'return' | 'adjustment' | 'count' | 'backfill_estimated'
+}
+export type WarrantyLevel = 'expired' | 'critical' | 'warning' | 'ok'
+export interface WarrantyAgingItem {
+  itemType: 'lot' | 'serial'
+  lotId: string | null
+  serialId: string | null
+  serialNumber: string | null
+  skuId: string
+  sku: string
+  name: string
+  category: string
+  subCategory: string
+  warehouseId: string
+  warehouseName: string
+  locationId: string
+  locationName: string
+  receivedAt: string
+  isEstimatedDate: boolean
+  warrantyMonths: number | null
+  warrantyEndsAt: string
+  daysRemaining: number
+  percentRemaining: number
+  quantityRemaining: number
+  totalSkuOnHand: number
+  level: WarrantyLevel
+}
+export interface WarrantyAgingSummary {
+  expiredLotCount: number
+  criticalLotCount: number
+  warningLotCount: number
+  expiredUnits: number
+  criticalUnits: number
+  warningUnits: number
+  badgeCount: number
+}
+export interface WarrantyAgingResponse {
+  items: WarrantyAgingItem[]
+  summary: WarrantyAgingSummary
 }
 export type DocumentType = 'receipt' | 'issue' | 'transfer' | 'adjustment'
 export interface StockDocumentLine {
@@ -65,8 +121,8 @@ export interface StockDocumentLine {
   locationId: string | null
   targetLocationId: string | null
   quantity: number
-  unitCost: number
-  inventoryValue: number | null
+  unitCost?: number
+  inventoryValue?: number | null
   serialNumbers: string[]
   purchaseOrderLineId?: string | null
 }
@@ -93,7 +149,7 @@ export interface PurchaseOrderLine {
   skuId: string
   locationId: string | null
   quantity: number
-  unitCost: number
+  unitCost?: number
   receivedQuantity: number
   outstandingQuantity: number
   pendingReceiptQuantity: number
@@ -145,9 +201,9 @@ export interface StockLedgerEntry {
   countId: string | null
   kind: string
   quantity: number
-  valueChange: number
+  valueChange?: number
   onHandAfter: number
-  valueAfter: number
+  valueAfter?: number
   createdAt: string
 }
 export interface Reservation {
@@ -157,6 +213,7 @@ export interface Reservation {
   quantity: number
   reference: string
   status: string
+  expiresAt?: string
 }
 export interface StockCount {
   id: string
@@ -181,13 +238,17 @@ export interface TrackedSerial {
   warrantyMonths?: number | null
   warrantyStartAt?: string | null
   warrantyEndAt?: string | null
+  supplierWarrantyEndsAt?: string | null
 }
 export interface WarrantyCase {
   id: string
-  serialId: string
+  serialId: string | null
+  salesOrderLineId?: string | null
+  quantity?: number
   customerName: string
   issue: string
   status: string
+  reconciliationStatus?: 'verified' | 'pending_reconciliation'
   warrantyValidAtIntake?: boolean | null
   warrantyEndsAt?: string | null
   receivedFromCustomerAt?: string | null
@@ -197,7 +258,7 @@ export interface WarrantyCase {
 export interface InventoryAuditEvent {
   id: string
   action: string
-  entityId: string
+  entityId: string | null
   actorId: string
   createdAt: string
 }
@@ -205,9 +266,9 @@ export interface InventoryMetrics {
   dailyMovements?: {
     date: string
     receiptQuantity: number
-    receiptValue: number
+    receiptValue?: number
     issueQuantity: number
-    issueValue: number
+    issueValue?: number
   }[]
   replenishmentSuggestions?: {
     skuId: string
@@ -228,7 +289,7 @@ export interface InventoryMetrics {
     quantity: number
     rule: string
   }[]
-  pendingIncoming?: { skuId: string; warehouseId: string; quantity: number; value: number }[]
+  pendingIncoming?: { skuId: string; warehouseId: string; quantity: number; value?: number }[]
   skuActivity?: {
     skuId: string
     warehouseId: string

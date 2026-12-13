@@ -1,5 +1,4 @@
-export type IntegrationProvider =
-  'gemini' | 'telegram' | 'shopee' | 'lazada' | 'tiktok' | 'tiktokshop'
+export type IntegrationProvider = 'gemini' | 'shopee' | 'lazada' | 'tiktok' | 'tiktokshop'
 
 export interface ProviderCredentialStatus {
   configured: boolean
@@ -95,7 +94,6 @@ export interface TikTokShopInboxSyncResult {
 export type ProviderCredentials =
   | { apiKey: string; model?: string }
   | { apiKey: string }
-  | { botToken: string }
   | {
       partnerId: string
       partnerKey: string

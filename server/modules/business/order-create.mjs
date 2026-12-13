@@ -100,22 +100,28 @@ export function createOrderCreate({
     const seen = new Set()
     let subtotal = 0n
     const items = input.items.map((line) => {
-      allowed(line, ['productId', 'quantity'])
+      allowed(line, ['productId', 'quantity', 'customerWarrantyMonths'])
       const productId = text(line.productId, 'SKU', 1, 200)
       if (seen.has(productId)) fail(422, 'DUPLICATE_LINE', 'SKU bị lặp trong đơn hàng.')
       seen.add(productId)
       const sku = get(
-        'SELECT id,price FROM inventory_skus WHERE tenant_id=? AND id=? AND active=1 AND price_known=1',
+        'SELECT id,price,warranty_months FROM inventory_skus WHERE tenant_id=? AND id=? AND active=1 AND price_known=1',
         actor.tenantId,
         productId,
       )
       if (!sku) fail(404, 'NOT_FOUND', 'Sản phẩm không tồn tại hoặc chưa có giá bán.')
       requireProductScope(actor, productId, sourceShopId, orderScope)
       const quantity = integer(line.quantity, 'Số lượng', 1, 999)
+      const customerWarrantyMonths =
+        line.customerWarrantyMonths === undefined
+          ? sku.warranty_months
+          : line.customerWarrantyMonths === null
+            ? null
+            : integer(line.customerWarrantyMonths, 'Tháng bảo hành khách hàng', 0, 1200)
       subtotal += BigInt(quantity) * BigInt(integer(sku.price, 'Giá bán'))
       if (subtotal > BigInt(Number.MAX_SAFE_INTEGER))
         fail(422, 'AMOUNT_OVERFLOW', 'Tiền hàng vượt giới hạn số nguyên an toàn.')
-      return { skuId: productId, quantity }
+      return { skuId: productId, quantity, customerWarrantyMonths }
     })
     const discount = integer(input.discount, 'Giảm giá')
     const shippingFee = integer(input.shippingFee, 'Phí giao hàng')

@@ -38,6 +38,7 @@ export function DocumentForm({
       locationId: '',
       targetLocationId: '',
       serialNumbers: '',
+      supplierWarrantyEndsAt: '',
     },
   ])
   const [error, setError] = useState('')
@@ -128,6 +129,9 @@ export function DocumentForm({
                   .map((serial) => serial.trim())
                   .filter(Boolean),
               }
+            : {}),
+          ...(type === 'receipt' && !returnToStock && line.supplierWarrantyEndsAt
+            ? { supplierWarrantyEndsAt: line.supplierWarrantyEndsAt }
             : {}),
         })),
       })
@@ -357,6 +361,18 @@ export function DocumentForm({
                     />
                   </label>
                 )}
+                {type === 'receipt' && !returnToStock && (
+                  <label>
+                    <span>{t('Hạn bảo hành nhà cung cấp', 'Supplier warranty expires')}</span>
+                    <input
+                      type="date"
+                      value={line.supplierWarrantyEndsAt}
+                      onChange={(event) =>
+                        updateLine(line.key, { supplierWarrantyEndsAt: event.target.value })
+                      }
+                    />
+                  </label>
+                )}
                 <label>
                   <span>
                     {t('Vị trí nguồn / nhận', 'Source / receiving location')} {index + 1}
@@ -443,6 +459,7 @@ export function DocumentForm({
                 locationId: '',
                 targetLocationId: '',
                 serialNumbers: '',
+                supplierWarrantyEndsAt: '',
               },
             ])
           }

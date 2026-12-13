@@ -22,15 +22,27 @@ export function Panel({
 
 export function Table({
   columns,
+  layout,
   children,
   empty,
 }: {
   columns: string[]
+  layout?: 'stock' | 'documents' | 'orders' | 'requests' | 'ledger' | 'log' | 'operations'
   children: ReactNode
   empty?: string
 }) {
   return (
-    <div className="inv-table-scroll">
+    <div
+      className="inv-table-scroll"
+      data-records={layout}
+      style={
+        layout
+          ? Object.fromEntries(
+              columns.map((label, index) => [`--column-${index + 1}`, JSON.stringify(label)]),
+            )
+          : undefined
+      }
+    >
       <table className="inv-table">
         <thead>
           <tr>

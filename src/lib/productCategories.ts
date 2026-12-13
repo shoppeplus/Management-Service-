@@ -121,14 +121,16 @@ function categoryPath(tree: ProductCategoryNode[], value: string) {
   const normalized = normalizeCategoryName(value)
   for (const category of tree) {
     if (
-      [category.name, category.englishName].some(
+      [category.name, category.englishName, category.id, category.code].some(
         (name) => normalizeCategoryName(name) === normalized,
       )
     ) {
       return { parentId: category.id, childId: null as string | null }
     }
     const child = category.children.find((item) =>
-      [item.name, item.englishName].some((name) => normalizeCategoryName(name) === normalized),
+      [item.name, item.englishName, item.id, item.code ?? item.id].some(
+        (name) => normalizeCategoryName(name) === normalized,
+      ),
     )
     if (child) return { parentId: category.id, childId: child.id }
   }

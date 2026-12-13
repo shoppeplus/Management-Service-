@@ -70,7 +70,8 @@ export default tseslint.config(
         {
           patterns: [
             {
-              regex: '^\\.\\./[^./][^/]*/(?!service\\.mjs$|types\\.mjs$)[^/]+\\.mjs$',
+              regex:
+                '^(?:\\.\\./[^./][^/]*/(?!service\\.mjs$|types\\.mjs$)[^/]+\\.mjs|\\.\\./\\.\\./modules/[^/]+/(?!service\\.mjs$|types\\.mjs$)[^/]+\\.mjs)$',
               message:
                 'Quy tắc 1 (AGENTS.md): Không import trực tiếp repository/routes nội bộ của module backend khác.',
             },

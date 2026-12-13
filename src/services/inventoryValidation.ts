@@ -53,7 +53,7 @@ export interface InventoryAccountSession {
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
-const isRestockRequest = (value: unknown) =>
+const isRestockRequest = (value: unknown, scoped: boolean) =>
   isRecord(value) &&
   ['id', 'number', 'warehouseId', 'sourceReference', 'note', 'createdBy', 'createdAt'].every(
     (field) => typeof value[field] === 'string',
@@ -64,7 +64,7 @@ const isRestockRequest = (value: unknown) =>
   (value.purchaseOrderId === null || typeof value.purchaseOrderId === 'string') &&
   (value.purchaseOrderNumber === null || typeof value.purchaseOrderNumber === 'string') &&
   Array.isArray(value.lines) &&
-  value.lines.length > 0 &&
+  (scoped || value.lines.length > 0) &&
   value.lines.every(
     (line: unknown) =>
       isRecord(line) &&
@@ -163,7 +163,16 @@ export function assertInventorySnapshot(value: unknown): asserts value is Invent
       'Dữ liệu API kho không đúng cấu trúc. / Invalid inventory API response.',
     )
   }
-  if (!Array.isArray(value.purchaseRequests) || !value.purchaseRequests.every(isRestockRequest))
+  const scoped = ['manager', 'staff', 'viewer'].includes(String(value.actor.role))
+  const redacted =
+    !['owner', 'admin', 'accountant'].includes(String(value.actor.role)) &&
+    !value.permissions.includes('config.update') &&
+    !value.permissions.includes('purchaseOrder.approve')
+  const costNumber = (n: unknown) => Number.isSafeInteger(n) || (redacted && n === undefined)
+  if (
+    !Array.isArray(value.purchaseRequests) ||
+    !value.purchaseRequests.every((row) => isRestockRequest(row, scoped))
+  )
     throw new InventoryApiError(
       502,
       'INVALID_RESPONSE',
@@ -188,20 +197,18 @@ export function assertInventorySnapshot(value: unknown): asserts value is Invent
         Array.isArray(order.receiptDocumentIds) &&
         order.receiptDocumentIds.every((id) => typeof id === 'string') &&
         Array.isArray(order.lines) &&
-        order.lines.length > 0 &&
+        (scoped || order.lines.length > 0) &&
         order.lines.every(
           (line) =>
             isRecord(line) &&
             ['id', 'purchaseOrderId', 'skuId'].every((field) => typeof line[field] === 'string') &&
             (line.locationId === null || typeof line.locationId === 'string') &&
-            [
-              'quantity',
-              'unitCost',
-              'receivedQuantity',
-              'outstandingQuantity',
-              'pendingReceiptQuantity',
-            ].every((field) => Number.isSafeInteger(line[field]) && Number(line[field]) >= 0) &&
+            ['quantity', 'receivedQuantity', 'outstandingQuantity', 'pendingReceiptQuantity'].every(
+              (field) => Number.isSafeInteger(line[field]) && Number(line[field]) >= 0,
+            ) &&
             Number(line.quantity) > 0 &&
+            costNumber(line.unitCost) &&
+            (line.unitCost === undefined || Number(line.unitCost) >= 0) &&
             Number(line.receivedQuantity) <= Number(line.quantity) &&
             Number(line.outstandingQuantity) ===
               Number(line.quantity) - Number(line.receivedQuantity) &&
@@ -250,6 +257,23 @@ export function assertInventorySnapshot(value: unknown): asserts value is Invent
             ['quantity', 'unitPrice', 'returnedQuantity', 'returnableQuantity'].every(
               (field) => Number.isSafeInteger(line[field]) && Number(line[field]) >= 0,
             ) &&
+            (line.customerWarrantyMonths === undefined ||
+              line.customerWarrantyMonths === null ||
+              Number.isSafeInteger(line.customerWarrantyMonths)) &&
+            (line.customerWarrantyStartedAt === undefined ||
+              line.customerWarrantyStartedAt === null ||
+              typeof line.customerWarrantyStartedAt === 'string') &&
+            (line.customerWarrantyEndsAt === undefined ||
+              line.customerWarrantyEndsAt === null ||
+              typeof line.customerWarrantyEndsAt === 'string') &&
+            (line.customerWarrantyStatus === undefined ||
+              [
+                'not_applicable',
+                'pending_delivery',
+                'active',
+                'reconciliation_required',
+                'expired',
+              ].includes(String(line.customerWarrantyStatus))) &&
             Number(line.quantity) > 0 &&
             Number(line.returnedQuantity) <= Number(line.quantity) &&
             Number(line.returnableQuantity) ===
@@ -263,12 +287,8 @@ export function assertInventorySnapshot(value: unknown): asserts value is Invent
       'Dữ liệu đơn bán liên kết kho không hợp lệ. / Invalid inventory sales order data.',
     )
   if (
-    !safeNumbers(value.balances as unknown[], [
-      'onHand',
-      'reserved',
-      'available',
-      'inventoryValue',
-    ]) ||
+    !safeNumbers(value.balances as unknown[], ['onHand', 'reserved', 'available']) ||
+    !(value.balances as Record<string, unknown>[]).every((row) => costNumber(row.inventoryValue)) ||
     !(value.documents as Record<string, unknown>[]).every((record) => Array.isArray(record.lines))
   ) {
     throw new InventoryApiError(
@@ -288,14 +308,17 @@ export function assertInventorySnapshot(value: unknown): asserts value is Invent
     reservations: ['id', 'warehouseId', 'skuId', 'reference', 'status'],
     counts: ['id', 'warehouseId', 'name', 'status', 'createdAt'],
     serials: ['id', 'serialNumber', 'skuId', 'status'],
-    warranties: ['id', 'serialId', 'customerName', 'issue', 'status'],
-    auditEvents: ['id', 'actorId', 'action', 'entityId', 'createdAt'],
+    warranties: ['id', 'customerName', 'issue', 'status'],
+    auditEvents: ['id', 'actorId', 'action', 'createdAt'],
   }
   if (
     !Object.entries(requiredStrings).every(([key, fields]) =>
       (value[key] as Record<string, unknown>[]).every((record) =>
         fields.every((field) => typeof record[field] === 'string'),
       ),
+    ) ||
+    !(value.auditEvents as Record<string, unknown>[]).every(
+      (event) => event.entityId === null || typeof event.entityId === 'string',
     ) ||
     !(value.documents as Record<string, unknown>[]).every((document) =>
       (document.lines as unknown[]).every(
@@ -304,8 +327,8 @@ export function assertInventorySnapshot(value: unknown): asserts value is Invent
           typeof line.id === 'string' &&
           typeof line.skuId === 'string' &&
           Number.isSafeInteger(line.quantity) &&
-          Number.isSafeInteger(line.unitCost) &&
-          (line.inventoryValue === null || Number.isSafeInteger(line.inventoryValue)) &&
+          costNumber(line.unitCost) &&
+          (line.inventoryValue === null || costNumber(line.inventoryValue)) &&
           Array.isArray(line.serialNumbers) &&
           line.serialNumbers.every((serial) => typeof serial === 'string'),
       ),
@@ -328,11 +351,24 @@ export function assertInventorySnapshot(value: unknown): asserts value is Invent
       'targetStock',
     ],
     transferSuggestions: ['quantity'],
-    pendingIncoming: ['quantity', 'value'],
+    pendingIncoming: ['quantity'],
   })) {
     if (
       value.metrics[key] !== undefined &&
-      (!Array.isArray(value.metrics[key]) || !safeNumbers(value.metrics[key], fields))
+      (!Array.isArray(value.metrics[key]) ||
+        !(value.warranties as Record<string, unknown>[]).every(
+          (warranty) =>
+            (warranty.serialId === null || typeof warranty.serialId === 'string') &&
+            (warranty.salesOrderLineId === null || typeof warranty.salesOrderLineId === 'string') &&
+            (typeof warranty.serialId === 'string' ||
+              typeof warranty.salesOrderLineId === 'string') &&
+            Number.isSafeInteger(warranty.quantity) &&
+            Number(warranty.quantity) > 0 &&
+            ['verified', 'pending_reconciliation'].includes(String(warranty.reconciliationStatus)),
+        ) ||
+        !safeNumbers(value.metrics[key], fields) ||
+        (key === 'pendingIncoming' &&
+          !value.metrics[key].every((row) => isRecord(row) && costNumber(row.value))))
     )
       throw new InventoryApiError(
         502,

@@ -1,3 +1,4 @@
+import { bundleComponents } from '../../lib/bundle-components.mjs'
 import { z } from 'zod'
 import { DomainError } from '../../database.mjs'
 
@@ -10,6 +11,10 @@ export const CATALOG_ROW_FIELDS = [
   'name',
   'unit',
   'category',
+  'subCategory',
+  'fulfillmentMode',
+  'productId',
+  'components',
   'price',
   'quantity',
   'cost',
@@ -62,6 +67,10 @@ export const catalogRowSchema = z
     name: z.unknown().optional(),
     unit: z.unknown().optional(),
     category: z.unknown().optional(),
+    subCategory: z.string().max(200).optional(),
+    productId: z.string().min(1).max(200).nullable().optional(),
+    components: bundleComponents.optional(),
+    fulfillmentMode: z.enum(['stocked', 'bundle', 'preorder', 'gift']).optional(),
     price: z.unknown().optional(),
     metadata: z.unknown().optional(),
     imageUrl: z.unknown().optional(),

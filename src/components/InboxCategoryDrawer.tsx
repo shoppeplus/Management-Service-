@@ -10,6 +10,8 @@ import {
 import type { ProductCategoryNode } from '../lib/productCategories'
 import { useI18n } from '../i18n'
 
+import { refreshCatalog } from '../services/catalogApi'
+import { APP_MODE } from '../services/inboxService'
 interface InboxCategoryDrawerProps {
   isOpen: boolean
   conversations: Conversation[]
@@ -42,8 +44,8 @@ export function InboxCategoryDrawer({
 
   const isRestricted = Array.isArray(allowedCategories)
   const visibleTree = useMemo(() => {
-    if (isRestricted && allowedCategories.length === 0) return []
-    return filterCategoryTree(categoryTree, search, allowedCategories)
+    if (APP_MODE !== 'live' && isRestricted && allowedCategories.length === 0) return []
+    return filterCategoryTree(categoryTree, search, APP_MODE === 'live' ? null : allowedCategories)
   }, [allowedCategories, categoryTree, isRestricted, search])
 
   const countForCategory = (categoryName: string) =>
@@ -139,7 +141,7 @@ export function InboxCategoryDrawer({
                 'Không thể tải danh mục sản phẩm từ hệ thống.',
                 'Unable to load product categories from the system.',
               )}{' '}
-              {catalogError}
+              {catalogError} <button onClick={refreshCatalog}>{t('Thử lại', 'Retry')}</button>
             </p>
           )}
 
@@ -254,8 +256,11 @@ export function InboxCategoryDrawer({
                           <div className="category-product-info">
                             <strong>{prod.name}</strong>
                             <small>
-                              {prod.sku} · {formatVndInteger(prod.priceVnd)} ·{' '}
-                              {t(`Tồn: ${prod.stock}`, `Stock: ${prod.stock}`)}
+                              {prod.sku} ·{' '}
+                              {prod.priceKnown === false
+                                ? t('Chưa có giá', 'Unpriced')
+                                : formatVndInteger(prod.priceVnd)}{' '}
+                              · {t(`Tồn: ${prod.stock}`, `Stock: ${prod.stock}`)}
                             </small>
                           </div>
                         </div>

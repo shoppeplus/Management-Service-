@@ -238,6 +238,8 @@ export function isConversation(value: unknown): value is Conversation {
         Boolean(message.id) &&
         ['incoming', 'outgoing', 'note'].includes(message.type as string) &&
         ['sent', 'delivered', 'read'].includes(message.delivery as string) &&
+        (message.deliveryStatus === undefined ||
+          ['pending', 'sent', 'failed'].includes(message.deliveryStatus as string)) &&
         dateString(message.sentAt) &&
         (message.origin === undefined || ['human', 'ai'].includes(message.origin as string)) &&
         (message.authorName === undefined || typeof message.authorName === 'string') &&

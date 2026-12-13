@@ -68,11 +68,11 @@ describe('product quotation metadata', () => {
   })
 
   it.each([
-    { description: 'a'.repeat(2001) },
+    { description: 'a'.repeat(4001) },
     { description: 123 },
     { unit: '' },
-    { unit: 'a'.repeat(41) },
-    { category: 'a'.repeat(101) },
+    { unit: 'a'.repeat(201) },
+    { category: 'a'.repeat(201) },
     { category: null },
     { imageUrl: null },
   ])('validates optional metadata values and lengths: %j', async (patch) => {

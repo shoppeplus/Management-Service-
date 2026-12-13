@@ -34,6 +34,7 @@ export const salesOrderLineSchema = z
     quantity: safeInt('Số lượng', 1, 1000000000),
     unitPrice: safeInt('Đơn giá', 0, Number.MAX_SAFE_INTEGER).optional(),
     locationId: z.string().optional(),
+    customerWarrantyMonths: z.int().min(0).max(1200).nullable().optional(),
   })
   .strict()
 
@@ -50,6 +51,54 @@ export const createSalesOrderSchema = z
   })
   .strict()
 
+const orderIdSchema = z.string().min(1).max(200)
+const serialInputSchema = z.array(z.string().min(1).max(120)).max(10000).optional().default([])
+const orderLineIdSchema = z
+  .object({
+    lineId: orderIdSchema,
+    serialNumbers: serialInputSchema,
+  })
+  .strict()
+
+export const salesCommandSchemas = new Map([
+  ['salesOrder.confirm', z.strictObject({ id: orderIdSchema })],
+  [
+    'salesOrder.cancel',
+    z.strictObject({ id: orderIdSchema, reason: cleanText('Lý do hủy', 3, 2000) }),
+  ],
+  [
+    'salesOrder.fulfill',
+    z
+      .strictObject({
+        id: orderIdSchema,
+        lines: z.array(orderLineIdSchema).max(100).optional().default([]),
+      })
+      .strict(),
+  ],
+  [
+    'salesOrder.return',
+    z
+      .strictObject({
+        id: orderIdSchema,
+        reason: cleanText('Lý do trả hàng', 5, 2000),
+        lines: z
+          .array(
+            z
+              .strictObject({
+                lineId: orderIdSchema,
+                quantity: safeInt('Số lượng trả', 1, 1000000000),
+                serialNumbers: serialInputSchema,
+                disposition: z.enum(['restock_good', 'damaged', 'warranty_hold']).optional(),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(100),
+      })
+      .strict(),
+  ],
+])
+
 export function parseSalesPayload(schema, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     fail('INVALID_INPUT', 'Thông tin đơn hàng có trường không được hỗ trợ.')
@@ -63,4 +112,10 @@ export function parseSalesPayload(schema, input) {
     fail('INVALID_INPUT', issue?.message || 'Thông tin đơn hàng không hợp lệ.')
   }
   return result.data
+}
+
+export function parseSalesCommand(action, input) {
+  const schema = salesCommandSchemas.get(action)
+  if (!schema) return input
+  return parseSalesPayload(schema, input)
 }

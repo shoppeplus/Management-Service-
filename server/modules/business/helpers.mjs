@@ -54,7 +54,6 @@ export const channelIds = [
   'whatsapp',
   'instagram',
   'messenger',
-  'telegram',
   'livechat',
   'email',
 ]

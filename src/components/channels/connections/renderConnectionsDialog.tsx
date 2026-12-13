@@ -2,7 +2,6 @@ import { Settings2, ShieldCheck } from 'lucide-react'
 import { translateMessage } from '../../../i18n'
 import { Modal } from '../../shared'
 import type { ChannelConnectionsViewState } from './useChannelConnectionsModel'
-import { renderTelegramConnections } from './renderTelegramConnections'
 import { renderFacebookConnections } from './renderFacebookConnections'
 import { renderTikTokTabs } from './renderTikTokTabs'
 import { renderAdsSetup } from './renderAdsSetup'
@@ -47,7 +46,6 @@ export function renderConnectionsDialog(model: ChannelConnectionsViewState) {
                 )}
               </span>
             </div>
-            {renderTelegramConnections(model)}
             {renderFacebookConnections(model)}
           </>
         ) : !isTestEnv ? (

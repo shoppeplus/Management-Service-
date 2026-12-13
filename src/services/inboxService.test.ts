@@ -129,11 +129,11 @@ describe('Demo inbox service', () => {
     )
     expect((await service.load()).customers).toHaveLength(10)
   })
-  it('loads a deterministic, linked dataset covering every channel', async () => {
+  it('loads a deterministic, linked dataset covering supported channels', async () => {
     const data = await createDemoInboxService({ storage: memoryStorage() }).load()
     expect(data.customers).toHaveLength(10)
-    expect(data.conversations).toHaveLength(15)
-    expect(new Set(data.conversations.map((item) => item.channel)).size).toBe(6)
+    expect(data.conversations).toHaveLength(13)
+    expect(new Set(data.conversations.map((item) => item.channel)).size).toBe(5)
     expect(data.conversations.find((item) => item.id === 'conv-001')).toMatchObject({
       channel: 'instagram',
       priority: 'high',
@@ -303,7 +303,7 @@ describe('Demo inbox service', () => {
     expect(storage.getItem(DEMO_STORAGE_KEY)).toBe(stored)
     const recovered = await service.reset()
     expect(recovered.customers).toHaveLength(10)
-    expect(recovered.conversations).toHaveLength(15)
+    expect(recovered.conversations).toHaveLength(13)
     expect(await service.load()).toEqual(recovered)
     expect(await createDemoInboxService({ storage }).load()).toEqual(recovered)
   })

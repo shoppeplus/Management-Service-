@@ -298,7 +298,10 @@ export function createOAuthFlows({
         let response
         try {
           response = await fetchImpl(tokenUrl, {
-            headers: { Accept: 'application/json' },
+            headers: {
+              Accept: 'application/json',
+              'Cache-Control': 'no-store',
+            },
             ...timeout,
           })
         } catch {

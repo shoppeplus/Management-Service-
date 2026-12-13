@@ -77,7 +77,9 @@ const initials = (name: string) =>
 const roleTier = (role: string) =>
   role === 'owner' || role === 'admin' ? 'F0' : role === 'manager' ? 'F1' : 'F2'
 
-export default function AccountMenu({ expanded = false }: { expanded?: boolean }) {
+type AccountMenuProps = { expanded?: boolean; onOpenChange?: (open: boolean) => void }
+
+export default function AccountMenu({ expanded = false, onOpenChange }: AccountMenuProps) {
   const { t } = useI18n()
   const navigate = useNavigate()
   const root = useRef<HTMLDivElement>(null)
@@ -89,6 +91,7 @@ export default function AccountMenu({ expanded = false }: { expanded?: boolean }
   const [notice, setNotice] = useState('')
   const [sessionError, setSessionError] = useState('')
   const [passwordOpen, setPasswordOpen] = useState(false)
+  useEffect(() => onOpenChange?.(open), [onOpenChange, open])
 
   useEffect(() => {
     let active = true

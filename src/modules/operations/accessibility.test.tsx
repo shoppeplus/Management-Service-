@@ -104,6 +104,12 @@ describe('Operations keyboard and recovery behavior', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await user.click(toggle)
     const nav = screen.getByRole('navigation', { name: 'Operations modules' })
+    const closeMenu = within(nav).getByRole('button', { name: 'Close navigation' })
+    expect(closeMenu).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(within(nav).getByRole('button', { name: 'Help' })).toHaveFocus()
+    await user.tab()
+    expect(closeMenu).toHaveFocus()
     expect(toggle).toHaveAttribute('aria-controls', nav.id)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(within(nav).getByRole('link', { name: 'Employee overview' })).toHaveAttribute(
@@ -117,6 +123,7 @@ describe('Operations keyboard and recovery behavior', () => {
     expect(within(nav).getAllByRole('link', { name: 'Team & Jobs' })).toHaveLength(1)
     expect(within(nav).getByRole('heading', { name: 'Navigation' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Dismiss navigation overlay' }))
+    expect(toggle).toHaveFocus()
     expect(nav).not.toBeInTheDocument()
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await user.click(toggle)
@@ -136,7 +143,7 @@ describe('Operations keyboard and recovery behavior', () => {
         name: 'Help',
       }),
     )
-    expect(await screen.findByRole('dialog', { name: 'SmartSales modules' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Ommi-X modules' })).toBeInTheDocument()
     await user.keyboard('{Escape}')
     await user.click(toggle)
     await user.keyboard('{Escape}')

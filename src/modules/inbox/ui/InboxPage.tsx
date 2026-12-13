@@ -3,13 +3,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { InboxData, InboxView } from '../../../types/inbox'
 import { APP_MODE, inboxService } from '../../../services/inboxService'
 import { operationsService } from '../../operations/service'
-import type { OperationsData } from '../../operations/types'
 import { filterConversations } from '../../../lib/inbox'
 import type { InboxFilters } from '../../../lib/inbox'
-import {
-  PRODUCT_CATEGORY_TREE,
-  productCategoryTreeFromProducts,
-} from '../../../lib/productCategories'
+import { useCatalogCategoryTree } from '../../../lib/useCatalogCategoryTree'
 import { clearDrafts, draftNamespace } from '../../../lib/drafts'
 import { useI18n } from '../../../i18n'
 import { MODULE_ROUTES } from '../../../lib/routes'
@@ -49,16 +45,11 @@ export default function InboxPage() {
   const [data, setData] = useState<InboxData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [categoryProducts, setCategoryProducts] = useState<OperationsData['products']>([])
-  const [categoryCatalogLoading, setCategoryCatalogLoading] = useState(APP_MODE === 'live')
-  const [categoryCatalogError, setCategoryCatalogError] = useState('')
-  const categoryTree = useMemo(
-    () =>
-      APP_MODE === 'live'
-        ? productCategoryTreeFromProducts(categoryProducts)
-        : PRODUCT_CATEGORY_TREE,
-    [categoryProducts],
-  )
+  const {
+    tree: categoryTree,
+    loading: categoryCatalogLoading,
+    error: categoryCatalogError,
+  } = useCatalogCategoryTree()
   const [filters, setFilters] = useState<InboxFilters>(initialFilters)
   const [params, setParams] = useSearchParams()
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -109,28 +100,6 @@ export default function InboxPage() {
     setData,
     setError,
   })
-  useEffect(() => {
-    if (APP_MODE !== 'live') return
-    let active = true
-    void operationsService
-      .load()
-      .then(({ products }) => {
-        if (!active) return
-        setCategoryProducts(products)
-        setCategoryCatalogError('')
-      })
-      .catch((cause: unknown) => {
-        if (!active) return
-        setCategoryProducts([])
-        setCategoryCatalogError(errorText(cause))
-      })
-      .finally(() => {
-        if (active) setCategoryCatalogLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [])
   useInboxKeyboardShortcuts(setDetailsOpen)
   useEffect(() => {
     const id = params.get('conversation')

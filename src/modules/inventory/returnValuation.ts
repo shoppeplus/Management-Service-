@@ -15,7 +15,7 @@ export function returnUnitCost(
   )
   if (!source || !Number.isSafeInteger(quantity) || quantity < 1) return null
   const sourceLines = source.lines.filter((line) => line.skuId === skuId)
-  if (!sourceLines.length || sourceLines.some((line) => line.inventoryValue === null)) return null
+  if (!sourceLines.length || sourceLines.some((line) => line.inventoryValue == null)) return null
   const prior = data.documents
     .filter(
       (document) => document.sourceDocumentId === sourceDocumentId && document.status === 'posted',
@@ -30,7 +30,7 @@ export function returnUnitCost(
     let total = 0
     for (const serial of serialNumbers) {
       const original = sourceLines.find((line) => line.serialNumbers.includes(serial))
-      if (!original || original.inventoryValue === null || returned.has(serial)) return null
+      if (!original || original.inventoryValue == null || returned.has(serial)) return null
       const base = Math.floor(original.inventoryValue / original.quantity)
       total +=
         base +

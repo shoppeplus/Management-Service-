@@ -1,4 +1,6 @@
-const normalizeCategory = (category) =>
+import { defaultCategories } from './default-product-categories.mjs'
+
+export const normalizeCategory = (category) =>
   category
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -6,33 +8,50 @@ const normalizeCategory = (category) =>
     .trim()
     .toLowerCase()
 
-const parentAliasesByChild = new Map()
-const addCategoryChildren = (children, parents) => {
-  const normalizedParents = parents.map(normalizeCategory)
-  for (const child of children) {
-    parentAliasesByChild.set(normalizeCategory(child), normalizedParents)
-  }
+export const categoryAliases = (row) =>
+  [row.id, row.code, row.name, row.englishName].filter(Boolean).map(normalizeCategory)
+
+export function tenantCategories(db, tenantId) {
+  return db
+    .prepare(
+      `SELECT id, code, name, english_name AS englishName, parent_id AS parentId,
+    sort_order AS sortOrder, active FROM product_categories WHERE tenant_id = ? ORDER BY sort_order, code`,
+    )
+    .all(tenantId)
 }
 
-addCategoryChildren(['Camera & An ninh', 'Cameras & Security'], ['Điện tử', 'Electronics'])
-addCategoryChildren(['Khóa vân tay & SmartHome', 'Smart Locks & Home'], ['Điện tử', 'Electronics'])
-addCategoryChildren(['Đèn LED & Chiếu sáng', 'LED Lighting'], ['Đồ gia dụng', 'Home & Living'])
-addCategoryChildren(
-  ['Bình nhiệt & Gốm sứ', 'Drinkware & Ceramics'],
-  ['Đồ gia dụng', 'Home & Living'],
-)
-addCategoryChildren(['Chăm sóc da (Skincare)', 'Skincare'], ['Mỹ phẩm', 'Cosmetics & Beauty'])
-addCategoryChildren(['Trang điểm (Makeup)', 'Makeup'], ['Mỹ phẩm', 'Cosmetics & Beauty'])
-addCategoryChildren(['Áo thun Unisex', 'Unisex T-Shirts'], ['Thời trang', 'Fashion'])
-addCategoryChildren(['Quần thể thao & Jogger', 'Joggers & Sportswear'], ['Thời trang', 'Fashion'])
-addCategoryChildren(['Túi xách & Ví da', 'Bags & Wallets'], ['Phụ kiện', 'Accessories'])
-addCategoryChildren(['Đồng hồ & Kính mắt', 'Watches & Eyewear'], ['Phụ kiện', 'Accessories'])
+// Expand downward only. A grant to one child never grants its siblings.
+export function expandCategoryScope(allowed, nodes) {
+  const expanded = new Set(allowed)
+  const granted = new Set(
+    nodes
+      .filter((node) => categoryAliases(node).some((alias) => allowed.has(alias)))
+      .map((node) => node.id),
+  )
+  for (const node of nodes) {
+    if (granted.has(node.id) || granted.has(node.parentId))
+      for (const alias of categoryAliases(node)) expanded.add(alias)
+  }
+  return expanded
+}
+
+export function tenantProductCategories(db, tenantId, labels) {
+  const nodes = labels.length ? tenantCategories(db, tenantId) : []
+  return expandCategoryScope(
+    new Set(labels.map(normalizeCategory)),
+    nodes.length ? nodes : defaultCategories,
+  )
+}
 
 export function isProductCategoryInScope(category, allowedCategories) {
-  if (typeof category !== 'string' || !category.trim()) return false
-  const normalized = normalizeCategory(category)
-  if (allowedCategories.has(normalized)) return true
   return (
-    parentAliasesByChild.get(normalized)?.some((parent) => allowedCategories.has(parent)) ?? false
+    typeof category === 'string' &&
+    expandCategoryScope(allowedCategories, defaultCategories).has(normalizeCategory(category))
+  )
+}
+
+export function matchesProductScope(product, expanded) {
+  return [product.category, product.subCategory ?? product.sub_category].some(
+    (value) => typeof value === 'string' && value.trim() && expanded.has(normalizeCategory(value)),
   )
 }

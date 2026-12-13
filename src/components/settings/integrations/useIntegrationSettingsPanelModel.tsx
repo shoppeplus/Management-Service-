@@ -62,15 +62,6 @@ export function useIntegrationSettingsPanelModel({ onManageChannels }: Props) {
     },
     {
       group: t('Mạng xã hội và hộp thư', 'Social and messaging'),
-      target: 'telegram',
-      title: 'Telegram Bot API',
-      description: t('Cấu hình bot và đồng bộ tin nhắn.', 'Configure the bot and sync messages.'),
-      icon: MessageSquare,
-      tone: 'messaging',
-      status: <ProviderState configured={settingsStatus?.providers.telegram.configured ?? null} />,
-    },
-    {
-      group: t('Mạng xã hội và hộp thư', 'Social and messaging'),
       target: 'channels',
       title: t('Nguồn tin nhắn', 'Message sources'),
       description: t(

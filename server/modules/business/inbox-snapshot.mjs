@@ -1,4 +1,4 @@
-import { avatarColors, parse } from './helpers.mjs'
+import { avatarColors, channelIds, parse } from './helpers.mjs'
 
 export function createInboxSnapshot({
   requirePermission,
@@ -77,7 +77,7 @@ export function createInboxSnapshot({
     const connectionRows = all(
       'SELECT * FROM channel_connections WHERE tenant_id=? ORDER BY channel,account_name,id',
       actor.tenantId,
-    )
+    ).filter((row) => channelIds.includes(row.channel))
     const connections = connectionRows.map((row) => ({
       id: row.id,
       channel: row.channel,
@@ -100,6 +100,7 @@ export function createInboxSnapshot({
         text: row.text,
         sentAt: row.sent_at,
         delivery: row.delivery,
+        deliveryStatus: row.delivery_status ?? 'sent',
         ...(row.author_name ? { authorName: row.author_name } : {}),
         ...(parse(row.attachments_json).length ? { attachments: parse(row.attachments_json) } : {}),
       })
@@ -108,27 +109,29 @@ export function createInboxSnapshot({
     const conversations = all(
       'SELECT * FROM conversations WHERE tenant_id=? ORDER BY last_message_at DESC,id',
       actor.tenantId,
-    ).map((row) => ({
-      id: row.id,
-      customerId: row.customer_id,
-      channel: row.channel,
-      status: row.status,
-      priority: row.priority,
-      assigneeId: row.assignee_id,
-      teamId: row.team_id,
-      subject: row.subject,
-      unread: row.unread,
-      lastMessageAt: row.last_message_at,
-      dueAt: row.due_at,
-      sourceUrl: row.source_url,
-      ...(row.connection_id ? { connectionId: row.connection_id } : {}),
-      ...(row.external_id ? { externalId: row.external_id } : {}),
-      ...(row.shop_id ? { shopId: row.shop_id } : {}),
-      tags: parse(row.tags_json),
-      mentioned: Boolean(row.mentioned),
-      bot: Boolean(row.bot),
-      messages: messages.get(row.id) ?? [],
-    }))
+    )
+      .filter((row) => channelIds.includes(row.channel))
+      .map((row) => ({
+        id: row.id,
+        customerId: row.customer_id,
+        channel: row.channel,
+        status: row.status,
+        priority: row.priority,
+        assigneeId: row.assignee_id,
+        teamId: row.team_id,
+        subject: row.subject,
+        unread: row.unread,
+        lastMessageAt: row.last_message_at,
+        dueAt: row.due_at,
+        sourceUrl: row.source_url,
+        ...(row.connection_id ? { connectionId: row.connection_id } : {}),
+        ...(row.external_id ? { externalId: row.external_id } : {}),
+        ...(row.shop_id ? { shopId: row.shop_id } : {}),
+        tags: parse(row.tags_json),
+        mentioned: Boolean(row.mentioned),
+        bot: Boolean(row.bot),
+        messages: messages.get(row.id) ?? [],
+      }))
     const visibleConversations = conversations.filter(
       (conversation) =>
         conversationIsInScope(

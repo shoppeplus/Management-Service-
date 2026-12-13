@@ -109,12 +109,7 @@ export function createProviderChecker({ fetchImpl, defaults, now, tiktokBusiness
           typeof input.refreshTokenExpiresAt === 'string' ? input.refreshTokenExpiresAt : '',
       }
     }
-    if (Object.keys(input).some((field) => field !== 'botToken'))
-      fail(400, 'INVALID_FIELDS', 'Chỉ chấp nhận botToken.')
-    const botToken = cleanSecret(input.botToken, 'Telegram bot token')
-    if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(botToken))
-      fail(422, 'INVALID_CREDENTIAL', 'Telegram bot token không đúng định dạng.')
-    return { botToken }
+    fail(404, 'INTEGRATION_NOT_FOUND', 'Nhà cung cấp không được hỗ trợ.')
   }
 
   const checkProvider = async (provider, credentials) => {
@@ -126,11 +121,6 @@ export function createProviderChecker({ fetchImpl, defaults, now, tiktokBusiness
       if (provider === 'gemini') {
         response = await fetchImpl('https://generativelanguage.googleapis.com/v1beta/models', {
           headers: { Accept: 'application/json', 'x-goog-api-key': credentials.apiKey },
-          ...timeout,
-        })
-      } else if (provider === 'telegram') {
-        response = await fetchImpl(`https://api.telegram.org/bot${credentials.botToken}/getMe`, {
-          headers: { Accept: 'application/json' },
           ...timeout,
         })
       } else if (provider === 'tiktok') {
@@ -234,11 +224,6 @@ export function createProviderChecker({ fetchImpl, defaults, now, tiktokBusiness
       if (!Array.isArray(result?.models))
         fail(422, 'INTEGRATION_CREDENTIAL_REJECTED', 'Gemini không chấp nhận API key này.')
       return { accountName: 'Google Gemini' }
-    }
-    if (provider === 'telegram') {
-      if (result?.ok !== true || result.result?.is_bot !== true)
-        fail(422, 'INTEGRATION_CREDENTIAL_REJECTED', 'Token không phải bot Telegram hợp lệ.')
-      return { accountName: `@${safeAccountName(result.result.username, 'Telegram bot')}` }
     }
     if (provider === 'tiktok') {
       if (typeof result?.data?.user?.open_id !== 'string')

@@ -163,7 +163,7 @@ export function createDemoInventorySnapshot(): InventorySnapshot {
             locationId: 'LOC-HN-A1',
             reservationId: 'RES-DEMO-01',
             returnedQuantity: 0,
-            returnableQuantity: 0,
+            returnableQuantity: 1,
           },
           {
             id: 'SOL-DEMO-02',
@@ -175,7 +175,7 @@ export function createDemoInventorySnapshot(): InventorySnapshot {
             locationId: 'LOC-HN-A1',
             reservationId: 'RES-DEMO-02',
             returnedQuantity: 0,
-            returnableQuantity: 0,
+            returnableQuantity: 1,
           },
         ],
       },

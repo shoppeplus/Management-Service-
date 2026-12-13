@@ -1,5 +1,6 @@
 import { normalizeSearch } from '../../lib/operationDomain'
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { createCatalogWorkbook, readCatalogWorkbook } from '../../lib/excelCatalogCodec'
+import { parseVndInteger, rowsFromSheet } from '../../lib/excelCatalogValidator'
 
 export interface ProductImportRow {
   sku: string
@@ -124,10 +125,9 @@ export function parseProductCsv(source: string): ProductImportRow[] {
     const integer = (key: keyof ProductImportRow, label: string) => {
       const raw = value(key)
       if (!raw) return undefined
-      const parsed = Number(raw)
-      if (!Number.isSafeInteger(parsed) || parsed < 0)
-        throw new Error(`Dòng ${rowNumber}: ${label} phải là số nguyên không âm.`)
-      return parsed
+      const parsed = parseVndInteger(raw)
+      if (parsed.error) throw new Error(`Dòng ${rowNumber}: ${label} ${parsed.error}`)
+      return parsed.value
     }
     const quantity = integer('quantity', 'Tồn đầu kỳ') ?? 0
     const cost = integer('cost', 'Giá vốn')
@@ -169,111 +169,35 @@ export function parseProductCsv(source: string): ProductImportRow[] {
   })
 }
 
-const xmlEscape = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
-const columnName = (index: number) => {
-  let value = index + 1
-  let name = ''
-  while (value > 0) {
-    value--
-    name = String.fromCharCode(65 + (value % 26)) + name
-    value = Math.floor(value / 26)
-  }
-  return name
-}
-
-export function createProductXlsxTemplate(extraRows: string[][] = []) {
-  const rows = [columns.map((column) => column.title), ...extraRows]
-    .map(
-      (cells, rowIndex) =>
-        `<row r="${rowIndex + 1}">${cells
-          .map(
-            (cell, columnIndex) =>
-              `<c r="${columnName(columnIndex)}${rowIndex + 1}" t="inlineStr"><is><t>${xmlEscape(cell)}</t></is></c>`,
-          )
-          .join('')}</row>`,
-    )
-    .join('')
-  const files: Record<string, Uint8Array> = {
-    '[Content_Types].xml': strToU8(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
-        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-        '<Default Extension="xml" ContentType="application/xml"/>' +
-        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
-        '</Types>',
-    ),
-    '_rels/.rels': strToU8(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
-        '</Relationships>',
-    ),
-    'xl/workbook.xml': strToU8(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-        '<sheets><sheet name="San pham" sheetId="1" r:id="rId1"/></sheets></workbook>',
-    ),
-    'xl/_rels/workbook.xml.rels': strToU8(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
-        '</Relationships>',
-    ),
-    'xl/worksheets/sheet1.xml': strToU8(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
-        rows +
-        '</sheetData></worksheet>',
-    ),
-  }
-  return zipSync(files)
+export function createProductXlsxTemplate() {
+  return createCatalogWorkbook({ warehouses: [], categories: [] })
 }
 
 export function parseProductXlsx(input: ArrayBuffer | Uint8Array): ProductImportRow[] {
-  const files = unzipSync(input instanceof Uint8Array ? input : new Uint8Array(input))
-  const sheetBytes = files['xl/worksheets/sheet1.xml']
-  if (!sheetBytes) throw new Error('Không tìm thấy trang tính đầu tiên trong file Excel.')
-  const document = new DOMParser().parseFromString(strFromU8(sheetBytes), 'application/xml')
-  if (document.getElementsByTagName('parsererror').length)
-    throw new Error('Cấu trúc trang tính Excel không hợp lệ.')
-  const sharedStrings = files['xl/sharedStrings.xml']
-    ? Array.from(
-        new DOMParser()
-          .parseFromString(strFromU8(files['xl/sharedStrings.xml']), 'application/xml')
-          .getElementsByTagName('si'),
-      ).map((item) =>
-        Array.from(item.getElementsByTagName('t'))
-          .map((text) => text.textContent ?? '')
-          .join(''),
-      )
-    : []
-  const records = Array.from(document.getElementsByTagName('row')).map((row) => {
-    const cells: string[] = []
-    for (const cell of Array.from(row.getElementsByTagName('c'))) {
-      const reference = cell.getAttribute('r') ?? ''
-      const letters = reference.match(/^[A-Z]+/i)?.[0]
-      if (!letters) continue
-      const columnIndex =
-        [...letters.toUpperCase()].reduce(
-          (index, letter) => index * 26 + letter.charCodeAt(0) - 64,
-          0,
-        ) - 1
-      const type = cell.getAttribute('t')
-      const value =
-        type === 'inlineStr'
-          ? Array.from(cell.getElementsByTagName('t'))
-              .map((text) => text.textContent ?? '')
-              .join('')
-          : (cell.getElementsByTagName('v')[0]?.textContent ?? '')
-      cells[columnIndex] = type === 's' ? (sharedStrings[Number(value)] ?? '') : value
+  const rows = rowsFromSheet(readCatalogWorkbook(input).sheets[0].rows)
+  const value = (row: Record<string, unknown>, key: string) => String(row[key] ?? '').trim()
+  const integer = (row: Record<string, unknown>, key: string, label: string) => {
+    const parsed = parseVndInteger(row[key])
+    if (parsed.error) throw new Error(`${label}: ${parsed.error}`)
+    return parsed.value
+  }
+  return rows.map((row) => {
+    const quantity = integer(row, 'quantity', 'Số lượng tồn') ?? 0
+    const cost = integer(row, 'cost', 'Giá vốn')
+    if (quantity > 0 && cost === undefined)
+      throw new Error('Cần nhập giá vốn khi tồn đầu kỳ lớn hơn 0.')
+    return {
+      sku: value(row, 'sku').toUpperCase(),
+      name: value(row, 'name'),
+      category: [value(row, 'category'), value(row, 'subCategory')].filter(Boolean).join(' / '),
+      unit: value(row, 'unit') || 'Cái',
+      quantity,
+      ...(integer(row, 'price', 'Giá bán') === undefined
+        ? {}
+        : { price: integer(row, 'price', 'Giá bán') }),
+      ...(cost === undefined ? {} : { cost }),
+      ...(value(row, 'imageUrl') ? { imageUrl: value(row, 'imageUrl') } : {}),
+      ...(value(row, 'description') ? { description: value(row, 'description') } : {}),
     }
-    return cells.map((cell) => cell ?? '')
   })
-  const csv = records
-    .map((record) => record.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(','))
-    .join('\r\n')
-  return parseProductCsv(csv)
 }

@@ -13,12 +13,11 @@ export const CHANNELS: { id: Channel; label: string; color: string; short: strin
   { id: 'whatsapp', label: 'WhatsApp', color: '#22b37c', short: 'WA' },
   { id: 'instagram', label: 'Instagram', color: '#d6538e', short: 'IG' },
   { id: 'messenger', label: 'Messenger', color: '#367bf5', short: 'FB' },
-  { id: 'telegram', label: 'Telegram', color: '#2aa5d9', short: 'TG' },
   { id: 'livechat', label: 'Live Chat', color: '#7760d6', short: 'LC' },
   { id: 'email', label: 'Email', color: '#e39942', short: 'EM' },
 ]
 export const MARKETPLACE_CHANNELS: Channel[] = ['shopee', 'lazada', 'tiktok']
-export const SOCIAL_CHANNELS: Channel[] = ['zalo', 'messenger', 'instagram', 'whatsapp', 'telegram']
+export const SOCIAL_CHANNELS: Channel[] = ['zalo', 'messenger', 'instagram', 'whatsapp']
 export const STATUS_LABELS: Record<ConversationStatus, string> = {
   open: 'Open',
   pending: 'Pending',

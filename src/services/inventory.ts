@@ -1,4 +1,5 @@
 import { notifyAuthenticationExpired } from './authSession'
+import type { WarrantyAgingResponse } from '../types/inventory'
 import {
   isRecord,
   isAccountSession,
@@ -126,6 +127,29 @@ export function createInventoryService(baseUrl = '') {
     }
   }
   return {
+    async warrantyAging(
+      filters: {
+        warehouseId?: string
+        category?: string
+        level?: 'expired' | 'critical' | 'warning' | 'ok'
+        limit?: number
+      } = {},
+    ): Promise<WarrantyAgingResponse> {
+      const query = new URLSearchParams()
+      if (filters.warehouseId) query.set('warehouseId', filters.warehouseId)
+      if (filters.category) query.set('category', filters.category)
+      if (filters.level) query.set('level', filters.level)
+      if (filters.limit) query.set('limit', String(filters.limit))
+      const suffix = query.size ? `?${query.toString()}` : ''
+      const value = await request(`/inventory/warranty-aging${suffix}`)
+      if (!isRecord(value) || !Array.isArray(value.items) || !isRecord(value.summary))
+        throw new InventoryApiError(
+          502,
+          'INVALID_WARRANTY_AGING',
+          'Dữ liệu cảnh báo bảo hành không hợp lệ.',
+        )
+      return value as unknown as WarrantyAgingResponse
+    },
     async load(
       filters: {
         ledgerLimit?: number

@@ -21,7 +21,7 @@ export interface CustomerProfile {
   potentialUpdatedAt: string | null
   status: CustomerLifecycle
   ownerId: string | null
-  source: Channel | 'referral' | 'manual'
+  source: Channel | 'telegram' | 'referral' | 'manual'
   tags: string[]
   notes: CustomerNote[]
   createdAt: string
@@ -38,6 +38,7 @@ export interface Product {
   description?: string
   unit?: string
   category?: string
+  subCategory?: string
 }
 export type OrderStatus =
   'draft' | 'confirmed' | 'packing' | 'shipped' | 'delivered' | 'cancelled' | 'returned'
@@ -93,6 +94,7 @@ export interface TrackingEvent {
   status: ShipmentStatus
   description: string
   createdAt: string
+  actualDeliveredAt?: string | null
 }
 export interface Shipment {
   id: string
@@ -196,6 +198,7 @@ export interface OperationsService {
     shipmentId: string,
     status: ShipmentStatus,
     description?: string,
+    actualDeliveredAt?: string,
   ): Promise<OperationsData>
   createTicket(input: CreateTicketInput): Promise<OperationsData>
   updateTicket(ticketId: string, patch: TicketPatch): Promise<OperationsData>

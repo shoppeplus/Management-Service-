@@ -1,7 +1,6 @@
 import {
   BarChart3,
   Briefcase,
-  ChevronRight,
   CircleHelp,
   Calculator,
   Headphones,
@@ -9,7 +8,7 @@ import {
   LayoutDashboard,
   ListChecks,
   Package,
-  PanelLeftClose,
+  Pin,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -17,16 +16,16 @@ import {
   Truck,
   Users,
   Warehouse,
-  Zap,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import { LEADER_PLANS_ENABLED } from '../lib/featureFlags'
 import AccountMenu from './AccountMenu'
-import { ADMIN_NAV_LINKS } from './navigation/navLinks'
+import { ADMIN_NAV_LINKS, TASK_SCOPE_ADMIN_LINKS, TASK_SCOPE_MODULES } from './navigation/navLinks'
 import { useI18n } from '../i18n'
 import { canAccessModule, getDefaultRoute, useAppAccess } from '../lib/access'
+import { inventoryService } from '../services/inventory'
+import { InventorySidebarSubmenu } from './navigation/InventorySidebarSubmenu'
 
 export { ChannelBar } from './navigation/ChannelBar'
 export { InboxSidebar } from './navigation/InboxSidebar'
@@ -48,108 +47,13 @@ const moduleLinks: { name: string; path: string; icon: LucideIcon }[] = [
   { name: 'Admin', path: '/admin', icon: ShieldCheck },
 ]
 
-// Temporary navigation scope for the team's seven active tasks.
-const TASK_SCOPE_MODULES = new Set([
-  'Dashboard',
-  'Inbox',
-  'Products',
-  'Team & Jobs',
-  ...(LEADER_PLANS_ENABLED ? ['Leader Plans'] : []),
-  'Admin',
-])
-const TASK_SCOPE_ADMIN_LINKS = new Set([
-  '/admin/work',
-  '/admin/team',
-  '/admin/channels',
-  '/admin/employees',
-  ...(LEADER_PLANS_ENABLED ? ['/admin/leader-plans'] : []),
-])
-
-const MODULE_MANAGED_ITEMS: Record<string, [string[], string[]]> = {
-  Dashboard: [
-    [
-      'KPI doanh thu & đơn hàng',
-      'Thống kê theo danh mục sản phẩm',
-      'Việc cần xử lý theo tài khoản',
-    ],
-    ['Revenue & order KPIs', 'Category performance breakdown', 'Account-scoped action items'],
-  ],
-  Inbox: [
-    ['Hộp thư TikTok Shop', 'Lọc theo danh mục sản phẩm', 'Chuyển đổi đa tài khoản TikTok Shop'],
-    ['TikTok Shop inbox', 'Filter by product category', 'Multi-shop TikTok switching'],
-  ],
-  CRM: [
-    ['Hồ sơ khách hàng 360°', 'Phân hạng thành viên', 'Lịch sử tương tác đa kênh'],
-    ['Customer 360° profiles', 'Membership tiers', 'Cross-channel interaction history'],
-  ],
-  'Customer Care': [
-    ['Phiếu hỗ trợ & SLA', 'Lịch hẹn chăm sóc sau bán', 'Xử lý khiếu nại đơn hàng'],
-    ['Support tickets & SLA', 'Post-sale care follow-ups', 'Order issue resolution'],
-  ],
-  Orders: [
-    ['Máy trạng thái đơn hàng (FSM)', 'Lên đơn & giữ tồn kho', 'Đối soát thanh toán COD'],
-    [
-      'Order state machine (FSM)',
-      'Order creation & stock reservation',
-      'COD payment reconciliation',
-    ],
-  ],
-  Logistics: [
-    ['Kết nối vận chuyển GHTK', 'Tính phí & đẩy mã vận đơn', 'Theo dõi hành trình giao nhận'],
-    ['GHTK carrier integration', 'Shipping fee & waybill creation', 'Real-time delivery tracking'],
-  ],
-  Products: [
-    ['Cây danh mục sản phẩm', 'Phân loại sản phẩm con', 'Phạm vi sản phẩm theo tài khoản'],
-    ['Product category tree', 'Sub-product classification', 'Account-scoped products'],
-  ],
-  Inventory: [
-    ['Sổ cái xuất nhập tồn (Ledger)', 'Đơn mua hàng (PO)', 'Cảnh báo định mức tồn kho'],
-    ['Immutable inventory ledger', 'Purchase orders (PO)', 'Low-stock threshold alerts'],
-  ],
-  'Market Intelligence': [
-    ['Xu hướng sản phẩm AI', 'Phân tích nhu cầu thị trường', 'Gợi ý nhập hàng'],
-    ['AI product trends', 'Market demand analysis', 'Restock recommendations'],
-  ],
-  Reports: [
-    ['Báo cáo doanh số đa kênh', 'Hiệu suất xử lý nhân sự', 'Phễu chuyển đổi đơn hàng'],
-    ['Omnichannel sales reports', 'Team performance metrics', 'Order conversion funnel'],
-  ],
-  Accounting: [
-    ['Sổ cái kế toán nội bộ', 'Duyệt chi đơn nhập hàng', 'Đối soát công nợ'],
-    ['Internal accounting ledger', 'Purchase order approval', 'Balance reconciliation'],
-  ],
-  'Team & Jobs': [
-    [
-      'Phân nhóm Leader (F1) – Member (F2)',
-      'Phạm vi danh mục sản phẩm',
-      'Giao & báo cáo tiến độ công việc',
-    ],
-    [
-      'Leader (F1) – Member (F2) hierarchy',
-      'Product category scopes',
-      'Job assignment & reporting',
-    ],
-  ],
-  'Leader Plans': [
-    ['Lập kế hoạch tuần / tháng', 'Gắn công việc thực tế', 'Theo dõi tiến độ nhóm'],
-    ['Weekly / monthly plans', 'Link actual work jobs', 'Track team progress'],
-  ],
-  Admin: [
-    ['Quản lý tài khoản F0 / F1 / F2', 'Giao việc cho F1 / F2', 'Cấu hình TikTok Shop'],
-    [
-      'F0 / F1 / F2 account hierarchy',
-      'Assign tasks to F1 / F2',
-      'TikTok Shop integration settings',
-    ],
-  ],
-}
-
 export function MainSidebar({
   onModule,
   onHelp,
   activeModule = 'Inbox',
   adminMode = false,
   topbarNavigation = false,
+  mode = 'demo',
 }: {
   onModule: (module: string) => void
   onHelp: () => void
@@ -158,11 +62,50 @@ export function MainSidebar({
   adminMode?: boolean
   topbarNavigation?: boolean
 }) {
-  const { locale, t, label } = useI18n()
+  const { t, label } = useI18n()
+  const [warrantyBadge, setWarrantyBadge] = useState(0)
+  useEffect(() => {
+    if (mode !== 'live') return
+    let mounted = true
+    void inventoryService
+      .warrantyAging({ limit: 1000 })
+      .then((result) => {
+        if (mounted) setWarrantyBadge(result.summary.badgeCount)
+      })
+      .catch(() => {
+        if (mounted) setWarrantyBadge(0)
+      })
+    return () => {
+      mounted = false
+    }
+  }, [mode])
   const access = useAppAccess()
   const { pathname } = useLocation()
   const [expanded, setExpanded] = useState(false)
-  const [hoveredItem, setHoveredItem] = useState<string | null>(null)
+  const [pinned, setPinned] = useState(false)
+  useEffect(() => {
+    if (!pinned) return
+    const releaseOnNarrowScreen = () => {
+      if (window.innerWidth < 1200) setPinned(false)
+    }
+    window.addEventListener('resize', releaseOnNarrowScreen)
+    return () => window.removeEventListener('resize', releaseOnNarrowScreen)
+  }, [pinned])
+  const [accountOpen, setAccountOpen] = useState(false)
+  const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const isExpanded = expanded || accountOpen || pinned
+  const clearCollapseTimer = () => {
+    if (collapseTimer.current) clearTimeout(collapseTimer.current)
+    collapseTimer.current = null
+  }
+  const scheduleCollapse = () => {
+    clearCollapseTimer()
+    collapseTimer.current = setTimeout(() => {
+      setExpanded(false)
+      collapseTimer.current = null
+    }, 90)
+  }
+  useEffect(() => () => clearCollapseTimer(), [])
   const visibleModules = moduleLinks.filter(
     ({ name }) =>
       TASK_SCOPE_MODULES.has(name) &&
@@ -173,40 +116,59 @@ export function MainSidebar({
   const visibleAdminLinks = ADMIN_NAV_LINKS.filter(({ path }) => TASK_SCOPE_ADMIN_LINKS.has(path))
   return (
     <nav
-      className={`main-sidebar ${expanded ? 'main-sidebar-expanded' : ''}`}
+      className={`main-sidebar ${isExpanded ? 'main-sidebar-expanded' : ''}`}
+      data-pinned={pinned}
       aria-label={t('Điều hướng chính', 'Main navigation')}
+      onMouseEnter={() => {
+        if (window.innerWidth <= 640) return
+        clearCollapseTimer()
+        setExpanded(true)
+      }}
+      onMouseLeave={scheduleCollapse}
+      onFocusCapture={(event) => {
+        if (
+          window.innerWidth <= 640 ||
+          !(event.target instanceof HTMLElement) ||
+          !event.target.matches(':focus-visible')
+        )
+          return
+        clearCollapseTimer()
+        setExpanded(true)
+      }}
+      onBlurCapture={(event) => {
+        if (
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget)
+        )
+          return
+        clearCollapseTimer()
+        setExpanded(false)
+      }}
     >
       <div className="main-sidebar-top">
         <Link
           to={adminMode ? '/admin' : getDefaultRoute(access)}
           className="brand-mark"
-          aria-label="SmartSales Suite"
-          title="SmartSales Suite"
+          aria-label="Ommi-X"
+          title="Ommi-X"
         >
-          <Zap size={26} fill="currentColor" strokeWidth={1.6} />
-          <span>SmartSales</span>
+          <span className="ommi-logo-frame" aria-hidden="true">
+            <img src="/ommi-x-mark.png" alt="" />
+          </span>
+          <span>Ommi-X</span>
         </Link>
-        <button
-          type="button"
-          className="icon-button sidebar-slide-toggle"
-          aria-label={
-            expanded
-              ? t('Thu gọn thanh tác vụ', 'Collapse taskbar')
-              : t('Mở rộng thanh tác vụ', 'Expand taskbar')
-          }
-          aria-expanded={expanded}
-          title={
-            expanded
-              ? t('Thu gọn thanh tác vụ', 'Collapse taskbar')
-              : t('Mở rộng thanh tác vụ', 'Expand taskbar')
-          }
-          onClick={() => {
-            setExpanded((prev) => !prev)
-            setHoveredItem(null)
-          }}
-        >
-          {expanded ? <PanelLeftClose size={16} /> : <ChevronRight size={16} />}
-        </button>
+        {isExpanded && (
+          <button
+            type="button"
+            className="sidebar-pin"
+            aria-pressed={pinned}
+            aria-label={t('Ghim menu', 'Pin sidebar')}
+            title={pinned ? t('Bỏ ghim menu', 'Unpin sidebar') : t('Ghim menu', 'Pin sidebar')}
+            onClick={() => setPinned(!pinned)}
+          >
+            <Pin size={16} aria-hidden="true" />
+          </button>
+        )}
       </div>
       <div className="module-navigation">
         {adminMode
@@ -224,6 +186,23 @@ export function MainSidebar({
               </NavLink>
             ))
           : visibleModules.map(({ name, path, icon: Icon }) => {
+              if (name === 'Inventory') {
+                const inInventory = pathname === path || pathname.startsWith(path + '/')
+                return (
+                  <InventorySidebarSubmenu
+                    key={inInventory ? 'inventory-active' : 'inventory'}
+                    expanded={isExpanded}
+                    active={inInventory}
+                    onExpand={() => {
+                      clearCollapseTimer()
+                      setExpanded(true)
+                    }}
+                    icon={Icon}
+                    permissions={access.permissions}
+                    warrantyBadge={warrantyBadge}
+                  />
+                )
+              }
               const active =
                 name === 'Admin'
                   ? pathname.startsWith(path)
@@ -231,18 +210,8 @@ export function MainSidebar({
                     ? activeModule === name && pathname === path
                     : activeModule === name || pathname === path
               const moduleLabel = label(name)
-              const managedList = MODULE_MANAGED_ITEMS[name]?.[locale === 'vi' ? 0 : 1] ?? []
               return (
-                <div
-                  key={name}
-                  className="module-link-wrapper"
-                  onMouseEnter={() => {
-                    if (!expanded) setHoveredItem(name)
-                  }}
-                  onMouseLeave={() => {
-                    if (!expanded) setHoveredItem(null)
-                  }}
-                >
+                <div key={name} className="module-link-wrapper">
                   <NavLink
                     to={path}
                     end={name !== 'Admin'}
@@ -251,7 +220,6 @@ export function MainSidebar({
                     aria-current={active ? 'page' : undefined}
                     className={`module-link ${active ? 'active' : ''}`}
                     onClick={(event) => {
-                      setHoveredItem(null)
                       if (name === 'Inbox' && pathname === path) {
                         event.preventDefault()
                         onModule(name)
@@ -261,17 +229,6 @@ export function MainSidebar({
                     <Icon size={18} />
                     <span>{moduleLabel}</span>
                   </NavLink>
-                  {!expanded && hoveredItem === name && managedList.length > 0 && (
-                    <div className="sidebar-flyout-card" role="tooltip">
-                      <strong>{moduleLabel}</strong>
-                      <small>{t('Các mục đang quản lý', 'Managed sections')}</small>
-                      <ul>
-                        {managedList.map((item) => (
-                          <li key={item}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
                 </div>
               )
             })}
@@ -297,7 +254,7 @@ export function MainSidebar({
             <span>{label('Settings')}</span>
           </button>
         )}
-        <AccountMenu expanded={expanded} />
+        <AccountMenu expanded={isExpanded} onOpenChange={setAccountOpen} />
       </div>
     </nav>
   )

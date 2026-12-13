@@ -1,3 +1,8 @@
+import { replaceBundleComponents } from '../product-catalog/service.mjs'
+import { productVisibility } from '../../lib/product-visibility.mjs'
+import { checkSkuCategory, checkFulfillmentChange } from './sku-rules.mjs'
+import { parseSkuInput } from './schema.mjs'
+
 export function createInventoryMasterData(
   helpers,
   { db, execute, importCatalog, updatePresentation },
@@ -156,27 +161,7 @@ export function createInventoryMasterData(
       return { id: row.id }
     }
     if (action === 'sku.create' || action === 'sku.update') {
-      keys(input, [
-        'id',
-        'sku',
-        'name',
-        'category',
-        'unit',
-        'serialTracked',
-        'reorderPoint',
-        'maxStock',
-        'leadTimeDays',
-        'price',
-        'cost',
-        'productId',
-        'active',
-        'metadata',
-        'imageUrl',
-        'description',
-        'specifications',
-        'sourceUrl',
-        'warrantyMonths',
-      ])
+      input = parseSkuInput(input)
       const row = action.endsWith('.update')
         ? requireRecord('inventory_skus', tenantId, input.id, 'SKU')
         : {
@@ -184,6 +169,8 @@ export function createInventoryMasterData(
             sku: '',
             name: '',
             category: '',
+            sub_category: '',
+            fulfillment_mode: 'stocked',
             unit: 'cái',
             serial_tracked: 0,
             reorder_point: 5,
@@ -198,6 +185,9 @@ export function createInventoryMasterData(
             warranty_months: null,
             created_at: now(),
           }
+      const visibility = action === 'sku.update' ? productVisibility(db, actor) : null
+      if (visibility && !visibility.visible(row))
+        fail('NOT_FOUND', 'SKU không thuộc phạm vi được giao.', 404)
       const next = { ...row }
       for (const field of ['sku', 'name', 'category', 'unit'])
         if (own(input, field))
@@ -207,6 +197,19 @@ export function createInventoryMasterData(
             ['sku', 'name', 'unit'].includes(field) ? 1 : 0,
             field === 'sku' ? 50 : 200,
           )
+      if (own(input, 'subCategory')) next.sub_category = input.subCategory
+      if (visibility && !visibility.visible(next))
+        fail('FORBIDDEN', 'SKU phải thuộc phạm vi được giao.', 403)
+      if (own(input, 'fulfillmentMode')) {
+        next.fulfillment_mode = input.fulfillmentMode
+        if (
+          row.fulfillment_mode === 'bundle' &&
+          next.fulfillment_mode !== 'bundle' &&
+          input.components?.length === 0
+        )
+          replaceBundleComponents(db, actor, row.id, [])
+        checkFulfillmentChange(db, tenantId, row, next.fulfillment_mode)
+      }
       next.sku = next.sku.toUpperCase()
       text(next.sku, 'SKU', 1, 50)
       text(next.name, 'Tên SKU', 1, 200)
@@ -237,6 +240,8 @@ export function createInventoryMasterData(
         'Metadata',
       )
       if (own(input, 'active')) next.active = bool(input.active, 'Hoạt động')
+      if (next.active && (own(input, 'category') || own(input, 'subCategory') || !row.active))
+        checkSkuCategory(db, tenantId, next)
       if (own(input, 'serialTracked'))
         next.serial_tracked = bool(input.serialTracked, 'Theo dõi serial')
       if (
@@ -250,6 +255,8 @@ export function createInventoryMasterData(
         next.sku,
         next.name,
         next.category,
+        next.sub_category,
+        next.fulfillment_mode,
         next.unit,
         next.serial_tracked,
         next.reorder_point,
@@ -264,7 +271,7 @@ export function createInventoryMasterData(
       ]
       if (action.endsWith('.create'))
         run(
-          'INSERT INTO inventory_skus(product_id,sku,name,category,unit,serial_tracked,reorder_point,max_stock,lead_time_days,price,cost,active,metadata_json,warranty_months,price_known,id,tenant_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO inventory_skus(product_id,sku,name,category,sub_category,fulfillment_mode,unit,serial_tracked,reorder_point,max_stock,lead_time_days,price,cost,active,metadata_json,warranty_months,price_known,id,tenant_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
           ...values,
           row.id,
           tenantId,
@@ -272,11 +279,13 @@ export function createInventoryMasterData(
         )
       else
         run(
-          'UPDATE inventory_skus SET product_id=?,sku=?,name=?,category=?,unit=?,serial_tracked=?,reorder_point=?,max_stock=?,lead_time_days=?,price=?,cost=?,active=?,metadata_json=?,warranty_months=?,price_known=? WHERE id=? AND tenant_id=?',
+          'UPDATE inventory_skus SET product_id=?,sku=?,name=?,category=?,sub_category=?,fulfillment_mode=?,unit=?,serial_tracked=?,reorder_point=?,max_stock=?,lead_time_days=?,price=?,cost=?,active=?,metadata_json=?,warranty_months=?,price_known=? WHERE tenant_id=? AND id=?',
           ...values,
-          row.id,
           tenantId,
+          row.id,
         )
+      if (input.components && (next.fulfillment_mode === 'bundle' || input.components.length))
+        replaceBundleComponents(db, actor, row.id, input.components)
       return { id: row.id }
     }
     if (action === 'config.update') {

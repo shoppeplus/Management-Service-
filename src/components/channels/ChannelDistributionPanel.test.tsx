@@ -38,7 +38,7 @@ const adminSnapshot: AdminDistributionSnapshot = {
   connections: [
     {
       id: 'connection-a',
-      channel: 'telegram',
+      channel: 'messenger',
       accountName: 'Sales Bot',
       categories: ['Beauty'],
       leaderIds: [],

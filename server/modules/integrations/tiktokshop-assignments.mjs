@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { transaction } from '../../database.mjs'
-import { isProductCategoryInScope } from '../../lib/category-scope.mjs'
+import { matchesProductScope, tenantProductCategories } from '../../lib/category-scope.mjs'
 import {
   cleanClientKey,
   fail,
@@ -37,7 +37,7 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
       const products = productIds.length
         ? db
             .prepare(
-              `SELECT id FROM inventory_skus
+              `SELECT id,category,sub_category FROM inventory_skus
                WHERE tenant_id=? AND active=1 AND price_known=1
                  AND id IN (${productIds.map(() => '?').join(',')})`,
             )
@@ -45,18 +45,12 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
         : []
       if (products.length !== productIds.length)
         fail(422, 'INVALID_PRODUCT', 'Sản phẩm không tồn tại, chưa có giá hoặc đã ngừng hoạt động.')
-      const categories = new Set(shopCategories(actor.tenantId, cleanShopId).map(normalizeCategory))
-      if (
-        products.length > 0 &&
-        (categories.size === 0 ||
-          db
-            .prepare(
-              `SELECT category FROM inventory_skus
-               WHERE tenant_id=? AND id IN (${productIds.map(() => '?').join(',')})`,
-            )
-            .all(actor.tenantId, ...productIds)
-            .some((product) => !isProductCategoryInScope(product.category, categories)))
+      const categories = tenantProductCategories(
+        db,
+        actor.tenantId,
+        shopCategories(actor.tenantId, cleanShopId),
       )
+      if (products.some((product) => !matchesProductScope(product, categories)))
         fail(
           422,
           'PRODUCT_CATEGORY_MISMATCH',
@@ -119,7 +113,11 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
       })
       const externalKeys = new Set()
       const internalIds = new Set()
-      const categories = new Set(shopCategories(actor.tenantId, cleanShopId).map(normalizeCategory))
+      const categories = tenantProductCategories(
+        db,
+        actor.tenantId,
+        shopCategories(actor.tenantId, cleanShopId),
+      )
       for (const mapping of mappings) {
         const externalKey = `${mapping.productId}:${mapping.externalSkuId}`
         if (externalKeys.has(externalKey))
@@ -166,15 +164,11 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
             )
           const product = db
             .prepare(
-              `SELECT id,category FROM inventory_skus
+              `SELECT id,category,sub_category FROM inventory_skus
                WHERE tenant_id=? AND id=? AND active=1 AND price_known=1`,
             )
             .get(actor.tenantId, mapping.internalSkuId)
-          if (
-            !product ||
-            categories.size === 0 ||
-            !isProductCategoryInScope(product.category, categories)
-          )
+          if (!product || categories.size === 0 || !matchesProductScope(product, categories))
             fail(
               422,
               'INVALID_PRODUCT_MAPPING',

@@ -64,11 +64,7 @@ export function createSalesSnapshot({ repo, businessDataScope, authorize, tenant
             row.status === 'fulfilled' &&
             lines
               .filter((line) => line.sales_order_id === row.id)
-              .every(
-                (line) =>
-                  repo.postedReturns(tenantId, row.fulfillment_document_id, line.sku_id)
-                    .quantity === line.quantity,
-              )
+              .every((line) => repo.returnedLineQuantity(tenantId, line.id) === line.quantity)
               ? 'returned'
               : row.status,
           fulfillmentDocumentId: row.fulfillment_document_id,
@@ -82,12 +78,10 @@ export function createSalesSnapshot({ repo, businessDataScope, authorize, tenant
           lines: lines
             .filter((line) => line.sales_order_id === row.id)
             .map((line) => {
-              const reservation = reservations.find((item) => item.sales_order_line_id === line.id)
-              const returnedQuantity = repo.postedReturns(
-                tenantId,
-                row.fulfillment_document_id,
-                line.sku_id,
-              ).quantity
+              const lineReservations = reservations.filter(
+                (item) => item.sales_order_line_id === line.id,
+              )
+              const returnedQuantity = repo.returnedLineQuantity(tenantId, line.id)
               return {
                 id: line.id,
                 skuId: line.sku_id,
@@ -96,7 +90,13 @@ export function createSalesSnapshot({ repo, businessDataScope, authorize, tenant
                 quantity: line.quantity,
                 unitPrice: line.unit_price,
                 locationId: line.location_id,
-                reservationId: reservation?.reservation_id ?? null,
+                reservationId: lineReservations[0]?.reservation_id ?? null,
+                reservationIds: lineReservations.map((item) => item.reservation_id),
+                shortageQuantity: line.shortage_quantity,
+                customerWarrantyMonths: line.customer_warranty_months,
+                customerWarrantyStartedAt: line.customer_warranty_started_at,
+                customerWarrantyEndsAt: line.customer_warranty_ends_at,
+                customerWarrantyStatus: line.customer_warranty_status,
                 returnedQuantity,
                 returnableQuantity: line.quantity - returnedQuantity,
               }

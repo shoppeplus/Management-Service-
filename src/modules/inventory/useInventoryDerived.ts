@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import { normalizeSearch } from '../../lib/operationDomain'
 import type { InventorySnapshot } from './types'
-import type { InventoryTab } from './useInventoryPageController'
 
 export function useInventoryDerived(
   data: InventorySnapshot | null,
@@ -13,7 +12,6 @@ export function useInventoryDerived(
     to: string
   },
   t: (vi: string, en: string) => string,
-  can: (action: string) => boolean,
 ) {
   const { warehouseFilter, categoryFilter, search, from, to } = filters
   const skus = useMemo(
@@ -70,61 +68,13 @@ export function useInventoryDerived(
   const lowSkus = skus.filter(
     (sku) => sku.active && (availableBySku.get(sku.id) ?? 0) <= sku.reorderPoint,
   )
-  const inventoryTabs = (
-    [
-      ['stock', t('Tồn kho', 'Stock'), []],
-      [
-        'documents',
-        t('Chứng từ', 'Documents'),
-        [
-          'document.create',
-          'document.approve',
-          'document.post',
-          'document.cancel',
-          'document.transfer_receive',
-        ],
-      ],
-      [
-        'purchaseOrders',
-        t('Đơn mua hàng', 'Purchase orders'),
-        [
-          'purchaseRequest.create',
-          'purchaseRequest.read',
-          'purchaseRequest.manage',
-          'purchaseOrder.create',
-          'purchaseOrder.approve',
-          'purchaseOrder.cancel',
-          'purchaseOrder.receive',
-        ],
-      ],
-      [
-        'warehouses',
-        t('Kho & danh mục', 'Warehouses & setup'),
-        [
-          'warehouse.create',
-          'warehouse.update',
-          'location.create',
-          'supplier.create',
-          'supplier.update',
-          'sku.create',
-          'sku.update',
-          'sku.import',
-        ],
-      ],
-      ['reservations', t('Giữ chỗ', 'Reservations'), ['reservation.create', 'reservation.release']],
-      ['counts', t('Kiểm kê', 'Counts'), ['count.create', 'count.record', 'count.approve']],
-      [
-        'serials',
-        t('Serial & bảo hành', 'Serials & warranty'),
-        ['warranty.create', 'warranty.transition', 'quality.reclassify'],
-      ],
-      [
-        'history',
-        t('Sổ kho & nhật ký', 'Ledger & audit'),
-        ['document.approve', 'document.post', 'count.approve', 'config.update'],
-      ],
-    ] as [InventoryTab, string, string[]][]
-  ).filter(([key, , permissions]) => key === 'stock' || permissions.some(can))
+  const expiredReservationCount =
+    data?.reservations.filter(
+      (row) =>
+        ['active', 'partial'].includes(row.status) &&
+        row.expiresAt &&
+        Date.parse(row.expiresAt) <= Date.now(),
+    ).length ?? 0
   const warehouseName = (id: string | null) =>
     data?.warehouses.find((warehouse) => warehouse.id === id)?.name ?? '—'
   const skuName = (id: string) => data?.skus.find((sku) => sku.id === id)?.name ?? id
@@ -141,6 +91,7 @@ export function useInventoryDerived(
       cancelled: t('Đã hủy', 'Cancelled'),
       active: t('Đang giữ', 'Active'),
       released: t('Đã giải phóng', 'Released'),
+      expired: t('Đã hết hạn', 'Expired'),
       open: t('Đang mở', 'Open'),
       proposed: t('Đã lập đề xuất', 'Proposed'),
       recorded: t('Đã ghi nhận', 'Recorded'),
@@ -177,7 +128,7 @@ export function useInventoryDerived(
     canCreateStandaloneReceipt,
     availableBySku,
     lowSkus,
-    inventoryTabs,
+    expiredReservationCount,
     warehouseName,
     skuName,
     locationName,

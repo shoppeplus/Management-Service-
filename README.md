@@ -1,4 +1,4 @@
-# SmartSales
+# Ommi-X
 
 **Nền tảng quản lý và vận hành bán hàng đa kênh** — xây dựng với React, TypeScript và Node.js, hỗ trợ giao diện tiếng Việt và tiếng Anh.
 
@@ -10,9 +10,9 @@
 - **Quản trị:** báo cáo, tài khoản nhân viên và phân quyền.
 - **Kho & báo giá:** quản lý SKU, nhập/xuất/chuyển/kiểm kê và xuất báo giá PDF.
 - **Phân tích thị trường:** Gemini tự tìm kiếm web và trả về bản phân tích tóm tắt.
-- **Tích hợp:** cấu hình Gemini, Telegram, Shopee, Lazada và TikTok Shop trong phần Cài đặt.
+- **Tích hợp:** cấu hình Gemini, Shopee, Lazada và TikTok Shop trong phần Cài đặt; kết nối Facebook Messenger trong Inbox.
 
-Xem [lộ trình và các giới hạn hiện tại](docs/IMPLEMENTATION_ROADMAP.md) trước khi dùng dữ liệu thật.
+Trước khi dùng dữ liệu thật, xem [hướng dẫn cài đặt](docs/SETUP_GUIDE.md) và tài liệu của tính năng liên quan trong `docs/`.
 
 ## Công nghệ
 
@@ -69,13 +69,13 @@ Tạo tài khoản tại `/register` rồi đăng nhập bằng owner/admin. API
 
 ### Cấu hình AI và kết nối
 
-Trong **Cài đặt**, nhập và kiểm tra API key Gemini hoặc bot token Telegram. Để lưu credentials mã hóa phía máy chủ, tạo `INTEGRATION_ENCRYPTION_KEY` một lần:
+Trong **Cài đặt**, nhập và kiểm tra API key Gemini hoặc thông tin kết nối sàn. Để lưu credentials mã hóa phía máy chủ, tạo `INTEGRATION_ENCRYPTION_KEY` một lần:
 
 ```powershell
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
-Giữ khóa này bí mật và ổn định để máy chủ giải mã được credentials đã lưu. Gemini có thể dùng biến môi trường phía máy chủ. Với Telegram, lưu token trong **Cài đặt** của từng doanh nghiệp, sau đó kết nối bot trong Inbox. Sau migration `036`, các kết nối cũ chỉ lưu tên bot cần được liên kết lại. Lịch sử vẫn thuộc kết nối cũ. Nếu có phân bổ nhân viên theo kênh, cấu hình phân bổ cho kết nối mới.
+Giữ khóa này bí mật và ổn định để máy chủ giải mã được credentials đã lưu. Gemini có thể dùng biến môi trường phía máy chủ. Các bản ghi và lịch sử Telegram cũ được giữ nguyên trong cơ sở dữ liệu nhưng không còn trình kết nối trong ứng dụng.
 
 TikTok Shop hỗ trợ OAuth seller thật, lưu nhiều shop theo tenant, làm mới token và đồng bộ hội thoại/sản phẩm/đơn hàng qua backend. Cần cấu hình `TIKTOK_SHOP_APP_KEY`, `TIKTOK_SHOP_APP_SECRET`, `TIKTOK_SHOP_SERVICE_ID`, `TIKTOK_SHOP_REDIRECT_URI` cùng `INTEGRATION_ENCRYPTION_KEY` ở API server; callback HTTPS phải được đăng ký chính xác trong TikTok Shop Partner Center. OAuth token được mã hóa AES-256-GCM ở backend, không trả về trình duyệt. Shopee và Lazada hiện hỗ trợ nhập credentials, kiểm tra API seller chỉ đọc, lưu và ngắt kết nối.
 

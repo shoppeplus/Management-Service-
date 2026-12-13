@@ -18,13 +18,13 @@ export function OperationalPanels({
     data,
     t,
     locale,
-    tab,
+    panel,
     busy,
     loading,
     inventoryEnabled,
-    warehouseFilter,
     setForm,
     execute,
+    run,
     setRecordCount,
     setWarrantyChange,
   } = controller
@@ -43,51 +43,66 @@ export function OperationalPanels({
     )
   return (
     <>
-      {tab === 'reservations' && (
+      {panel === 'reservations' && (
         <Panel
           title={t('Giữ chỗ tồn kho khả dụng', 'Available stock reservations')}
-          action={actionButton('reservation', 'reservation.create', t('Giữ chỗ', 'Reserve stock'))}
+          action={
+            <div className="inv-actions">
+              {actionButton('reservation', 'reservation.create', t('Tạo giữ chỗ', 'Reserve stock'))}
+              {can('reservation.expireStale') && derived.expiredReservationCount > 0 && (
+                <button
+                  className="button button-secondary"
+                  disabled={busy || loading || !inventoryEnabled}
+                  onClick={() => void run('reservation.expireStale', {}).catch(() => {})}
+                >
+                  {t(
+                    'Giải phóng giữ chỗ quá hạn ở tất cả kho',
+                    'Release expired reservations across all warehouses',
+                  )}
+                </button>
+              )}
+            </div>
+          }
         >
           <Table
+            layout="operations"
             columns={[
               t('Tham chiếu', 'Reference'),
               t('Hàng hóa', 'Item'),
               t('Kho', 'Warehouse'),
               t('Số lượng', 'Quantity'),
+              t('Hết hạn lúc', 'Expires at'),
               t('Trạng thái', 'Status'),
               t('Thao tác', 'Actions'),
             ]}
             empty={!data.reservations.length ? empty : undefined}
           >
-            {data.reservations
-              .filter(
-                (reservation) => !warehouseFilter || reservation.warehouseId === warehouseFilter,
-              )
-              .map((reservation) => (
-                <tr key={reservation.id}>
-                  <td>{reservation.reference}</td>
-                  <td>{skuName(reservation.skuId)}</td>
-                  <td>{warehouseName(reservation.warehouseId)}</td>
-                  <td>{reservation.quantity}</td>
-                  <td>{statusName(reservation.status)}</td>
-                  <td>
-                    {reservation.status === 'active' && can('reservation.release') && (
-                      <button
-                        className="button button-secondary"
-                        disabled={busy || loading || !inventoryEnabled}
-                        onClick={() => execute('reservation.release', reservation.id)}
-                      >
-                        {t('Giải phóng', 'Release')}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+            {data.reservations.map((reservation) => (
+              <tr key={reservation.id}>
+                <td>{reservation.reference}</td>
+                <td>{skuName(reservation.skuId)}</td>
+                <td>{warehouseName(reservation.warehouseId)}</td>
+                <td>{reservation.quantity}</td>
+                <td>{reservation.expiresAt ? dateTime(reservation.expiresAt, locale) : '—'}</td>
+                <td>{statusName(reservation.status)}</td>
+                <td>
+                  {reservation.status === 'active' && can('reservation.release') && (
+                    <button
+                      className="button button-secondary"
+                      disabled={busy || loading || !inventoryEnabled}
+                      onClick={() => execute('reservation.release', reservation.id)}
+                    >
+                      {t('Giải phóng', 'Release')}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
           </Table>
         </Panel>
       )}
 
-      {tab === 'counts' && (
+      {panel === 'counts' && (
         <Panel
           title={t('Kiểm kê và đối soát', 'Physical counts and reconciliation')}
           action={actionButton('count', 'count.create', t('Tạo đợt kiểm kê', 'Create stock count'))}
@@ -99,6 +114,7 @@ export function OperationalPanels({
             )}
           </p>
           <Table
+            layout="operations"
             columns={[
               t('Đợt kiểm kê', 'Count'),
               t('Kho', 'Warehouse'),
@@ -108,51 +124,50 @@ export function OperationalPanels({
             ]}
             empty={!data.counts.length ? empty : undefined}
           >
-            {data.counts
-              .filter((count) => !warehouseFilter || count.warehouseId === warehouseFilter)
-              .map((count) => (
-                <tr key={count.id}>
-                  <td>{count.name}</td>
-                  <td>{warehouseName(count.warehouseId)}</td>
-                  <td>{statusName(count.status)}</td>
-                  <td>{dateTime(count.createdAt, locale)}</td>
-                  <td>
-                    <div className="inv-actions">
-                      {!['approved', 'completed', 'cancelled'].includes(count.status) &&
-                        can('count.record') && (
-                          <button
-                            className="button button-secondary"
-                            disabled={busy || loading || !inventoryEnabled}
-                            onClick={() => setRecordCount(count)}
-                          >
-                            <ClipboardList size={14} />
-                            {t('Ghi số đếm', 'Record count')}
-                          </button>
-                        )}
-                      {!['approved', 'completed', 'cancelled'].includes(count.status) &&
-                        can('count.approve') && (
-                          <button
-                            className="button button-primary"
-                            disabled={busy || loading || !inventoryEnabled}
-                            onClick={() => execute('count.approve', count.id)}
-                          >
-                            {t('Duyệt chênh lệch', 'Approve variances')}
-                          </button>
-                        )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+            {data.counts.map((count) => (
+              <tr key={count.id}>
+                <td>{count.name}</td>
+                <td>{warehouseName(count.warehouseId)}</td>
+                <td>{statusName(count.status)}</td>
+                <td>{dateTime(count.createdAt, locale)}</td>
+                <td>
+                  <div className="inv-actions">
+                    {!['approved', 'completed', 'cancelled'].includes(count.status) &&
+                      can('count.record') && (
+                        <button
+                          className="button button-secondary"
+                          disabled={busy || loading || !inventoryEnabled}
+                          onClick={() => setRecordCount(count)}
+                        >
+                          <ClipboardList size={14} />
+                          {t('Ghi số đếm', 'Record count')}
+                        </button>
+                      )}
+                    {!['approved', 'completed', 'cancelled'].includes(count.status) &&
+                      can('count.approve') && (
+                        <button
+                          className="button button-primary"
+                          disabled={busy || loading || !inventoryEnabled}
+                          onClick={() => execute('count.approve', count.id)}
+                        >
+                          {t('Duyệt chênh lệch', 'Approve variances')}
+                        </button>
+                      )}
+                  </div>
+                </td>
+              </tr>
+            ))}
           </Table>
         </Panel>
       )}
 
-      {tab === 'serials' && (
+      {panel === 'serials' && (
         <>
           <Panel title={t('Truy xuất thiết bị theo Serial', 'Serial traceability')}>
             <Table
+              layout="operations"
               columns={[
-                'Serial Number',
+                t('Số sê-ri', 'Serial number'),
                 t('Hàng hóa', 'Item'),
                 t('Kho', 'Warehouse'),
                 t('Trạng thái', 'Status'),
@@ -162,11 +177,7 @@ export function OperationalPanels({
               empty={!data.serials.length ? empty : undefined}
             >
               {data.serials
-                .filter(
-                  (serial) =>
-                    skuIds.has(serial.skuId) &&
-                    (!warehouseFilter || serial.warehouseId === warehouseFilter),
-                )
+                .filter((serial) => skuIds.has(serial.skuId))
                 .map((serial) => (
                   <tr key={serial.id}>
                     <td>
@@ -201,6 +212,7 @@ export function OperationalPanels({
             )}
           >
             <Table
+              layout="operations"
               columns={[
                 'Serial Number',
                 t('Khách hàng / lỗi', 'Customer / issue'),
@@ -214,6 +226,14 @@ export function OperationalPanels({
                 <tr key={warranty.id}>
                   <td>
                     {data.serials.find((serial) => serial.id === warranty.serialId)?.serialNumber ??
+                      data.salesOrders
+                        .flatMap((order) =>
+                          order.lines.map((line) => ({
+                            line,
+                            orderNumber: order.number,
+                          })),
+                        )
+                        .find(({ line }) => line.id === warranty.salesOrderLineId)?.orderNumber ??
                       '—'}
                   </td>
                   <td>
@@ -228,6 +248,11 @@ export function OperationalPanels({
                         : t('Chưa xác định / không bảo hành', 'Unknown coverage / no warranty')}
                     {warranty.warrantyEndsAt && (
                       <small>{dateTime(warranty.warrantyEndsAt, locale)}</small>
+                    )}
+                    {warranty.reconciliationStatus === 'pending_reconciliation' && (
+                      <small>
+                        {t('Chờ đối soát chứng từ', 'Awaiting document reconciliation')}
+                      </small>
                     )}
                   </td>
                   <td>{statusName(warranty.status)}</td>

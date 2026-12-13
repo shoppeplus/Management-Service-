@@ -7,7 +7,6 @@ const fail = (status, code, message) => {
 
 export const integrationProviderSchema = z.enum([
   'gemini',
-  'telegram',
   'shopee',
   'lazada',
   'tiktok',

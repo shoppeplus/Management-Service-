@@ -27,7 +27,6 @@ export function useCredentialActions({ onManageChannels }: Props) {
 
   const credentialsFor = (provider: CredentialProvider): ProviderCredentials => {
     if (provider === 'gemini') return { apiKey: drafts.geminiKey, model: drafts.geminiModel }
-    if (provider === 'telegram') return { botToken: drafts.telegramToken }
     if (provider === 'shopee')
       return {
         partnerId: drafts.shopee.partnerId,
@@ -95,7 +94,6 @@ export function useCredentialActions({ onManageChannels }: Props) {
       setDrafts((current) => ({
         ...current,
         ...(provider === 'gemini' ? { geminiKey: '' } : {}),
-        ...(provider === 'telegram' ? { telegramToken: '' } : {}),
         ...(provider === 'shopee'
           ? {
               shopee: {

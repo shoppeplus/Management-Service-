@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   BarChart3,
@@ -18,7 +18,6 @@ import {
   TrendingUp,
   Users,
   X,
-  Zap,
   Warehouse,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -54,6 +53,8 @@ export default function OperationsLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const [menu, setMenu] = useState(false)
+  const menuTrigger = useRef<HTMLButtonElement>(null)
+  const mobileNav = useRef<HTMLElement>(null)
   const [dialog, setDialog] = useState<string | null>(null)
   const current =
     OPERATIONS_MODULES.find((module) => location.pathname.startsWith(module.path)) ||
@@ -69,15 +70,35 @@ export default function OperationsLayout() {
     access.role === 'manager' && ['Dashboard', 'Reports'].includes(currentName)
   const adminWorkspace = ['Admin', 'Market Intelligence'].includes(currentName)
   useEffect(() => {
-    document.title = `${label(currentName)} · SmartSales Suite`
+    document.title = `${label(currentName)} · Ommi-X`
   }, [currentName, label])
   useEffect(() => {
-    const closeMenu = (event: KeyboardEvent) => {
+    if (!menu) return
+    const trigger = menuTrigger.current
+    const controls = mobileNav.current?.querySelectorAll<HTMLElement>('button, a[href]')
+    const first = controls?.[0]
+    const last = controls?.[controls.length - 1]
+    first?.focus()
+    const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setMenu(false)
+      if (event.key !== 'Tab') return
+      if (document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault()
+        const next = event.shiftKey ? last : first
+        next?.focus()
+      }
     }
-    document.addEventListener('keydown', closeMenu)
-    return () => document.removeEventListener('keydown', closeMenu)
-  }, [])
+    const closeOnDesktop = () => {
+      if (window.innerWidth > 640) setMenu(false)
+    }
+    document.addEventListener('keydown', handleKey)
+    window.addEventListener('resize', closeOnDesktop)
+    return () => {
+      document.removeEventListener('keydown', handleKey)
+      window.removeEventListener('resize', closeOnDesktop)
+      trigger?.focus()
+    }
+  }, [menu])
   const navigateModule = (name: string) => {
     const path = MODULE_ROUTES[name]
     if (path) navigate(path)
@@ -99,6 +120,7 @@ export default function OperationsLayout() {
           <div className="ops-brand">
             <button
               className="icon-button ops-mobile-toggle"
+              ref={menuTrigger}
               aria-label={t('Mở điều hướng', 'Open navigation')}
               aria-expanded={menu}
               aria-controls="operations-navigation"
@@ -106,9 +128,11 @@ export default function OperationsLayout() {
             >
               <Menu size={20} />
             </button>
-            <Zap size={20} />
-            <Link to={adminWorkspace ? '/admin' : getDefaultRoute(access)}>
-              smartsales<span>.</span>
+            <span className="ommi-logo-frame" aria-hidden="true">
+              <img src="/ommi-x-mark.png" alt="" />
+            </span>
+            <Link to={adminWorkspace ? '/admin' : getDefaultRoute(access)} aria-label="Ommi-X">
+              Ommi-X
             </Link>
             <span className="ops-top-divider" />
             <span className="ops-top-context">
@@ -230,17 +254,18 @@ export default function OperationsLayout() {
             <button
               type="button"
               className="ops-mobile-backdrop"
+              tabIndex={-1}
               aria-label={t('Đóng lớp phủ điều hướng', 'Dismiss navigation overlay')}
               onClick={() => setMenu(false)}
             />
             <nav
               id="operations-navigation"
+              ref={mobileNav}
               className="ops-mobile-navigation"
               aria-label={t('Các phân hệ vận hành', 'Operations modules')}
             >
               <div className="ops-mobile-navigation-header">
                 <div>
-                  <p>{adminWorkspace ? t('QUẢN TRỊ', 'ADMINISTRATION') : 'SMARTSALES'}</p>
                   <h2>
                     {adminWorkspace
                       ? t('Khu vực quản trị', 'Admin workspace')
@@ -257,6 +282,12 @@ export default function OperationsLayout() {
                 </button>
               </div>
               <div className="ops-module-links">
+                {currentName === 'Admin' && canAccessModule('Dashboard', access) && (
+                  <Link to="/dashboard" onClick={() => setMenu(false)}>
+                    <LayoutDashboard size={18} />
+                    {label('Dashboard')}
+                  </Link>
+                )}
                 {OPERATIONS_MODULES.filter(
                   (module) => currentName !== 'Admin' && canAccessModule(module.name, access),
                 ).map((module) => {
@@ -284,7 +315,7 @@ export default function OperationsLayout() {
                       {t(names[0], names[1])}
                     </NavLink>
                   ))}
-                {currentName !== 'Admin' && canAccessModule('Inbox', access) && (
+                {canAccessModule('Inbox', access) && (
                   <Link to="/inbox" onClick={() => setMenu(false)}>
                     <MessageSquare size={18} />
                     {label('Inbox')}
@@ -328,7 +359,7 @@ export default function OperationsLayout() {
                     dialog === 'Settings'
                       ? t('Cài đặt vận hành', 'Operations settings')
                       : dialog === 'help'
-                        ? t('Các phân hệ SmartSales', 'SmartSales modules')
+                        ? t('Các phân hệ Ommi-X', 'Ommi-X modules')
                         : marketRoute
                           ? t('Phân tích thị trường bằng AI', 'AI market intelligence')
                           : t('Quản lý kho', 'Inventory management')

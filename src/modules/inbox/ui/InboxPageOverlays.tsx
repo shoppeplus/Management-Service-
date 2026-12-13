@@ -114,7 +114,7 @@ export function InboxPageOverlays({
                   ? t('Đặt lại không gian Demo?', 'Reset Demo workspace?')
                   : modal === 'Settings'
                     ? t('Cài đặt không gian làm việc', 'Workspace settings')
-                    : `${label(modal)} · SmartSales Suite`
+                    : `${label(modal)} · Ommi-X`
             }
             wide={modal === 'Settings'}
             className={modal === 'Settings' ? 'integration-settings-modal' : ''}

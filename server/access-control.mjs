@@ -22,6 +22,7 @@ const inventoryActions = [
   'document.transfer_receive',
   'reservation.create',
   'reservation.release',
+  'reservation.expireStale',
   'purchaseRequest.create',
   'purchaseRequest.read',
   'purchaseRequest.manage',

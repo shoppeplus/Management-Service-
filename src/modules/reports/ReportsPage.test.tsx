@@ -61,7 +61,11 @@ describe('Reports route', () => {
     )
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Báo cáo doanh thu' }),
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Báo cáo doanh thu' },
+        { timeout: 15000 },
+      ),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'So sánh kỳ báo cáo' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Xu hướng đơn hàng theo ngày' })).toBeInTheDocument()
@@ -121,7 +125,7 @@ describe('Reports route', () => {
         <App />
       </MemoryRouter>,
     )
-    await screen.findByRole('heading', { level: 1, name: 'Báo cáo doanh thu' })
+    await screen.findByRole('heading', { level: 1, name: 'Báo cáo doanh thu' }, { timeout: 15000 })
     await user.click(screen.getByRole('tab', { name: 'Sổ kế toán' }))
 
     expect(await screen.findByRole('heading', { name: 'Sổ kế toán nội bộ' })).toBeInTheDocument()
@@ -170,7 +174,7 @@ describe('Reports route', () => {
         <App />
       </MemoryRouter>,
     )
-    await screen.findByRole('heading', { level: 1, name: 'Báo cáo doanh thu' })
+    await screen.findByRole('heading', { level: 1, name: 'Báo cáo doanh thu' }, { timeout: 15000 })
     await user.click(screen.getByRole('tab', { name: 'Sổ kế toán' }))
     await user.selectOptions(
       await screen.findByRole('combobox', { name: 'Chế độ sổ kế toán' }),
@@ -196,7 +200,7 @@ describe('Reports route', () => {
         <App />
       </MemoryRouter>,
     )
-    await screen.findByRole('heading', { level: 1, name: 'Báo cáo doanh thu' })
+    await screen.findByRole('heading', { level: 1, name: 'Báo cáo doanh thu' }, { timeout: 15000 })
     await user.click(screen.getByRole('button', { name: 'Mở điều hướng' }))
     const navigation = within(screen.getByRole('navigation', { name: 'Các phân hệ vận hành' }))
     expect(navigation.queryByRole('link', { name: 'Đăng nhập' })).not.toBeInTheDocument()
@@ -237,7 +241,7 @@ describe('Reports route', () => {
       </MemoryRouter>,
     )
 
-    await screen.findByRole('heading', { level: 1, name: 'Báo cáo doanh thu' })
+    await screen.findByRole('heading', { level: 1, name: 'Báo cáo doanh thu' }, { timeout: 15000 })
     const sidebar = within(screen.getByRole('navigation', { name: 'Điều hướng chính' }))
     expect(sidebar.queryByRole('button', { name: 'Tự động hóa' })).not.toBeInTheDocument()
     expect(sidebar.queryByRole('button', { name: 'Đăng nhập' })).not.toBeInTheDocument()

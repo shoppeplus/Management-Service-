@@ -76,19 +76,6 @@ describe('Channel message synchronization', () => {
     vi.stubGlobal('fetch', fetch)
     const service = createApiInboxService('https://api.example.com/api')
     await expect(service.listConnections()).rejects.toThrow('503')
-    fetch.mockResolvedValue({
-      ok: false,
-      status: 503,
-      json: async () => ({
-        error: {
-          code: 'TELEGRAM_NOT_CONFIGURED',
-          message: 'Máy chủ chưa cấu hình TELEGRAM_BOT_TOKEN.',
-        },
-      }),
-    })
-    await expect(service.beginChannelConnection('telegram')).rejects.toThrow(
-      'Máy chủ chưa cấu hình TELEGRAM_BOT_TOKEN.',
-    )
     fetch.mockResolvedValue({ ok: true, json: async () => demoConnections() })
     await expect(service.listConnections()).rejects.toThrow('không hợp lệ')
     for (const authorizationUrl of [

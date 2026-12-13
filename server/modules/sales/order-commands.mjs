@@ -3,7 +3,7 @@ import { createSalesOrderSchema, parseSalesPayload } from './schema.mjs'
 
 export function createSalesOrderCommands(context) {
   const { repo, executeInventory, tenant, order, warehouse, stamp, newId } = context
-  const { all, run } = repo
+  const { all, get, run } = repo
 
   function create(actor, input) {
     input = parseSalesPayload(createSalesOrderSchema, input)
@@ -18,13 +18,13 @@ export function createSalesOrderCommands(context) {
     const seen = new Set()
     let totalPrice = 0n
     const normalized = input.lines.map((line) => {
-      keys(line, ['skuId', 'quantity', 'unitPrice', 'locationId'])
+      keys(line, ['skuId', 'quantity', 'unitPrice', 'locationId', 'customerWarrantyMonths'])
       const skuId = clean(line.skuId, 'SKU', 1, 200)
       if (seen.has(skuId))
         fail('DUPLICATE_LINE', 'Mỗi SKU chỉ được xuất hiện một lần trong đơn bán.')
       seen.add(skuId)
-      const product = repo.get(
-        'SELECT id,sku,name,serial_tracked,price,price_known FROM inventory_skus WHERE tenant_id=? AND id=? AND active=1',
+      const product = get(
+        'SELECT id,sku,name,serial_tracked,price,price_known,fulfillment_mode,warranty_months FROM inventory_skus WHERE tenant_id=? AND id=? AND active=1',
         tenantId,
         skuId,
       )
@@ -33,6 +33,12 @@ export function createSalesOrderCommands(context) {
         fail('PRICE_NOT_SET', `SKU ${product.sku} chưa được thiết lập giá bán.`)
       const quantity = integer(line.quantity, 'Số lượng', 1, 999999)
       const unitPrice = integer(product.price, 'Giá bán', 0)
+      const customerWarrantyMonths =
+        line.customerWarrantyMonths === undefined
+          ? product.warranty_months
+          : line.customerWarrantyMonths === null
+            ? null
+            : integer(line.customerWarrantyMonths, 'Tháng bảo hành khách hàng', 0, 1200)
       if (Object.hasOwn(line, 'unitPrice') && line.unitPrice !== unitPrice)
         fail('PRICE_MISMATCH', `Giá bán của SKU ${product.sku} đã thay đổi. Tải lại danh mục.`)
       totalPrice += BigInt(quantity) * BigInt(unitPrice)
@@ -50,7 +56,7 @@ export function createSalesOrderCommands(context) {
             warehouseRow.id,
           )
       if (!location) fail('INVALID_LOCATION', 'Vị trí không thuộc kho đã chọn.')
-      return { product, quantity, unitPrice, locationId: location.id }
+      return { product, quantity, unitPrice, locationId: location.id, customerWarrantyMonths }
     })
 
     const id = newId()
@@ -71,7 +77,10 @@ export function createSalesOrderCommands(context) {
     )
     for (const line of normalized)
       run(
-        'INSERT INTO sales_order_lines(id,tenant_id,sales_order_id,warehouse_id,sku_id,sku_snapshot,name_snapshot,quantity,unit_price,location_id) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        `INSERT INTO sales_order_lines(
+          id,tenant_id,sales_order_id,warehouse_id,sku_id,sku_snapshot,name_snapshot,
+          quantity,unit_price,location_id,customer_warranty_months,customer_warranty_status
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
         newId(),
         tenantId,
         id,
@@ -82,6 +91,8 @@ export function createSalesOrderCommands(context) {
         line.quantity,
         line.unitPrice,
         line.locationId,
+        line.customerWarrantyMonths,
+        line.customerWarrantyMonths > 0 ? 'pending_delivery' : 'not_applicable',
       )
     return { id, number }
   }
@@ -96,23 +107,115 @@ export function createSalesOrderCommands(context) {
       current.tenant_id,
       current.id,
     )
+    const shortages = new Map()
     for (const line of lines) {
-      const reservation = executeInventory(actor, 'reservation.create', {
-        warehouseId: current.warehouse_id,
-        locationId: line.location_id,
-        skuId: line.sku_id,
-        quantity: line.quantity,
-        reference: current.number,
-      })
-      if (!reservation || typeof reservation.id !== 'string')
-        throw new Error('Inventory reservation did not return its identifier')
-      run(
-        'INSERT INTO sales_order_line_reservations(tenant_id,sales_order_line_id,reservation_id,created_at) VALUES(?,?,?,?)',
+      const product = get(
+        'SELECT fulfillment_mode,sku,name FROM inventory_skus WHERE tenant_id=? AND id=?',
         current.tenant_id,
-        line.id,
-        reservation.id,
-        stamp(),
+        line.sku_id,
       )
+      const components =
+        product.fulfillment_mode === 'bundle'
+          ? all(
+              `SELECT s.id,s.sku,s.name,c.quantity FROM sku_bundle_components c
+                JOIN inventory_skus s ON s.tenant_id=c.tenant_id AND s.id=c.component_sku_id
+                WHERE c.tenant_id=? AND c.bundle_sku_id=? AND s.active=1 ORDER BY s.id`,
+              current.tenant_id,
+              line.sku_id,
+            ).map((component) => ({
+              skuId: component.id,
+              sku: component.sku,
+              name: component.name,
+              quantity: component.quantity,
+            }))
+          : [{ skuId: line.sku_id, sku: product.sku, name: product.name, quantity: 1 }]
+      if (!components.length)
+        fail('BUNDLE_COMPONENTS_REQUIRED', `Combo ${product.sku} chưa có định mức thành phần.`)
+
+      let shortage = 0
+      for (const component of components) {
+        const required = safeAmount(BigInt(line.quantity) * BigInt(component.quantity))
+        const stock = get(
+          `SELECT on_hand,reserved,damaged,warranty FROM balances
+            WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=?`,
+          current.tenant_id,
+          current.warehouse_id,
+          line.location_id,
+          component.skuId,
+        )
+        const available = Math.max(
+          0,
+          (stock?.on_hand ?? 0) -
+            (stock?.reserved ?? 0) -
+            (stock?.damaged ?? 0) -
+            (stock?.warranty ?? 0),
+        )
+        const reservedQuantity =
+          product.fulfillment_mode === 'preorder' ? Math.min(required, available) : required
+        if (reservedQuantity < required && product.fulfillment_mode !== 'preorder')
+          fail(
+            'INSUFFICIENT_COMPONENT_STOCK',
+            `Không đủ tồn khả dụng cho SKU thành phần ${component.sku} (${component.name}).`,
+            409,
+          )
+        if (reservedQuantity > 0) {
+          const reservation = executeInventory(actor, 'reservation.create', {
+            warehouseId: current.warehouse_id,
+            locationId: line.location_id,
+            skuId: component.skuId,
+            quantity: reservedQuantity,
+            reference: current.number,
+          })
+          if (!reservation || typeof reservation.id !== 'string')
+            throw new Error('Inventory reservation did not return its identifier')
+          run(
+            'INSERT INTO sales_order_line_reservations(tenant_id,sales_order_line_id,reservation_id,created_at) VALUES(?,?,?,?)',
+            current.tenant_id,
+            line.id,
+            reservation.id,
+            stamp(),
+          )
+        }
+        shortage += required - reservedQuantity
+        if (product.fulfillment_mode === 'preorder' && required > reservedQuantity)
+          shortages.set(
+            component.skuId,
+            (shortages.get(component.skuId) ?? 0) + required - reservedQuantity,
+          )
+      }
+      if (shortage > 0)
+        run(
+          'UPDATE sales_order_lines SET shortage_quantity=? WHERE tenant_id=? AND id=?',
+          shortage,
+          current.tenant_id,
+          line.id,
+        )
+    }
+    if (shortages.size) {
+      const requestId = newId()
+      const createdAt = stamp()
+      const number = `RR-${createdAt.slice(0, 10).replaceAll('-', '')}-${requestId.slice(0, 8).toUpperCase()}`
+      run(
+        'INSERT INTO stock_restock_requests(id,tenant_id,number,warehouse_id,source_reference,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
+        requestId,
+        current.tenant_id,
+        number,
+        current.warehouse_id,
+        current.number,
+        `Tự động tạo từ đơn pre-order ${current.number}`,
+        actor.userId,
+        createdAt,
+      )
+      for (const [index, [skuId, requestedQuantity]] of [...shortages].entries())
+        run(
+          'INSERT INTO stock_restock_request_lines(id,tenant_id,request_id,sku_id,line_number,requested_quantity) VALUES(?,?,?,?,?,?)',
+          newId(),
+          current.tenant_id,
+          requestId,
+          skuId,
+          index + 1,
+          requestedQuantity,
+        )
     }
     const confirmedAt = stamp()
     run(

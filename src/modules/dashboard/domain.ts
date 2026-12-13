@@ -1,9 +1,12 @@
 import { PRODUCT_CATEGORY_TREE } from '../../lib/productCategories'
+import type { ProductCategoryNode } from '../../lib/productCategoryTree'
 import type { OperationsData } from '../operations/types'
 
 export interface DashboardDataScope {
   isTenantWide: boolean
+  productIds?: Set<string>
   categories: string[]
+  categoryTree?: ProductCategoryNode[]
   userIds?: string[]
   conversationIds: string[]
   customerIds: string[]
@@ -17,16 +20,24 @@ const normalizeCategory = (category: string) =>
     .trim()
     .toLocaleLowerCase()
 
-function isCategoryAllowed(category: string | undefined, allowedCategories: Set<string>) {
+function isCategoryAllowed(
+  category: string | undefined,
+  allowedCategories: Set<string>,
+  categoryTree: ProductCategoryNode[],
+) {
   if (!category) return false
   const normalized = normalizeCategory(category)
   if (allowedCategories.has(normalized)) return true
 
-  return PRODUCT_CATEGORY_TREE.some((parent) => {
-    const parentNames = [parent.name, parent.englishName].map(normalizeCategory)
+  return categoryTree.some((parent) => {
+    const parentNames = [parent.id, parent.name, parent.englishName, parent.code].map(
+      normalizeCategory,
+    )
     if (!parentNames.some((name) => allowedCategories.has(name))) return false
     return parent.children.some((child) =>
-      [child.name, child.englishName].some((name) => normalizeCategory(name) === normalized),
+      [child.id, child.name, child.englishName, child.code ?? ''].some(
+        (name) => normalizeCategory(name) === normalized,
+      ),
     )
   })
 }
@@ -35,11 +46,17 @@ export function filterDashboardOperations(
   data: OperationsData,
   scope: DashboardDataScope,
 ): OperationsData {
-  if (scope.isTenantWide) return data
+  if (scope.isTenantWide && !scope.productIds) return data
 
   const allowedCategories = new Set(scope.categories.map(normalizeCategory))
   const products = data.products.filter((product) =>
-    isCategoryAllowed(product.category, allowedCategories),
+    scope.productIds
+      ? scope.productIds.has(product.id)
+      : isCategoryAllowed(
+          product.category,
+          allowedCategories,
+          scope.categoryTree ?? PRODUCT_CATEGORY_TREE,
+        ),
   )
   const productIds = new Set(products.map((product) => product.id))
   const accountUserIds = new Set(scope.userIds ?? [])

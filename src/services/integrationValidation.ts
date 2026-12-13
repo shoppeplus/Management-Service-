@@ -101,8 +101,8 @@ export const isStatus = (value: unknown): value is IntegrationSettingsStatus => 
   const providers = value.providers
   return (
     isRecord(providers) &&
-    (['gemini', 'telegram', 'shopee', 'lazada', 'tiktok', 'tiktokshop'] as const).every(
-      (provider) => isProviderStatus(providers[provider]),
+    (['gemini', 'shopee', 'lazada', 'tiktok', 'tiktokshop'] as const).every((provider) =>
+      isProviderStatus(providers[provider]),
     )
   )
 }

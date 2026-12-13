@@ -7,6 +7,7 @@ import { createSalesFulfillmentCommands } from './fulfillment-commands.mjs'
 import { createSalesReturnCommands } from './return-commands.mjs'
 import { createSalesSnapshot } from './snapshot.mjs'
 import { fail, salesPermissions } from './helpers.mjs'
+import { parseSalesCommand } from './schema.mjs'
 
 export { SALES_ACTIONS, salesPermissions }
 
@@ -62,11 +63,12 @@ export function createSales(db, { executeInventory, now = () => new Date() } = {
       fail('UNKNOWN_ACTION', 'Thao tác đơn hàng không được hỗ trợ.', 404)
     const authorized = authorize(actor, action)
     roleAllowed(authorized, action)
-    if (action === 'salesOrder.create') return orders.create(authorized, input)
-    if (action === 'salesOrder.confirm') return orders.confirm(authorized, input)
-    if (action === 'salesOrder.cancel') return orders.cancel(authorized, input)
-    if (action === 'salesOrder.fulfill') return fulfillment.fulfill(authorized, input)
-    return returns.returnStock(authorized, input)
+    const parsed = action === 'salesOrder.create' ? input : parseSalesCommand(action, input)
+    if (action === 'salesOrder.create') return orders.create(authorized, parsed)
+    if (action === 'salesOrder.confirm') return orders.confirm(authorized, parsed)
+    if (action === 'salesOrder.cancel') return orders.cancel(authorized, parsed)
+    if (action === 'salesOrder.fulfill') return fulfillment.fulfill(authorized, parsed)
+    return returns.returnStock(authorized, parsed)
   }
 
   return {

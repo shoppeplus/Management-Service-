@@ -16,23 +16,13 @@ describe('Integration settings', () => {
       encryptionKeyConfigured: true,
       providers: {
         gemini: { configured: true, source: 'server', model: 'gemini-3.8-flash' },
-        telegram: { configured: true, source: 'workspace' },
         shopee: { configured: false, source: 'server' },
         lazada: { configured: false, source: 'server' },
         tiktok: { configured: false, source: 'server' },
         tiktokshop: { configured: false, source: 'server' },
       },
     })
-    vi.mocked(inboxService.listConnections).mockResolvedValue([
-      {
-        id: 'telegram-a',
-        channel: 'telegram',
-        accountName: '@StoreBot',
-        status: 'connected',
-        lastSyncedAt: null,
-        detail: 'Manual sync',
-      },
-    ])
+    vi.mocked(inboxService.listConnections).mockResolvedValue([])
 
     renderPanel()
 
@@ -58,13 +48,9 @@ describe('Integration settings', () => {
       screen.queryByRole('button', { name: 'Connect personal account' }),
     ).not.toBeInTheDocument()
     expect(screen.queryByText(/TikTok Login Kit/)).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Telegram bot token')).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'All integrations' }))
-    await user.click(screen.getByRole('button', { name: 'Configure Telegram Bot API' }))
-    expect(await screen.findByLabelText('Telegram bot token')).toBeInTheDocument()
-    expect(await screen.findByText('@StoreBot')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sync messages' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Configure Telegram Bot API' }),
+    ).not.toBeInTheDocument()
   })
 
   it('tests and saves a Gemini key without leaving it visible in the form', async () => {
@@ -74,7 +60,6 @@ describe('Integration settings', () => {
       encryptionKeyConfigured: true,
       providers: {
         gemini: { configured: true, source: 'workspace' as const, model: 'gemini-3.8-flash' },
-        telegram: { configured: false, source: 'server' as const },
         shopee: { configured: false, source: 'server' as const },
         lazada: { configured: false, source: 'server' as const },
         tiktok: { configured: false, source: 'server' as const },
@@ -118,7 +103,6 @@ describe('Integration settings', () => {
       encryptionKeyConfigured: true,
       providers: {
         gemini: { configured: true, source: 'workspace' as const, model: 'gemini-2.5-flash' },
-        telegram: { configured: false, source: 'server' as const },
         shopee: { configured: false, source: 'server' as const },
         lazada: { configured: false, source: 'server' as const },
         tiktok: { configured: false, source: 'server' as const },
@@ -157,7 +141,6 @@ describe('Integration settings', () => {
       encryptionKeyConfigured: true,
       providers: {
         gemini: { configured: false, source: 'server' as const, model: 'gemini-3.8-flash' },
-        telegram: { configured: false, source: 'server' as const },
         shopee: { configured: true, source: 'workspace' as const, accountName: 'Smart Store' },
         lazada: { configured: false, source: 'server' as const },
         tiktok: { configured: false, source: 'server' as const },
@@ -200,7 +183,6 @@ describe('Integration settings', () => {
       encryptionKeyConfigured: true,
       providers: {
         gemini: { configured: false, source: 'server' as const, model: 'gemini-3.8-flash' },
-        telegram: { configured: false, source: 'server' as const },
         shopee: { configured: false, source: 'server' as const },
         lazada: { configured: false, source: 'server' as const },
         tiktok: { configured: false, source: 'server' as const },

@@ -29,6 +29,17 @@ function withDatabaseEnvironment(nodeEnv, work, allowSqlite = false) {
 }
 
 describe('Inventory schema upgrades', () => {
+  it('rejects tenantless AI inbox settings', () => {
+    const db = openDatabase()
+    try {
+      expect(() =>
+        db.prepare('INSERT INTO ai_inbox_settings(tenant_id) VALUES(NULL)').run(),
+      ).toThrow()
+    } finally {
+      db.close()
+    }
+  })
+
   it.each(['staging', 'production'])(
     'rejects DATABASE_URL in %s even with SQLite opt-in',
     (mode) => {
@@ -279,7 +290,7 @@ describe('Inventory schema upgrades', () => {
       expect(
         db
           .prepare(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('ai_inbox_conversation_settings','employee_plan_jobs','employee_plans','purchase_orders','purchase_order_lines','reservation_allocations','sales_orders','sales_order_lines','sales_order_shop_sources','stock_restock_requests','stock_restock_request_lines','tiktokshop_account_categories','tiktokshop_catalog_products','tiktokshop_catalog_skus','tiktokshop_order_imports','tiktokshop_product_assignments','tiktokshop_shop_registry','tiktokshop_sync_state','tiktokshop_user_assignments','user_assignments','user_product_scopes','work_jobs') ORDER BY name",
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('ai_inbox_conversation_settings','employee_plan_jobs','employee_plans','purchase_orders','purchase_order_lines','reservation_allocations','sales_orders','sales_order_lines','sales_order_shop_sources','stock_restock_requests','stock_restock_request_lines','tiktokshop_account_categories','tiktokshop_catalog_products','tiktokshop_catalog_skus','tiktokshop_inventory_policies','tiktokshop_order_imports','tiktokshop_product_assignments','tiktokshop_shop_registry','tiktokshop_sku_stocks','tiktokshop_sync_state','tiktokshop_user_assignments','user_assignments','user_product_scopes','work_jobs') ORDER BY name",
           )
           .all()
           .map((row) => row.name),
@@ -298,9 +309,11 @@ describe('Inventory schema upgrades', () => {
         'tiktokshop_account_categories',
         'tiktokshop_catalog_products',
         'tiktokshop_catalog_skus',
+        'tiktokshop_inventory_policies',
         'tiktokshop_order_imports',
         'tiktokshop_product_assignments',
         'tiktokshop_shop_registry',
+        'tiktokshop_sku_stocks',
         'tiktokshop_sync_state',
         'tiktokshop_user_assignments',
         'user_assignments',
@@ -311,7 +324,9 @@ describe('Inventory schema upgrades', () => {
       for (const table of [
         'tiktokshop_catalog_products',
         'tiktokshop_catalog_skus',
+        'tiktokshop_inventory_policies',
         'tiktokshop_order_imports',
+        'tiktokshop_sku_stocks',
         'tiktokshop_sync_state',
       ]) {
         expect(

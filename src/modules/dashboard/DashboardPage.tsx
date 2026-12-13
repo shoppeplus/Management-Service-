@@ -20,7 +20,7 @@ import { EmployeeOverviewPanel } from '../employee-overview/service'
 import { money } from '../../lib/operationDomain'
 import { operationLabel } from '../../lib/operationLabels'
 import { canAccessModule } from '../../lib/access'
-import { formatVndInteger } from '../../lib/productCategories'
+import { DashboardCategoryPanel } from './ui/summary/DashboardCategoryPanel'
 import './dashboard.css'
 import { Comparison, NoData, Panel, TrendChart } from './ui/DashboardCharts'
 import { useDashboardPageModel } from './ui/summary/useDashboardPageModel'
@@ -33,7 +33,6 @@ export default function DashboardPage() {
     locale,
     access,
     categoryScope,
-    categorySummaries,
     days,
     setDays,
     updatedAt,
@@ -278,55 +277,7 @@ export default function DashboardPage() {
           </Panel>
         </div>
       )}
-      <Panel
-        title={t(
-          'Cây danh mục mặt hàng & Sản phẩm kinh doanh (Ver 1.0)',
-          'Product category tree & items (Ver 1.0)',
-        )}
-        description={t(
-          'Toàn bộ danh mục mặt hàng đang kinh doanh kèm các sản phẩm con đã phân loại.',
-          'All active product categories with their classified sub-items.',
-        )}
-        className="dashboard-category-tree"
-      >
-        <div className="dashboard-stock-grid">
-          {categorySummaries.map((cat) => {
-            return (
-              <article key={cat.id}>
-                <span className="dashboard-stock-indicator">
-                  <Package size={18} />
-                </span>
-                <div>
-                  <strong>{locale === 'vi' ? cat.name : cat.englishName}</strong>
-                  <small>
-                    {cat.subcategories
-                      .map((subcategory) =>
-                        locale === 'vi' ? subcategory.name : subcategory.englishName,
-                      )
-                      .join(' · ')}
-                  </small>
-                  <small style={{ display: 'block', marginTop: 4 }}>
-                    {cat.products
-                      .map((product) => `${product.name} (${formatVndInteger(product.price)})`)
-                      .join(', ')}
-                  </small>
-                </div>
-                <span className="dashboard-stock-value">
-                  {cat.products.length} {t('sản phẩm', 'products')}
-                </span>
-              </article>
-            )
-          })}
-          {!categoryScope.isTenantWide && categorySummaries.length === 0 && (
-            <p className="dashboard-panel-note">
-              {t(
-                'Tài khoản này chưa được Admin (F0) phân công ngành hàng nào.',
-                'No product categories have been assigned to this account by Admin (F0).',
-              )}
-            </p>
-          )}
-        </div>
-      </Panel>
+      <DashboardCategoryPanel model={model} />
       <div className="dashboard-bottom-grid">
         {canAccessModule('Products', access) && (
           <Panel

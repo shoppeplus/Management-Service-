@@ -1,5 +1,4 @@
 import { createDependencies } from './dependencies.mjs'
-import { createTelegramClient } from './telegram-client.mjs'
 import { createCustomerModel } from './customer-model.mjs'
 import { createScopeLookups } from './scope-lookups.mjs'
 import { createInboxSnapshot } from './inbox-snapshot.mjs'
@@ -17,15 +16,7 @@ import { createOrderFulfillment } from './order-fulfillment.mjs'
 import { createCareCommands } from './care-commands.mjs'
 import { createClassificationCommands } from './classification-commands.mjs'
 import { createConnectionCommands } from './connection-commands.mjs'
-export function createBusinessComponents(
-  db,
-  {
-    inventory,
-    now = () => new Date(),
-    telegramTokenForActor = () => undefined,
-    telegramFetch = fetch,
-  } = {},
-) {
+export function createBusinessComponents(db, { inventory, now = () => new Date() } = {}) {
   const {
     get,
     stamp,
@@ -46,10 +37,6 @@ export function createBusinessComponents(
     requireAnyPermission,
     inferConversationCategory,
   } = createDependencies({ inventory, db, now })
-  const { telegramApi, requireBotToken } = createTelegramClient({
-    telegramTokenForActor,
-    telegramFetch,
-  })
   const {
     tenantClassificationSettings,
     customerView,
@@ -59,7 +46,7 @@ export function createBusinessComponents(
     customerById,
   } = createCustomerModel({ get, stamp })
   const { requireConversationScope, agentExists, teamExists, requireProductScope } =
-    createScopeLookups({ get, all, getCategoryScope, isProductInScope, conversationIsInScope })
+    createScopeLookups({ db, get, getCategoryScope, isProductInScope, conversationIsInScope })
   const { inboxSnapshot, inboxCursor } = createInboxSnapshot({
     requirePermission,
     getCategoryScope,
@@ -71,6 +58,7 @@ export function createBusinessComponents(
     customerView,
   })
   const { operationsSnapshot } = createOperationsSnapshot({
+    db,
     requirePermission,
     getCategoryScope,
     stamp,
@@ -128,7 +116,6 @@ export function createBusinessComponents(
     requireConversationScope,
     db,
     inboxSnapshot,
-    telegramApi,
   })
   const { importTikTokShopMessages } = createTiktokImport({
     requirePermission,
@@ -204,6 +191,7 @@ export function createBusinessComponents(
       audit,
       newId,
       get,
+      all,
       requireOrder,
       db,
       inventory,
@@ -272,8 +260,6 @@ export function createBusinessComponents(
     createTicket,
     updateTicket,
     addTicketComment,
-    telegramApi,
-    requireBotToken,
     db,
   })
 }

@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { transaction } from '../../database.mjs'
-import { isProductCategoryInScope } from '../../lib/category-scope.mjs'
+import { matchesProductScope, tenantProductCategories } from '../../lib/category-scope.mjs'
 import {
   cleanClientKey,
   fail,
   isRecord,
-  normalizeCategory,
   safeAccountName,
   tikTokShopCatalogStatuses,
 } from './integration-helpers.mjs'
+import { parseTikTokShopStock } from './tiktokshop-stock-parser.mjs'
 
 export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }) {
   const { requireAdmin, requireShopExists, shopCategories } = access
@@ -16,12 +16,16 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
     requireAdmin(actor)
     const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
     requireShopExists(actor.tenantId, cleanShopId)
-    const categories = new Set(shopCategories(actor.tenantId, cleanShopId).map(normalizeCategory))
+    const categories = tenantProductCategories(
+      db,
+      actor.tenantId,
+      shopCategories(actor.tenantId, cleanShopId),
+    )
     return {
       shopId: cleanShopId,
       products: db
         .prepare(
-          `SELECT s.id,s.sku,s.name,s.category,s.active,s.price_known,
+          `SELECT s.id,s.sku,s.name,s.category,s.sub_category,s.active,s.price_known,
             EXISTS(
               SELECT 1 FROM tiktokshop_product_assignments a
               WHERE a.tenant_id=s.tenant_id AND a.shop_id=? AND a.sku_id=s.id
@@ -41,7 +45,7 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
             row.active === 1 &&
             row.price_known === 1 &&
             categories.size > 0 &&
-            isProductCategoryInScope(row.category, categories),
+            matchesProductScope(row, categories),
         })),
     }
   }
@@ -153,6 +157,16 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
             typeof sku.status === 'string' && sku.status.trim()
               ? sku.status.trim().toUpperCase()
               : ''
+          let stock
+          try {
+            stock = parseTikTokShopStock(sku)
+          } catch {
+            fail(
+              502,
+              'TIKTOK_SHOP_INVALID_RESPONSE',
+              'TikTok Shop trả về tồn kho hoặc giá SKU không hợp lệ.',
+            )
+          }
           variants.push({
             productId,
             externalSkuId: cleanRemoteId(sku.id, 'TikTok Shop SKU ID'),
@@ -161,6 +175,7 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
                 ? safeAccountName(sku.seller_sku, '').slice(0, 128)
                 : '',
             status: tikTokShopCatalogStatuses.has(remoteSkuStatus) ? remoteSkuStatus : status,
+            ...stock,
           })
         }
         catalogProducts.push({
@@ -187,6 +202,21 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
             seller_sku=excluded.seller_sku,status=excluded.status,
             last_seen_at=excluded.last_seen_at`,
         )
+        const upsertStock = db.prepare(
+          `INSERT INTO tiktokshop_sku_stocks(
+            tenant_id,shop_id,product_id,external_sku_id,remote_quantity,
+            remote_price_vnd,warehouse_breakdown_json,synced_at
+          ) VALUES(?,?,?,?,?,?,?,?)
+          ON CONFLICT(tenant_id,shop_id,product_id,external_sku_id) DO UPDATE SET
+            remote_quantity=excluded.remote_quantity,
+            remote_price_vnd=excluded.remote_price_vnd,
+            warehouse_breakdown_json=excluded.warehouse_breakdown_json,
+            synced_at=excluded.synced_at`,
+        )
+        const updateStockPrice = db.prepare(
+          `UPDATE tiktokshop_sku_stocks SET remote_price_vnd=?,synced_at=?
+           WHERE tenant_id=? AND shop_id=? AND product_id=? AND external_sku_id=?`,
+        )
         for (const item of catalogProducts) {
           insertProduct.run(
             actor.tenantId,
@@ -208,6 +238,29 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
             variant.status,
             timestamp,
           )
+        for (const variant of variants) {
+          if (variant.inventoryKnown) {
+            upsertStock.run(
+              actor.tenantId,
+              cleanShopId,
+              variant.productId,
+              variant.externalSkuId,
+              variant.remoteQuantity,
+              variant.remotePriceVnd,
+              JSON.stringify(variant.warehouseBreakdown),
+              timestamp,
+            )
+          } else if (variant.priceProvided) {
+            updateStockPrice.run(
+              variant.remotePriceVnd,
+              timestamp,
+              actor.tenantId,
+              cleanShopId,
+              variant.productId,
+              variant.externalSkuId,
+            )
+          }
+        }
         db.prepare(
           `INSERT INTO tiktokshop_sync_state(tenant_id,shop_id,resource,last_synced_at,cursor_time)
            VALUES(?,?,'products',?,NULL)

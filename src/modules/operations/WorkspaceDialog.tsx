@@ -24,10 +24,10 @@ export function WorkspaceDialog({ name, onClose }: { name: string; onClose: () =
     <Modal
       title={
         name === 'help'
-          ? t('Các phân hệ SmartSales', 'SmartSales modules')
+          ? t('Các phân hệ Ommi-X', 'Ommi-X modules')
           : name === 'Settings'
             ? t('Cài đặt vận hành', 'Operations settings')
-            : `${label(name)} · SmartSales`
+            : `${label(name)} · Ommi-X`
       }
       wide={name === 'Settings'}
       onClose={() => {

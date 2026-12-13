@@ -12,6 +12,20 @@ describe('role-based module access', () => {
     expect(getDefaultRoute(receiver)).toBe('/products')
   })
 
+  it('opens product lookup for each sales read permission and reserves inventory for dedicated grants', () => {
+    for (const permission of ['inbox.read', 'operations.read']) {
+      const sale = {
+        role: 'staff',
+        permissions: [permission, 'document.create', 'purchaseRequest.read'],
+      }
+      expect(canAccessModule('Products', sale)).toBe(true)
+      expect(canAccessModule('Inventory', sale)).toBe(false)
+      expect(
+        canAccessModule('Inventory', { ...sale, permissions: [...sale.permissions, 'sku.update'] }),
+      ).toBe(true)
+    }
+  })
+
   it('keeps administration exclusive to owners and administrators with read access', () => {
     const manager = {
       role: 'manager',

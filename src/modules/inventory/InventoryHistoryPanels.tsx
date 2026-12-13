@@ -14,24 +14,25 @@ export function HistoryPanels({
   controller: Controller
   derived: Derived
 }) {
-  const { data, t, locale, tab, busy, loading, ledgerLoading, loadOlderLedger } = controller
+  const { data, t, locale, panel, busy, loading, ledgerLoading, loadOlderLedger } = controller
   const { ledger, empty, typeName, warehouseName, locationName, skuName } = derived
   if (!data) return null
   return (
     <>
-      {tab === 'history' && (
+      {panel === 'history' && (
         <>
           <Panel title={t('Sổ biến động tồn kho', 'Stock movement ledger')}>
-            <p className="inv-note inv-panel-note">
-              {t(
-                'Hiển thị các biến động đã tải. Dùng Tải biến động cũ hơn để đọc tiếp; bộ lọc áp dụng trên toàn bộ phần sổ đã tải.',
-                'Shows loaded movements. Use Load older movements to continue; filters apply to all loaded entries.',
-              )}
-              {data.pagination?.nextBeforeSequence
-                ? ` (${data.ledger.length} ${t('dòng đã tải', 'loaded entries')})`
-                : ''}
-            </p>
+            {data.pagination?.nextBeforeSequence && (
+              <p className="inv-note inv-panel-note">
+                {data.ledger.length}{' '}
+                {t(
+                  'dòng đã tải. Bộ lọc chỉ áp dụng cho các dòng đã tải.',
+                  'loaded entries. Filters apply only to loaded entries.',
+                )}
+              </p>
+            )}
             <Table
+              layout="ledger"
               columns={[
                 '#',
                 t('Thời gian', 'Time'),
@@ -84,6 +85,7 @@ export function HistoryPanels({
             )}
           >
             <Table
+              layout="log"
               columns={[
                 t('Thời gian', 'Time'),
                 t('Thao tác', 'Action'),
@@ -100,7 +102,7 @@ export function HistoryPanels({
                     <code>{event.actorId}</code>
                   </td>
                   <td>
-                    <code>{event.entityId}</code>
+                    <code>{event.entityId ?? '—'}</code>
                   </td>
                 </tr>
               ))}

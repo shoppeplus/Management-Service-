@@ -93,26 +93,39 @@ export function SearchToolbar({
   children?: ReactNode
 }) {
   const { t } = useI18n()
+  const searchInput = useRef<HTMLInputElement>(null)
+  const clearSearch = () => {
+    onChange('')
+    searchInput.current?.focus()
+  }
   return (
     <div className="ops-toolbar">
-      <label className="ops-search">
-        <Search size={16} />
+      <div className="ops-search">
+        <Search size={16} aria-hidden="true" />
         <input
+          ref={searchInput}
           aria-label={placeholder}
           placeholder={placeholder}
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && value && !event.nativeEvent.isComposing) {
+              event.stopPropagation()
+              clearSearch()
+            }
+          }}
         />
         {value && (
           <button
+            type="button"
             className="icon-button"
             aria-label={t('Xóa tìm kiếm', 'Clear search')}
-            onClick={() => onChange('')}
+            onClick={clearSearch}
           >
             <X size={14} />
           </button>
         )}
-      </label>
+      </div>
       <div className="ops-toolbar-filters">{children}</div>
     </div>
   )

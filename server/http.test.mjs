@@ -23,7 +23,6 @@ describe('Inventory HTTP API with migrated database', () => {
   let inventory
   let server
   let baseUrl
-  let telegramFetch
   let integrationSettingsService
   let facebookMessengerService
   let facebookFetch
@@ -61,22 +60,13 @@ describe('Inventory HTTP API with migrated database', () => {
       tiktokBusinessEnabled: true,
       defaults: {
         gemini: { apiKey: '', model: 'gemini-3.8-flash' },
-        telegram: { botToken: '' },
         tiktok: { clientKey: 'tiktok-client-key', clientSecret: 'tiktok-client-secret-value' },
       },
       redirectUris: {
         tiktok: 'https://app.example.com/api/v1/integrations/settings/tiktok/callback',
         tiktokshop: 'https://app.example.com/api/v1/integrations/settings/tiktokshop/callback',
       },
-      fetchImpl: async (url) => {
-        const target = String(url)
-        if (target.includes('telegram.org'))
-          return Response.json({
-            ok: true,
-            result: { id: 123, is_bot: true, username: 'SettingsBot' },
-          })
-        return Response.json({ models: [] })
-      },
+      fetchImpl: async () => Response.json({ models: [] }),
     })
     facebookFetch = vi.fn(async (url, options) => {
       const target = new URL(url)
@@ -112,17 +102,12 @@ describe('Inventory HTTP API with migrated database', () => {
       fetchImpl: facebookFetch,
       now: () => new Date(timestamp),
     })
-    telegramFetch = async () => {
-      throw new Error('Unexpected Telegram API request')
-    }
     server = createInventoryServer({
       db,
       inventory,
       allowedOrigins: [origin],
       secureCookies: true,
       now: () => new Date(timestamp),
-      telegramToken: 'test-only-telegram-token',
-      telegramFetch: (...args) => telegramFetch(...args),
       integrationSettingsService,
       facebookMessengerService,
     })
@@ -228,7 +213,7 @@ describe('Inventory HTTP API with migrated database', () => {
     expect(facebookFetch).toHaveBeenCalledTimes(4)
   })
 
-  it('sends Facebook Messenger replies and stores them only after provider confirmation', async () => {
+  it('stores Facebook Messenger replies with a status before and after provider confirmation', async () => {
     const started = await request('/integrations/settings/facebook/authorize', {
       method: 'POST',
       headers: {
@@ -288,6 +273,7 @@ describe('Inventory HTTP API with migrated database', () => {
       type: 'outgoing',
       text: 'Shop có thể hỗ trợ bạn.',
       delivery: 'sent',
+      deliveryStatus: 'sent',
     })
     expect(facebookSendCalls).toEqual([
       {
@@ -303,13 +289,20 @@ describe('Inventory HTTP API with migrated database', () => {
       body: JSON.stringify({ type: 'outgoing', text: 'Provider rejection' }),
     })
     expect(rejected.response.status).toBe(502)
-    expect(
-      db
-        .prepare(
-          "SELECT COUNT(*) AS total FROM messages WHERE tenant_id='tenant-a' AND conversation_id=? AND type='outgoing'",
-        )
-        .get(conversation.id).total,
-    ).toBe(1)
+    const deliveryStatuses = db
+      .prepare(
+        "SELECT text,delivery_status AS deliveryStatus FROM messages WHERE tenant_id='tenant-a' AND conversation_id=? AND type='outgoing'",
+      )
+      .all(conversation.id)
+    expect(deliveryStatuses).toHaveLength(2)
+    expect(deliveryStatuses).toContainEqual({
+      text: 'Shop có thể hỗ trợ bạn.',
+      deliveryStatus: 'sent',
+    })
+    expect(deliveryStatuses).toContainEqual({
+      text: 'Provider rejection',
+      deliveryStatus: 'failed',
+    })
   })
 
   it('rejects Facebook callback if the initiating user is no longer an admin', async () => {
@@ -488,109 +481,6 @@ describe('Inventory HTTP API with migrated database', () => {
     })
   })
 
-  it('uses the saved workspace Telegram token for account authorization', async () => {
-    const token = '123:abcdefghijklmnopqrstuvwxyz_123456'
-    const saved = await request('/integrations/settings/telegram', {
-      method: 'PUT',
-      headers: { ...authorize(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ botToken: token }),
-    })
-    expect(saved.response.status).toBe(200)
-    expect(JSON.stringify(saved.body)).not.toContain(token)
-
-    const calls = []
-    telegramFetch = async (url) => {
-      calls.push(String(url))
-      return Response.json({
-        ok: true,
-        result: { id: 123, username: 'SettingsBot' },
-      })
-    }
-    const connection = await request('/integrations/channels/telegram/authorize', {
-      method: 'POST',
-      headers: { ...authorize(), 'Content-Type': 'application/json' },
-      body: '{}',
-    })
-    expect(connection.response.status).toBe(200)
-    expect(connection.body.authorizationUrl).toBe('https://t.me/SettingsBot')
-    expect(calls[0]).toContain(`bot${token}/getMe`)
-  })
-
-  it('keeps Telegram connections bound to their workspace bot across rotation and revocation', async () => {
-    const owner = { tenantId: 'tenant-a', userId: 'owner-a', role: 'owner' }
-    const other = { tenantId: 'tenant-b', userId: 'owner-b', role: 'owner' }
-    const token = (id) => id + ':abcdefghijklmnopqrstuvwxyz_123456'
-    const link = (accessToken) =>
-      request('/integrations/channels/telegram/authorize', {
-        method: 'POST',
-        headers: authorize(accessToken),
-      })
-    telegramFetch = vi.fn(async (url) => {
-      const id = Number(new URL(url).pathname.match(/bot(\d+):/)?.[1])
-      return Response.json({ ok: true, result: { id, username: 'Bot' + id } })
-    })
-    await integrationSettingsService.save(owner, 'telegram', { botToken: token(111111) })
-    await integrationSettingsService.save(other, 'telegram', { botToken: token(222222) })
-    expect((await link(tokens.owner)).response.status).toBe(200)
-    expect((await link(tokens.other)).response.status).toBe(200)
-    const [connection] = (await request('/integrations/channels', { headers: authorize() })).body
-    await integrationSettingsService.save(owner, 'telegram', {
-      botToken: token(111111) + '_rotated',
-    })
-    expect((await link(tokens.owner)).response.status).toBe(200)
-    expect((await request('/integrations/channels', { headers: authorize() })).body).toEqual([
-      expect.objectContaining({ id: connection.id, status: 'connected' }),
-    ])
-    const sync = () =>
-      request('/integrations/channels/' + connection.id + '/sync', {
-        method: 'POST',
-        headers: { ...authorize(), 'Content-Type': 'application/json' },
-        body: '{}',
-      })
-    await integrationSettingsService.save(owner, 'telegram', { botToken: token(222222) })
-    expect((await link(tokens.owner)).response.status).toBe(409)
-    telegramFetch.mockClear()
-    expect((await sync()).response.ok).toBe(false)
-    expect(telegramFetch).not.toHaveBeenCalled()
-    integrationSettingsService.remove(owner, 'telegram')
-    expect((await link(tokens.owner)).response.ok).toBe(false)
-    expect(telegramFetch).not.toHaveBeenCalled()
-    const list = (await request('/integrations/channels', { headers: authorize(tokens.other) }))
-      .body
-    expect(list[0].status).toBe('connected')
-  })
-
-  it('keeps a revoked Telegram connection disconnected when an in-flight poll finishes', async () => {
-    await saveWorkspaceBot()
-    telegramFetch = async () =>
-      Response.json({ ok: true, result: { id: 12345, username: 'StoreBot' } })
-    await request('/integrations/channels/telegram/authorize', {
-      method: 'POST',
-      headers: authorize(),
-    })
-    const [connection] = (await request('/integrations/channels', { headers: authorize() })).body
-    telegramFetch = async () => {
-      integrationSettingsService.remove(
-        { tenantId: 'tenant-a', userId: 'owner-a', role: 'owner' },
-        'telegram',
-      )
-      return Response.json({ ok: true, result: [{ update_id: 77 }] })
-    }
-    const result = await request('/integrations/channels/' + connection.id + '/sync', {
-      method: 'POST',
-      headers: { ...authorize(), 'Content-Type': 'application/json' },
-      body: '{}',
-    })
-    expect(result.response.status).toBe(409)
-    expect(
-      db
-        .prepare(
-          'SELECT status,provider_cursor FROM channel_connections WHERE tenant_id=? AND id=?',
-        )
-        .get('tenant-a', connection.id),
-    ).toEqual({ status: 'disconnected', provider_cursor: -1 })
-  })
-
   it('serves tenant-scoped Inbox and operations data from SQLite without demo seeds', async () => {
     const unauthenticated = await request('/inbox')
     expect(unauthenticated.response.status).toBe(401)
@@ -629,193 +519,6 @@ describe('Inventory HTTP API with migrated database', () => {
     })
     expect(otherTenant.body.customers).toEqual([])
     expect((await request('/integrations/channels', { headers: authorize() })).body).toEqual([])
-  })
-
-  const saveWorkspaceBot = () =>
-    integrationSettingsService.save(
-      { tenantId: 'tenant-a', userId: 'owner-a', role: 'owner' },
-      'telegram',
-      { botToken: '12345:abcdefghijklmnopqrstuvwxyz_123456' },
-    )
-
-  it('connects the workspace Telegram bot and imports private messages idempotently per tenant', async () => {
-    await saveWorkspaceBot()
-    const calls = []
-    const responses = [
-      { ok: true, result: { id: 12345, username: 'SmartSalesDemoBot' } },
-      {
-        ok: true,
-        result: [
-          {
-            update_id: 501,
-            message: {
-              message_id: 17,
-              date: 1794891600,
-              chat: { id: 98765, type: 'private' },
-              from: { id: 98765, first_name: 'Demo', last_name: 'Customer', username: 'demo_user' },
-              text: 'Xin chào, tôi cần tư vấn sản phẩm.',
-            },
-          },
-          {
-            update_id: 502,
-            message: {
-              message_id: 18,
-              date: 1794891601,
-              chat: { id: -1001, type: 'group' },
-              from: { id: 98765, first_name: 'Demo' },
-              text: 'Tin nhóm không nhập',
-            },
-          },
-        ],
-      },
-      {
-        ok: true,
-        result: [
-          {
-            update_id: 501,
-            message: {
-              message_id: 17,
-              date: 1794891600,
-              chat: { id: 98765, type: 'private' },
-              from: { id: 98765, first_name: 'Demo', last_name: 'Customer', username: 'demo_user' },
-              text: 'Xin chào, tôi cần tư vấn sản phẩm.',
-            },
-          },
-        ],
-      },
-    ]
-    telegramFetch = async (url, options) => {
-      calls.push({ url, options: JSON.parse(options.body) })
-      return { ok: true, json: async () => responses.shift() }
-    }
-
-    const connected = await request('/integrations/channels/telegram/authorize', {
-      method: 'POST',
-      headers: authorize(),
-    })
-    expect(connected.response.status).toBe(200)
-    expect(connected.body.authorizationUrl).toBe('https://t.me/SmartSalesDemoBot')
-    expect(JSON.stringify(connected.body)).not.toContain('abcdefghijklmnopqrstuvwxyz_123456')
-    const [connection] = await request('/integrations/channels', { headers: authorize() }).then(
-      ({ body }) => body,
-    )
-
-    const firstSync = await request(`/integrations/channels/${connection.id}/sync`, {
-      method: 'POST',
-      headers: { ...authorize(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId: 'telegram-sync-first' }),
-    })
-    expect(firstSync.response.status).toBe(200)
-    expect(firstSync.body.importedMessages).toBe(1)
-    expect(firstSync.body.inbox.customers).toEqual([
-      expect.objectContaining({ name: 'Demo Customer' }),
-    ])
-    expect(firstSync.body.inbox.conversations[0].messages).toEqual([
-      expect.objectContaining({ text: 'Xin chào, tôi cần tư vấn sản phẩm.', type: 'incoming' }),
-    ])
-
-    const retry = await request(`/integrations/channels/${connection.id}/sync`, {
-      method: 'POST',
-      headers: { ...authorize(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId: 'telegram-sync-retry' }),
-    })
-    expect(retry.response.status).toBe(200)
-    expect(retry.body.importedMessages).toBe(0)
-    expect(retry.body.inbox.conversations[0].messages).toHaveLength(1)
-    expect(calls.map((call) => call.options.offset)).toEqual([undefined, 0, 503])
-
-    const otherTenant = await request(`/integrations/channels/${connection.id}/sync`, {
-      method: 'POST',
-      headers: { ...authorize(tokens.other), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId: 'telegram-cross-tenant' }),
-    })
-    expect(otherTenant.response.status).toBe(404)
-  })
-
-  it('sends Telegram text replies and stores them only after provider confirmation', async () => {
-    await saveWorkspaceBot()
-    const calls = []
-    const responses = [
-      { ok: true, result: { id: 12345, username: 'SmartSalesDemoBot' } },
-      {
-        ok: true,
-        result: [
-          {
-            update_id: 601,
-            message: {
-              message_id: 21,
-              date: 1794891600,
-              chat: { id: 98765, type: 'private' },
-              from: { id: 98765, first_name: 'Demo', last_name: 'Customer' },
-              text: 'Xin chào shop.',
-            },
-          },
-        ],
-      },
-      {
-        ok: true,
-        result: {
-          message_id: 22,
-          date: 1794891601,
-          chat: { id: 98765, type: 'private' },
-          text: 'Shop có thể hỗ trợ bạn.',
-        },
-      },
-      { ok: false, result: undefined, description: 'Forbidden: bot was blocked by the user' },
-    ]
-    telegramFetch = async (url, options) => {
-      calls.push({ url, body: JSON.parse(options.body) })
-      const response = responses.shift()
-      return {
-        ok: response.ok,
-        json: async () => ({
-          ok: response.ok,
-          result: response.result,
-          description: response.description,
-        }),
-      }
-    }
-
-    await request('/integrations/channels/telegram/authorize', {
-      method: 'POST',
-      headers: authorize(),
-    })
-    const [connection] = await request('/integrations/channels', { headers: authorize() }).then(
-      ({ body }) => body,
-    )
-    const synced = await request(`/integrations/channels/${connection.id}/sync`, {
-      method: 'POST',
-      headers: { ...authorize(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId: 'telegram-reply-seed' }),
-    })
-    const conversation = synced.body.inbox.conversations[0]
-    const reply = await request(`/conversations/${conversation.id}/messages`, {
-      method: 'POST',
-      headers: { ...authorize(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'outgoing', text: 'Shop có thể hỗ trợ bạn.' }),
-    })
-    expect(reply.response.status).toBe(201)
-    expect(reply.body.messages.at(-1)).toMatchObject({
-      type: 'outgoing',
-      text: 'Shop có thể hỗ trợ bạn.',
-      delivery: 'sent',
-    })
-    expect(calls[2].url).toMatch(/\/sendMessage$/)
-    expect(calls[2].body).toEqual({ chat_id: 98765, text: 'Shop có thể hỗ trợ bạn.' })
-
-    const rejected = await request(`/conversations/${conversation.id}/messages`, {
-      method: 'POST',
-      headers: { ...authorize(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'outgoing', text: 'Tin này không được Telegram nhận.' }),
-    })
-    expect(rejected.response.status).toBe(502)
-    expect(
-      db
-        .prepare(
-          "SELECT COUNT(*) AS total FROM messages WHERE tenant_id='tenant-a' AND type='outgoing'",
-        )
-        .get().total,
-    ).toBe(1)
   })
 
   it('creates a canonical customer order through HTTP with inventory-backed products and idempotency', async () => {

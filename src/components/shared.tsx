@@ -1,13 +1,4 @@
-import {
-  Instagram,
-  Mail,
-  MessageCircle,
-  MessageSquare,
-  Phone,
-  Send,
-  ShoppingBag,
-  X,
-} from 'lucide-react'
+import { Instagram, Mail, MessageCircle, MessageSquare, Phone, ShoppingBag, X } from 'lucide-react'
 import { useEffect, useRef, useId } from 'react'
 import type { ReactNode } from 'react'
 import type { Channel, Customer } from '../types/inbox'
@@ -23,6 +14,21 @@ function TikTokIcon({ size }: { size: number }) {
       <path d={path} fill="#25F4EE" transform="translate(-0.8 0.4)" />
       <path d={path} fill="#FE2C55" transform="translate(0.8 -0.4)" />
       <path d={path} fill="#161823" />
+    </svg>
+  )
+}
+
+function MessengerIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M12 2C6.48 2 2 6.17 2 11.32c0 2.92 1.37 5.55 3.52 7.26.18.14.29.36.3.59l.1 2.8c.02.66.7 1.08 1.28.78l3.12-1.63c.21-.11.44-.14.67-.08.97.27 2 .41 3.01.41 5.52 0 10-4.17 10-9.32S17.52 2 12 2z"
+      />
+      <path
+        fill="white"
+        d="m6.5 13.45 4.15-4.4a.76.76 0 0 1 1.06-.07l2.27 1.7a.76.76 0 0 0 .94-.01l2.7-2.06-4.15 4.4a.76.76 0 0 1-1.06.07l-2.27-1.7a.76.76 0 0 0-.94.01z"
+      />
     </svg>
   )
 }
@@ -49,15 +55,13 @@ export function ChannelIcon({
       <Instagram size={size} />
     ) : channel === 'email' ? (
       <Mail size={size} />
-    ) : channel === 'telegram' ? (
-      <Send size={size} />
     ) : channel === 'whatsapp' ? (
       <>
         <MessageCircle size={size} />
         <Phone className="channel-phone" size={size * 0.48} />
       </>
     ) : channel === 'messenger' ? (
-      <MessageCircle size={size} fill="currentColor" strokeWidth={1.4} />
+      <MessengerIcon size={size} />
     ) : (
       <MessageSquare size={size} />
     )
@@ -68,7 +72,6 @@ export function ChannelIcon({
       aria-label={label(info.label)}
     >
       {icon}
-      {channel === 'messenger' && <span className="messenger-bolt">⌁</span>}
     </span>
   )
 }

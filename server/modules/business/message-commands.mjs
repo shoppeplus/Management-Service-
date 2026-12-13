@@ -14,7 +14,6 @@ export function createMessageCommands({
   requireConversationScope,
   db,
   inboxSnapshot,
-  telegramApi,
 }) {
   const sendMessage = async (actor, conversationId, input, origin = 'human', facebookMessenger) => {
     allowed(input, ['text', 'type', 'attachments'])
@@ -80,14 +79,8 @@ export function createMessageCommands({
               stamp(),
             )
           })
-        const sent = await facebookMessenger.sendMessage(actor, pageId, recipientId, body)
-        if (typeof sent?.messageId !== 'string' || !sent.messageId)
-          fail(502, 'FACEBOOK_SEND_INVALID_RESPONSE', 'Facebook không xác nhận tin nhắn đã gửi.')
-        const sentTimestamp = Date.parse(sent.sentAt)
-        if (!Number.isFinite(sentTimestamp))
-          fail(502, 'FACEBOOK_SEND_INVALID_RESPONSE', 'Facebook trả về thời gian gửi không hợp lệ.')
-        const sentAt = new Date(sentTimestamp).toISOString()
         const id = newId()
+        const createdAt = stamp()
         const author = get(
           'SELECT name FROM users WHERE tenant_id=? AND id=?',
           actor.tenantId,
@@ -98,14 +91,63 @@ export function createMessageCommands({
             id,
             tenantId: actor.tenantId,
             conversationId,
-            externalId: sent.messageId,
             type: 'outgoing',
             messageText: body,
-            sentAt,
+            sentAt: createdAt,
+            deliveryStatus: 'pending',
             authorName: origin === 'ai' ? 'Trợ lý AI' : author.name,
-            createdAt: stamp(),
+            createdAt,
             origin,
           })
+          run(
+            'UPDATE conversations SET last_message_at=?,updated_at=? WHERE tenant_id=? AND id=?',
+            createdAt,
+            createdAt,
+            actor.tenantId,
+            conversationId,
+          )
+          audit(actor, 'conversation.message.pending', id, {
+            channel: 'messenger',
+            description: 'Đang chờ Facebook xác nhận gửi tin nhắn.',
+          })
+        })
+        let sentAt
+        let externalMessageId
+        try {
+          const sent = await facebookMessenger.sendMessage(actor, pageId, recipientId, body)
+          if (typeof sent?.messageId !== 'string' || !sent.messageId)
+            fail(502, 'FACEBOOK_SEND_INVALID_RESPONSE', 'Facebook không xác nhận tin nhắn đã gửi.')
+          externalMessageId = sent.messageId
+          const sentTimestamp = Date.parse(sent.sentAt)
+          if (!Number.isFinite(sentTimestamp))
+            fail(
+              502,
+              'FACEBOOK_SEND_INVALID_RESPONSE',
+              'Facebook trả về thời gian gửi không hợp lệ.',
+            )
+          sentAt = new Date(sentTimestamp).toISOString()
+        } catch (error) {
+          transaction(db, () => {
+            run(
+              "UPDATE messages SET delivery_status='failed' WHERE tenant_id=? AND id=?",
+              actor.tenantId,
+              id,
+            )
+            audit(actor, 'conversation.message.failed', id, {
+              channel: 'messenger',
+              description: 'Facebook không xác nhận đã gửi tin nhắn.',
+            })
+          })
+          throw error
+        }
+        transaction(db, () => {
+          run(
+            "UPDATE messages SET external_id=?,sent_at=?,delivery_status='sent' WHERE tenant_id=? AND id=?",
+            externalMessageId,
+            sentAt,
+            actor.tenantId,
+            id,
+          )
           run(
             'UPDATE conversations SET last_message_at=?,updated_at=? WHERE tenant_id=? AND id=?',
             sentAt,
@@ -122,94 +164,10 @@ export function createMessageCommands({
           (item) => item.id === conversationId,
         )
       }
-      if (conversation.channel !== 'telegram')
-        fail(
-          503,
-          'CHANNEL_NOT_CONNECTED',
-          'Chưa có adapter gửi tin thật cho kênh này. Nội dung chưa được gửi.',
-        )
-      if (Array.isArray(input.attachments) && input.attachments.length)
-        fail(501, 'UPLOAD_NOT_CONFIGURED', 'Telegram hiện chỉ hỗ trợ gửi tin nhắn văn bản.')
-      if (input.attachments !== undefined && !Array.isArray(input.attachments))
-        fail(422, 'INVALID_INPUT', 'Danh sách tệp đính kèm không hợp lệ.')
-      if (
-        !conversation.connection_id ||
-        typeof conversation.external_id !== 'string' ||
-        !conversation.external_id.startsWith(`${conversation.connection_id}:`)
-      )
-        fail(422, 'INVALID_INPUT', 'Hội thoại Telegram thiếu thông tin chat nguồn hợp lệ.')
-      const chatIdText = conversation.external_id.slice(conversation.connection_id.length + 1)
-      if (!/^\d+$/.test(chatIdText) || !Number.isSafeInteger(Number(chatIdText)))
-        fail(422, 'INVALID_INPUT', 'Mã chat Telegram không hợp lệ.')
-      const connection = get(
-        "SELECT telegram_bot_id FROM channel_connections WHERE tenant_id=? AND id=? AND channel='telegram' AND status='connected'",
-        actor.tenantId,
-        conversation.connection_id,
-      )
-      if (!connection)
-        fail(503, 'CHANNEL_NOT_CONNECTED', 'Kết nối Telegram chưa sẵn sàng để gửi tin.')
-      const body = text(input.text, 'Nội dung tin nhắn', 1, 4096)
-      if (origin === 'human' && hasAiInboxClaims)
-        transaction(db, () => {
-          run(
-            `INSERT INTO ai_inbox_claims(tenant_id,conversation_id,user_id,claimed_at,reason)
-             VALUES(?,?,?,?,'human')
-             ON CONFLICT(tenant_id,conversation_id) DO UPDATE SET
-               user_id=excluded.user_id,claimed_at=excluded.claimed_at,reason='human'`,
-            actor.tenantId,
-            conversationId,
-            actor.userId,
-            stamp(),
-          )
-        })
-      const sent = await telegramApi(
-        actor,
-        'sendMessage',
-        {
-          chat_id: Number(chatIdText),
-          text: body,
-        },
-        connection.telegram_bot_id,
-      )
-      if (!Number.isSafeInteger(sent?.message_id))
-        fail(502, 'TELEGRAM_INVALID_RESPONSE', 'Telegram không xác nhận tin nhắn đã gửi.')
-      const sentAt =
-        Number.isSafeInteger(sent.date) && sent.date > 0
-          ? new Date(sent.date * 1000).toISOString()
-          : stamp()
-      const id = newId()
-      const author = get(
-        'SELECT name FROM users WHERE tenant_id=? AND id=?',
-        actor.tenantId,
-        actor.userId,
-      )
-      transaction(db, () => {
-        insertInboxMessage({
-          id,
-          tenantId: actor.tenantId,
-          conversationId,
-          externalId: String(sent.message_id),
-          type: 'outgoing',
-          messageText: body,
-          sentAt,
-          authorName: origin === 'ai' ? 'Trợ lý AI' : author.name,
-          createdAt: stamp(),
-          origin,
-        })
-        run(
-          'UPDATE conversations SET last_message_at=?,updated_at=? WHERE tenant_id=? AND id=?',
-          sentAt,
-          stamp(),
-          actor.tenantId,
-          conversationId,
-        )
-        audit(actor, 'conversation.message.sent', id, {
-          channel: 'telegram',
-          description: 'Telegram xác nhận đã gửi tin nhắn.',
-        })
-      })
-      return inboxSnapshot(actor, conversationId).conversations.find(
-        (item) => item.id === conversationId,
+      fail(
+        503,
+        'CHANNEL_NOT_CONNECTED',
+        'Chưa có adapter gửi tin thật cho kênh này. Nội dung chưa được gửi.',
       )
     }
     requirePermission(actor, 'inbox.manage')

@@ -1,0 +1,104 @@
+import { categoryAliases, normalizeCategory } from '../../lib/category-scope.mjs'
+import { productVisibility } from '../../lib/product-visibility.mjs'
+import { DomainError } from '../../database.mjs'
+
+const aliases = (row) => categoryAliases(row)
+
+function categoryMatches(row, categories) {
+  const parent = categories.find(
+    (category) =>
+      !category.parentId &&
+      [...aliases(category)].some((alias) => alias === normalizeCategory(row.category)),
+  )
+  if (!parent) return false
+  if (!row.subCategory) return true
+  return categories.some(
+    (child) =>
+      child.parentId === parent.id &&
+      [...aliases(child)].some((alias) => alias === normalizeCategory(row.subCategory)),
+  )
+}
+
+export function validateBatchRows(db, actor, repository, batch) {
+  const warehouse = repository.warehouse(batch.warehouseId)
+  if (!warehouse)
+    throw new DomainError(422, 'WAREHOUSE_INVALID', 'Kho không tồn tại hoặc đã ngừng hoạt động.')
+  const categories = repository.categories()
+  const visible = productVisibility(db, actor).visible
+  const seen = new Set()
+  const seenMarketplaceSkus = new Set()
+  const stagedRows = []
+  const errors = []
+
+  batch.rows.forEach((row, index) => {
+    const rowNumber = index + 2
+    const sku = row.sku.toUpperCase()
+    const normalizedSku = sku.toLocaleLowerCase()
+    const existing = repository.sku(sku)
+    const warnings = []
+    if (row.marketplaceSkus?.length) {
+      if (batch.importMode !== 'opening_stock' || !['owner', 'admin'].includes(actor.role))
+        errors.push(`Dòng ${rowNumber}: chỉ quản trị viên được liên kết SKU TikTok Shop.`)
+      for (const reference of row.marketplaceSkus) {
+        const key = `${reference.shopId}:${reference.productId}:${reference.externalSkuId}`
+        const remote = db
+          .prepare(
+            `SELECT seller_sku,internal_sku_id FROM tiktokshop_catalog_skus
+             WHERE tenant_id=? AND shop_id=? AND product_id=? AND external_sku_id=?`,
+          )
+          .get(actor.tenantId, reference.shopId, reference.productId, reference.externalSkuId)
+        const expectedSku = remote?.seller_sku?.trim()
+          ? remote.seller_sku.trim().toUpperCase()
+          : `TTS-${reference.externalSkuId}`
+        if (
+          !remote ||
+          remote.internal_sku_id !== null ||
+          expectedSku !== sku ||
+          seenMarketplaceSkus.has(key)
+        )
+          errors.push(`Dòng ${rowNumber}: liên kết SKU TikTok Shop không hợp lệ hoặc đã sử dụng.`)
+        seenMarketplaceSkus.add(key)
+      }
+    }
+    if (seen.has(normalizedSku)) errors.push(`Dòng ${rowNumber}: SKU bị trùng trong file.`)
+    seen.add(normalizedSku)
+    if (!categoryMatches(row, categories))
+      errors.push(`Dòng ${rowNumber}: Danh mục cha/con không khớp cây danh mục hiện tại.`)
+    if (batch.importMode === 'opening_stock') {
+      if (existing) errors.push(`Dòng ${rowNumber}: SKU đã tồn tại, không thể nhập tồn đầu kỳ.`)
+      if (row.quantity > 0 && row.cost == null)
+        errors.push(`Dòng ${rowNumber}: Tồn đầu kỳ lớn hơn 0 cần có giá vốn.`)
+      if (row.quantity > 0 && row.serialTracked)
+        errors.push(`Dòng ${rowNumber}: SKU theo dõi serial cần danh sách serial riêng.`)
+    } else if (!existing || !visible(existing)) {
+      errors.push(`Dòng ${rowNumber}: SKU không tồn tại hoặc nằm ngoài phạm vi được cấp.`)
+    }
+    if (batch.importMode === 'reconcile_stock' && existing?.serial_tracked) {
+      const current = repository.balances(batch.warehouseId, existing.id)
+      if (row.quantity !== current)
+        errors.push(`Dòng ${rowNumber}: SKU theo dõi serial cần kiểm kê serial riêng.`)
+    }
+
+    const compareCost = row.cost ?? existing?.cost
+    if (row.price == null || row.price === 0) warnings.push('Chưa đặt giá bán hoặc giá bán bằng 0.')
+    if (row.price != null && compareCost != null && row.price < compareCost)
+      warnings.push('Giá bán thấp hơn giá vốn.')
+    if (row.quantity > row.maxStock) warnings.push('Số lượng vượt tồn tối đa.')
+    if (batch.importMode === 'reconcile_stock' && existing) {
+      const current = repository.balances(batch.warehouseId, existing.id)
+      if (Math.abs(row.quantity - current) > Math.max(1, row.maxStock))
+        warnings.push('Độ lệch kiểm kê vượt ngưỡng tồn tối đa.')
+    }
+    stagedRows.push({
+      rowNumber,
+      sku,
+      payload: { ...row, sku },
+      severity: warnings.length ? 'warning' : 'valid',
+      warnings,
+    })
+  })
+
+  if (errors.length)
+    throw new DomainError(422, 'IMPORT_ROWS_INVALID', errors.slice(0, 20).join(' '))
+  return stagedRows
+}

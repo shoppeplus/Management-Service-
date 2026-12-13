@@ -12,7 +12,9 @@ import type {
 } from './types'
 import type { FormKind } from './InventoryForms'
 
-export type InventoryTab =
+export type InventoryTab = 'overview' | 'fulfillment' | 'stock' | 'purchasing' | 'records'
+
+export type InventoryPanel =
   | 'stock'
   | 'documents'
   | 'purchaseOrders'
@@ -22,17 +24,21 @@ export type InventoryTab =
   | 'serials'
   | 'history'
 
-export function useInventoryPageController({ catalogOnly = false }: { catalogOnly?: boolean }) {
+export function useInventoryPageController() {
   const { t, locale } = useI18n()
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  const navigateRef = useRef(navigate)
+  navigateRef.current = navigate
+  const pathnameRef = useRef(pathname)
   const [data, setData] = useState<InventorySnapshot | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [connectionFailed, setConnectionFailed] = useState(false)
-  const [tab, setTab] = useState<InventoryTab>('stock')
+  const [tab, setTab] = useState<InventoryTab>('overview')
+  const [panel, setPanel] = useState<InventoryPanel>('stock')
   const [form, setForm] = useState<FormKind | null>(null)
   const [editRecord, setEditRecord] = useState<{
     kind: 'warehouse' | 'supplier' | 'sku'
@@ -61,6 +67,10 @@ export function useInventoryPageController({ catalogOnly = false }: { catalogOnl
   const operationGeneration = useRef(0)
   const hadSession = useRef(false)
 
+  useEffect(() => {
+    pathnameRef.current = pathname
+  }, [pathname])
+
   const clearWorkspace = useCallback(() => {
     setData(null)
     setForm(null)
@@ -79,11 +89,13 @@ export function useInventoryPageController({ catalogOnly = false }: { catalogOnl
     setWarehouseFilter('')
     setCategoryFilter('')
     setSearch('')
+    setFrom('')
+    setTo('')
     setNotice('')
   }, [])
   const redirectToLogin = useCallback(
-    () => navigate('/login', { replace: true, state: { from: pathname } }),
-    [navigate, pathname],
+    () => navigateRef.current('/login', { replace: true, state: { from: pathnameRef.current } }),
+    [],
   )
   const authExpired = useCallback(() => {
     requestGeneration.current++
@@ -226,7 +238,6 @@ export function useInventoryPageController({ catalogOnly = false }: { catalogOnl
   }
 
   return {
-    catalogOnly,
     t,
     locale,
     data,
@@ -237,6 +248,8 @@ export function useInventoryPageController({ catalogOnly = false }: { catalogOnl
     connectionFailed,
     tab,
     setTab,
+    panel,
+    setPanel,
     form,
     setForm,
     editRecord,

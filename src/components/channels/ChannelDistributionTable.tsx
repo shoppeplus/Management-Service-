@@ -12,7 +12,6 @@ type Connection = AdminDistributionChannel | LeadDistributionChannel
 const platformName = (channel: Connection['channel'], t: (vi: string, en: string) => string) => {
   const labels: Record<Connection['channel'], [string, string]> = {
     messenger: ['Messenger', 'Messenger'],
-    telegram: ['Telegram', 'Telegram'],
     tiktok: ['TikTok Shop', 'TikTok Shop'],
     shopee: ['Shopee', 'Shopee'],
     lazada: ['Lazada', 'Lazada'],

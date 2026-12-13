@@ -222,11 +222,18 @@ export function createDemoOperationsService(
     shipmentId: string,
     status: ShipmentStatus,
     description: string,
+    actualDeliveredAt?: string,
   ) => {
     const shipment = data.shipments.find((item) => item.id === shipmentId)!
     shipment.status = status
     shipment.updatedAt = stamp()
-    shipment.events.push({ id: id('tracking'), status, description, createdAt: stamp() })
+    shipment.events.push({
+      id: id('tracking'),
+      status,
+      description,
+      createdAt: stamp(),
+      actualDeliveredAt: actualDeliveredAt ?? null,
+    })
   }
   const profileFor = (data: OperationsData, customerId: string) =>
     data.customerProfiles.find((profile) => profile.customerId === customerId) ??
@@ -576,7 +583,7 @@ export function createDemoOperationsService(
         )
       })
     },
-    advanceShipment(shipmentId, status, description) {
+    advanceShipment(shipmentId, status, description, actualDeliveredAt) {
       return mutate((data, references) => {
         const shipment =
           data.shipments.find((item) => item.id === shipmentId) ??
@@ -597,8 +604,13 @@ export function createDemoOperationsService(
                 )
               : trackingDescription(status)
             : cleanText(description, 1, 2000, 'Diễn giải / Description')
+        if (actualDeliveredAt !== undefined && status !== 'delivered')
+          reject(
+            'Ngày giao thực tế chỉ được nhập cho sự kiện đã giao.',
+            'Actual delivery date is only valid for delivered events.',
+          )
         const order = requireOrder(data, shipment.orderId)
-        shipmentEvent(data, shipment.id, status, text)
+        shipmentEvent(data, shipment.id, status, text, actualDeliveredAt)
         if (status === 'in_transit') order.status = 'shipped'
         if (status === 'delivered') {
           order.status = 'delivered'
@@ -857,8 +869,12 @@ export function createApiOperationsService(
     changePaymentStatus: (orderId, status) =>
       request(`/orders/${encoded(orderId)}/payment`, 'POST', { status }),
     createShipment: (input) => request('/shipments', 'POST', input),
-    advanceShipment: (shipmentId, status, description) =>
-      request(`/shipments/${encoded(shipmentId)}/events`, 'POST', { status, description }),
+    advanceShipment: (shipmentId, status, description, actualDeliveredAt) =>
+      request(`/shipments/${encoded(shipmentId)}/events`, 'POST', {
+        status,
+        description,
+        actualDeliveredAt,
+      }),
     createTicket: (input) => request('/tickets', 'POST', input),
     updateTicket: (ticketId, patch) => request(`/tickets/${encoded(ticketId)}`, 'PATCH', patch),
     addTicketComment: (ticketId, text) =>

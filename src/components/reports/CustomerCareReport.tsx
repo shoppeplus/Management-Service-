@@ -4,7 +4,7 @@ import { useI18n } from '../../i18n'
 import { dateTime } from '../../lib/operationDomain'
 import { operationLabel } from '../../lib/operationLabels'
 import { Metric } from './ReportMetric'
-import { formatDuration, isInPeriod } from './reportUtils'
+import { formatDuration, isConfirmedOutgoingMessage, isInPeriod } from './reportUtils'
 import type { AdminReportProps } from './reportUtils'
 
 export function CustomerCareReport({ inbox, data, overview, now }: AdminReportProps) {
@@ -37,7 +37,7 @@ export function CustomerCareReport({ inbox, data, overview, now }: AdminReportPr
   )
   const periodMessages = messageActivity.map((item) => item.message)
   const incomingCount = periodMessages.filter((message) => message.type === 'incoming').length
-  const outgoingCount = periodMessages.filter((message) => message.type === 'outgoing').length
+  const outgoingCount = periodMessages.filter(isConfirmedOutgoingMessage).length
   const noteCount = periodMessages.filter((message) => message.type === 'note').length
   const activeConversations = conversations.filter((conversation) =>
     activeConversation(conversation.status),
@@ -63,7 +63,7 @@ export function CustomerCareReport({ inbox, data, overview, now }: AdminReportPr
     if (!firstIncoming) return []
     const incomingTime = Date.parse(firstIncoming.sentAt)
     const response = messages.find(
-      (message) => message.type === 'outgoing' && Date.parse(message.sentAt) > incomingTime,
+      (message) => isConfirmedOutgoingMessage(message) && Date.parse(message.sentAt) > incomingTime,
     )
     return [
       {
@@ -111,11 +111,13 @@ export function CustomerCareReport({ inbox, data, overview, now }: AdminReportPr
       notes: 0,
     }
     if (message.type === 'incoming') stats.incoming += 1
-    else if (message.type === 'outgoing') stats.outgoing += 1
-    else stats.notes += 1
+    else if (isConfirmedOutgoingMessage(message)) stats.outgoing += 1
+    else if (message.type === 'note') stats.notes += 1
     channelStats.set(conversation.channel, stats)
     const times = periodMessagesByConversation.get(conversation.id) ?? [0, 0, 0]
-    times[message.type === 'incoming' ? 0 : message.type === 'outgoing' ? 1 : 2] += 1
+    if (message.type === 'incoming') times[0] += 1
+    else if (isConfirmedOutgoingMessage(message)) times[1] += 1
+    else if (message.type === 'note') times[2] += 1
     periodMessagesByConversation.set(conversation.id, times)
   }
   for (const conversation of conversations) {
@@ -561,7 +563,16 @@ export function CustomerCareReport({ inbox, data, overview, now }: AdminReportPr
                     )}
                   </td>
                   <td>
-                    {message.type === 'note' ? '—' : operationLabel(message.delivery, locale)}
+                    {message.type === 'note'
+                      ? '—'
+                      : operationLabel(
+                          message.deliveryStatus === 'pending'
+                            ? 'send_pending'
+                            : message.deliveryStatus === 'failed'
+                              ? 'send_failed'
+                              : message.delivery,
+                          locale,
+                        )}
                   </td>
                 </tr>
               ))}

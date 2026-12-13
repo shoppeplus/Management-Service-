@@ -22,12 +22,23 @@ const renderChannelBar = (mode: 'demo' | 'live') =>
   )
 
 describe('ChannelBar', () => {
+  it('shows the Ommi-X brand and logo in the inbox header', () => {
+    renderChannelBar('demo')
+
+    const brand = screen.getByText('Ommi-X')
+    expect(brand).toBeInTheDocument()
+    expect(brand.closest('.workspace-brand')?.querySelector('img')).toHaveAttribute(
+      'src',
+      '/ommi-x-mark.png',
+    )
+  })
+
   it('shows implemented channels in live mode and hides simulated-only channels', () => {
     renderChannelBar('live')
 
     expect(screen.getByRole('button', { name: 'Filter TikTok Shop' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Filter Messenger' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Filter Telegram' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Filter Telegram' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Filter Shopee' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Filter Instagram' })).not.toBeInTheDocument()
   })
@@ -37,7 +48,7 @@ describe('ChannelBar', () => {
 
     expect(screen.getByRole('button', { name: 'Filter TikTok Shop' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Filter Messenger' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Filter Telegram' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Filter Telegram' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Filter Shopee' })).toBeInTheDocument()
   })
 })

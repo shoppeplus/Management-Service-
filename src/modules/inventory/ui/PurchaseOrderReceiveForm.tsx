@@ -22,13 +22,19 @@ export function PurchaseOrderReceiveForm({
   const [reference, setReference] = useState('')
   const [lines, setLines] = useState(() =>
     Object.fromEntries(
-      purchaseOrder.lines.map((line) => [line.id, { quantity: '0', serialNumbers: '' }]),
+      purchaseOrder.lines.map((line) => [
+        line.id,
+        { quantity: '0', serialNumbers: '', supplierWarrantyEndsAt: '' },
+      ]),
     ),
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const updateLine = (lineId: string, field: 'quantity' | 'serialNumbers', value: string) =>
-    setLines((current) => ({ ...current, [lineId]: { ...current[lineId], [field]: value } }))
+  const updateLine = (
+    lineId: string,
+    field: 'quantity' | 'serialNumbers' | 'supplierWarrantyEndsAt',
+    value: string,
+  ) => setLines((current) => ({ ...current, [lineId]: { ...current[lineId], [field]: value } }))
   const receivableQuantity = (line: PurchaseOrder['lines'][number]) =>
     Math.max(
       0,
@@ -50,10 +56,15 @@ export function PurchaseOrderReceiveForm({
       purchaseOrderLineId: string
       quantity: number
       serialNumbers?: string[]
+      supplierWarrantyEndsAt?: string
     }[] = []
     let validationError = ''
     for (const line of purchaseOrder.lines) {
-      const input = lines[line.id] ?? { quantity: '0', serialNumbers: '' }
+      const input = lines[line.id] ?? {
+        quantity: '0',
+        serialNumbers: '',
+        supplierWarrantyEndsAt: '',
+      }
       const quantity = Number(input.quantity)
       const sku = data.skus.find((item) => item.id === line.skuId)
       const serialNumbers = serialList(input.serialNumbers)
@@ -76,6 +87,9 @@ export function PurchaseOrderReceiveForm({
           purchaseOrderLineId: line.id,
           quantity,
           ...(serialNumbers.length ? { serialNumbers } : {}),
+          ...(input.supplierWarrantyEndsAt
+            ? { supplierWarrantyEndsAt: input.supplierWarrantyEndsAt }
+            : {}),
         })
     }
     if (validationError || !receivedLines.length) {
@@ -134,7 +148,11 @@ export function PurchaseOrderReceiveForm({
         </label>
         {purchaseOrder.lines.map((line, index) => {
           const sku = data.skus.find((item) => item.id === line.skuId)
-          const input = lines[line.id] ?? { quantity: '0', serialNumbers: '' }
+          const input = lines[line.id] ?? {
+            quantity: '0',
+            serialNumbers: '',
+            supplierWarrantyEndsAt: '',
+          }
           const maxQuantity = receivableQuantity(line)
           return (
             <fieldset key={line.id} disabled={busy} className="inv-document-line">
@@ -163,6 +181,17 @@ export function PurchaseOrderReceiveForm({
                     value={input.quantity}
                     disabled={maxQuantity === 0}
                     onChange={(event) => updateLine(line.id, 'quantity', event.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>{t('Hạn bảo hành nhà cung cấp', 'Supplier warranty expires')}</span>
+                  <input
+                    type="date"
+                    value={input.supplierWarrantyEndsAt}
+                    disabled={maxQuantity === 0 || Number(input.quantity) === 0}
+                    onChange={(event) =>
+                      updateLine(line.id, 'supplierWarrantyEndsAt', event.target.value)
+                    }
                   />
                 </label>
                 {!!sku?.serialTracked && (

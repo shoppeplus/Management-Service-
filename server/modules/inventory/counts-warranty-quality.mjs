@@ -1,4 +1,6 @@
-export function createInventoryCountsWarrantyQuality(helpers) {
+import { createInventoryQualityReclassification } from './quality-reclassification.mjs'
+
+export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
   const {
     fail,
     multiply,
@@ -19,48 +21,8 @@ export function createInventoryCountsWarrantyQuality(helpers) {
     run,
     movement,
   } = helpers
-  const recordSerialIssue = (actor, product, line, document, value) => {
-    if (!product.serial_tracked || document.type !== 'issue') return
-    const serialNumbers = JSON.parse(line.serial_numbers_json)
-    const unitValue = Math.floor(value / line.quantity)
-    const remainder = value % line.quantity
-    const issuedAt = now()
-    const warrantyEndsAt = warrantyEnd(issuedAt, product.warranty_months)
-    for (const [index, serialNumber] of serialNumbers.entries()) {
-      const serial = get(
-        'SELECT id FROM serials WHERE tenant_id=? AND serial_number=?',
-        actor.tenantId,
-        serialNumber,
-      )
-      run(
-        'INSERT INTO serial_issues(tenant_id,serial_id,document_id,line_id,unit_value,created_at,warranty_months,warranty_ends_at) VALUES (?,?,?,?,?,?,?,?)',
-        actor.tenantId,
-        serial.id,
-        document.id,
-        line.id,
-        unitValue + (index < remainder ? 1 : 0),
-        issuedAt,
-        product.warranty_months,
-        warrantyEndsAt,
-      )
-    }
-  }
-  const warrantyEnd = (issuedAt, months) => {
-    if (months === null || months === undefined || months === 0) return null
-    const issued = new Date(issuedAt)
-    const target = new Date(issuedAt)
-    const day = target.getUTCDate()
-    target.setUTCDate(1)
-    target.setUTCMonth(target.getUTCMonth() + months)
-    const lastDay = new Date(
-      Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
-    ).getUTCDate()
-    target.setUTCDate(Math.min(day, lastDay))
-    if (target < issued) fail('INVALID_INPUT', 'Hạn bảo hành không hợp lệ.')
-    return target.toISOString()
-  }
+  const reclassifyQuality = createInventoryQualityReclassification(helpers)
   return {
-    recordSerialIssue,
     execute(actor, action, input) {
       const tenantId = actor.tenantId
       if (action === 'count.create') {
@@ -160,6 +122,7 @@ export function createInventoryCountsWarrantyQuality(helpers) {
         )
         if (!lines.length || lines.some((line) => line.counted_quantity === null))
           fail('COUNT_INCOMPLETE', 'Cần ghi số thực tế cho tất cả dòng trước khi duyệt.')
+        const postedAt = now()
         for (const line of lines) {
           const difference = line.counted_quantity - line.expected_quantity
           if (!difference) continue
@@ -178,7 +141,7 @@ export function createInventoryCountsWarrantyQuality(helpers) {
           const unitCost =
             line.unit_cost ??
             (current.on_hand ? Math.round(current.inventory_value / current.on_hand) : 0)
-          movement(actor, {
+          const movementResult = movement(actor, {
             warehouseId: count.warehouse_id,
             locationId: line.location_id,
             skuId: line.sku_id,
@@ -186,130 +149,43 @@ export function createInventoryCountsWarrantyQuality(helpers) {
             kind: 'count_adjustment',
             quantity: difference,
             incomingValue: difference > 0 ? multiply(difference, unitCost) : undefined,
+            createdAt: postedAt,
+          })
+          stockLots(actor, {
+            ledgerId: movementResult.ledgerId,
+            product,
+            line: null,
+            count,
+            quantity: difference,
+            postedAt,
+            locationId: line.location_id,
           })
         }
         run(
           "UPDATE stock_counts SET status='approved',approved_by=?,approved_at=? WHERE tenant_id=? AND id=?",
           actor.userId,
-          now(),
+          postedAt,
           tenantId,
           count.id,
         )
         return { id: count.id }
       }
-      if (action === 'quality.reclassify') {
-        keys(input, [
-          'warehouseId',
-          'locationId',
-          'skuId',
-          'quantity',
-          'from',
-          'to',
-          'reason',
-          'serialNumbers',
-        ])
-        warehouse(actor, input.warehouseId)
-        const product = sku(actor, input.skuId)
-        const position = location(actor, input.warehouseId, input.locationId)
-        const quantity = integer(input.quantity, 'Số lượng phân loại', 1)
-        text(input.reason, 'Lý do phân loại', 5, 2000)
-        const buckets = ['available', 'damaged', 'warranty']
-        if (!buckets.includes(input.from) || !buckets.includes(input.to) || input.from === input.to)
-          fail('INVALID_INPUT', 'Cần chọn hai nhóm tồn khác nhau.')
-        const current = balance(actor, input.warehouseId, position.id, input.skuId)
-        const available = current.on_hand - current.reserved - current.damaged - current.warranty
-        if ((input.from === 'available' ? available : current[input.from]) < quantity)
-          fail('INSUFFICIENT_STOCK', 'Số lượng nhóm tồn nguồn không đủ.', 409)
-        const serialNumbers = input.serialNumbers ?? []
-        if (
-          !Array.isArray(serialNumbers) ||
-          new Set(serialNumbers).size !== serialNumbers.length ||
-          (product.serial_tracked ? serialNumbers.length !== quantity : serialNumbers.length !== 0)
-        )
-          fail('SERIAL_REQUIRED', 'Danh sách serial phải khớp số thiết bị theo cấu hình SKU.')
-        for (const serialNumber of serialNumbers) {
-          const serial = get(
-            'SELECT * FROM serials WHERE tenant_id=? AND sku_id=? AND serial_number=? AND warehouse_id=? AND location_id=?',
-            tenantId,
-            product.id,
-            text(serialNumber, 'Serial', 1, 120),
-            input.warehouseId,
-            position.id,
-          )
-          if (!serial || serial.status !== 'in_stock' || serial.quality_status !== input.from)
-            fail('SERIAL_UNAVAILABLE', `Serial ${serialNumber} không thuộc nhóm tồn nguồn.`, 409)
-          if (
-            input.from === 'warranty' &&
-            get(
-              "SELECT 1 FROM warranties WHERE tenant_id=? AND serial_id=? AND status != 'returned'",
-              tenantId,
-              serial.id,
-            )
-          )
-            fail(
-              'WARRANTY_OPEN',
-              'Phiếu bảo hành phải hoàn tất trước khi đưa thiết bị ra khỏi nhóm bảo hành.',
-              409,
-            )
-          run(
-            'UPDATE serials SET quality_status=?,updated_at=? WHERE tenant_id=? AND id=?',
-            input.to,
-            now(),
-            tenantId,
-            serial.id,
-          )
-        }
-        const damaged =
-          current.damaged +
-          (input.to === 'damaged' ? quantity : 0) -
-          (input.from === 'damaged' ? quantity : 0)
-        const warranty =
-          current.warranty +
-          (input.to === 'warranty' ? quantity : 0) -
-          (input.from === 'warranty' ? quantity : 0)
-        run(
-          'UPDATE balances SET damaged=?,warranty=?,updated_at=? WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=?',
-          damaged,
-          warranty,
-          now(),
-          tenantId,
-          input.warehouseId,
-          position.id,
-          product.id,
-        )
-        const entityId = id()
-        run(
-          'INSERT INTO ledger(id,tenant_id,warehouse_id,location_id,sku_id,kind,quantity,value_change,on_hand_after,value_after,actor_id,created_at,quality_from,quality_to,quality_quantity) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-          entityId,
-          tenantId,
-          input.warehouseId,
-          position.id,
-          product.id,
-          'quality_reclassify',
-          0,
-          0,
-          current.on_hand,
-          current.inventory_value,
-          actor.userId,
-          now(),
-          input.from,
-          input.to,
-          quantity,
-        )
-        return { id: entityId }
-      }
+      if (action === 'quality.reclassify') return reclassifyQuality(actor, input)
       if (action === 'warranty.create') {
-        keys(input, ['serialId', 'customerName', 'issue'])
-        const serial = requireRecord('serials', tenantId, input.serialId, 'Serial')
-        if (serial.status === 'in_transit')
+        keys(input, ['serialId', 'salesOrderLineId', 'quantity', 'customerName', 'issue'])
+        const serial = input.serialId
+          ? requireRecord('serials', tenantId, input.serialId, 'Serial')
+          : null
+        if (serial?.status === 'in_transit')
           fail('SERIAL_UNAVAILABLE', 'Thiết bị đang chuyển kho; chưa thể tiếp nhận bảo hành.', 409)
-        if (serial.status === 'in_stock' && serial.quality_status !== 'warranty')
+        if (serial?.status === 'in_stock' && serial.quality_status !== 'warranty')
           fail(
             'WARRANTY_QUARANTINE_REQUIRED',
             'Thiết bị còn trong tồn bán: cần chuyển sang khu bảo hành trước khi lập phiếu.',
             409,
           )
         if (
+          serial &&
           get(
             "SELECT 1 FROM warranties WHERE tenant_id=? AND serial_id=? AND status != 'returned'",
             tenantId,
@@ -317,24 +193,69 @@ export function createInventoryCountsWarrantyQuality(helpers) {
           )
         )
           fail('WARRANTY_OPEN', 'Serial đang có phiếu bảo hành chưa trả khách.', 409)
-        const issue = get(
-          `SELECT p.*,d.created_at AS issue_at FROM serial_issues p
-        JOIN stock_documents d ON d.tenant_id=p.tenant_id AND d.id=p.document_id
-        WHERE p.tenant_id=? AND p.serial_id=? AND d.status='posted'
-        ORDER BY p.sequence DESC LIMIT 1`,
-          tenantId,
-          serial.id,
-        )
-        if (!issue || (serial.status === 'issued' && issue.returned_by_document_id !== null))
+        const issue = serial
+          ? get(
+              `SELECT p.*,d.created_at AS issue_at FROM serial_issues p
+               JOIN stock_documents d ON d.tenant_id=p.tenant_id AND d.id=p.document_id
+               WHERE p.tenant_id=? AND p.serial_id=? AND d.status='posted'
+               ORDER BY p.sequence DESC LIMIT 1`,
+              tenantId,
+              serial.id,
+            )
+          : null
+        if (serial && (!issue || (serial.status === 'issued' && issue.returned_by_document_id)))
           fail(
             'WARRANTY_PROVENANCE_REQUIRED',
             'Chưa tìm thấy phiếu xuất serial đã ghi sổ để xác nhận thời gian bảo hành.',
             409,
           )
+        let salesOrderLineId = input.salesOrderLineId ?? issue?.sales_order_line_id ?? null
+        if (
+          serial &&
+          input.salesOrderLineId !== undefined &&
+          input.salesOrderLineId !== issue?.sales_order_line_id
+        )
+          fail('WARRANTY_PROVENANCE_MISMATCH', 'Dòng đơn không khớp serial đã xuất.', 409)
+        const salesLine = salesOrderLineId
+          ? requireRecord('sales_order_lines', tenantId, salesOrderLineId, 'Dòng đơn bán')
+          : null
+        if (salesLine) {
+          const order = requireRecord('sales_orders', tenantId, salesLine.sales_order_id, 'Đơn bán')
+          const product = requireRecord('inventory_skus', tenantId, salesLine.sku_id, 'SKU')
+          if (order.status !== 'fulfilled')
+            fail(
+              'WARRANTY_ORDER_NOT_FULFILLED',
+              'Chỉ tiếp nhận bảo hành cho đơn đã xuất hàng.',
+              409,
+            )
+          if (!serial && product.serial_tracked)
+            fail('SERIAL_REQUIRED', 'SKU này cần tiếp nhận bảo hành theo serial.')
+          if (serial && !product.serial_tracked)
+            fail('SERIAL_NOT_TRACKED', 'Dòng đơn này không theo dõi bảo hành bằng serial.')
+          if (serial && product.id !== serial.sku_id)
+            fail('WARRANTY_PROVENANCE_MISMATCH', 'Serial không thuộc SKU trên dòng đơn bán.', 409)
+        } else if (!serial)
+          fail(
+            'WARRANTY_PROVENANCE_REQUIRED',
+            'Chọn serial hoặc dòng đơn bán để tra cứu cam kết bảo hành.',
+            409,
+          )
+        const quantity = integer(input.quantity ?? 1, 'Số lượng bảo hành', 1, 1000000)
+        if (serial && quantity !== 1)
+          fail('INVALID_SERIAL_QUANTITY', 'Hồ sơ bảo hành serial chỉ được ghi nhận 1 thiết bị.')
         const entityId = id()
         const stamp = now()
+        const warrantyEndsAt = salesLine?.customer_warranty_ends_at ?? null
         const warrantyValidAtIntake =
-          issue.warranty_ends_at !== null && issue.warranty_ends_at >= stamp ? 1 : 0
+          salesLine?.customer_warranty_status === 'active' &&
+          salesLine.customer_warranty_started_at <= stamp &&
+          warrantyEndsAt !== null
+            ? warrantyEndsAt >= stamp
+              ? 1
+              : 0
+            : null
+        const reconciliationStatus =
+          warrantyValidAtIntake === null ? 'pending_reconciliation' : 'verified'
         const history = [
           {
             status: 'received',
@@ -344,10 +265,16 @@ export function createInventoryCountsWarrantyQuality(helpers) {
           },
         ]
         run(
-          'INSERT INTO warranties(id,tenant_id,serial_id,customer_name,issue,history_json,created_at,updated_at,received_from_customer_at,warranty_valid_at_intake,warranty_ends_at,source_issue_document_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+          `INSERT INTO warranties(
+            id,tenant_id,serial_id,sales_order_line_id,quantity,customer_name,issue,history_json,
+            created_at,updated_at,received_from_customer_at,warranty_valid_at_intake,
+            warranty_ends_at,source_issue_document_id,reconciliation_status
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           entityId,
           tenantId,
-          serial.id,
+          serial?.id ?? null,
+          salesLine?.id ?? null,
+          quantity,
           text(input.customerName, 'Tên khách hàng', 1, 200),
           history[0].note,
           JSON.stringify(history),
@@ -355,8 +282,9 @@ export function createInventoryCountsWarrantyQuality(helpers) {
           stamp,
           stamp,
           warrantyValidAtIntake,
-          issue.warranty_ends_at,
-          issue.document_id,
+          warrantyEndsAt,
+          issue?.document_id ?? null,
+          reconciliationStatus,
         )
         return { id: entityId }
       }

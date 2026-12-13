@@ -39,36 +39,6 @@ function fixture() {
   const business = createBusiness(db, {
     inventory: createInventory(db),
     now: () => new Date(timestamp),
-    telegramTokenForActor: () => '12345:fixture',
-    telegramFetch: async () =>
-      new Response(
-        JSON.stringify({
-          ok: true,
-          result: [
-            {
-              update_id: 1,
-              message: {
-                message_id: 1,
-                date: 1796083200,
-                chat: { id: 101, type: 'private' },
-                from: { id: 101, first_name: 'Telegram Customer' },
-                text: 'First incoming message',
-              },
-            },
-            {
-              update_id: 2,
-              message: {
-                message_id: 2,
-                date: 1796083201,
-                chat: { id: 102, type: 'private' },
-                from: { id: 102, first_name: 'Second Customer' },
-                text: 'Second incoming message',
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
   })
   const distribution = createChannelDistributionService(db, {
     now: () => new Date(timestamp),
@@ -81,30 +51,8 @@ afterEach(() => {
 })
 
 describe('channel distribution message connectors', () => {
-  it('auto-assigns Telegram and TikTok Shop inbound conversations in rotation', async () => {
+  it('auto-assigns TikTok Shop inbound conversations in rotation', async () => {
     const { db, owner, lead, business, distribution } = fixture()
-    db.prepare(
-      `INSERT INTO channel_connections(
-        id,tenant_id,channel,telegram_bot_id,account_name,status,created_at,updated_at
-      ) VALUES('telegram-a','tenant-a','telegram',12345,'Telegram Bot','connected',?,?)`,
-    ).run(timestamp, timestamp)
-
-    distribution.updateConnectionSettings(owner, 'telegram-a', {
-      categories: [],
-      leaderIds: ['lead-a'],
-    })
-    distribution.distribute(lead, 'telegram-a', { saleIds: ['sale-a', 'sale-b'] })
-    await business.syncConnection(owner, 'telegram-a', 'telegram-sync-1')
-    expect(
-      db
-        .prepare(
-          `SELECT assignee_id FROM conversations
-           WHERE tenant_id=? AND connection_id=? ORDER BY external_id`,
-        )
-        .all('tenant-a', 'telegram-a')
-        .map((row) => row.assignee_id),
-    ).toEqual(['sale-a', 'sale-b'])
-
     business.importTikTokShopMessages(owner, 'shop-a', [])
     const tiktokConnection = db
       .prepare("SELECT id FROM channel_connections WHERE tenant_id=? AND channel='tiktok'")

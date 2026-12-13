@@ -105,7 +105,7 @@ describe('Business overview integration', () => {
       'aria-current',
       'page',
     )
-    expect(document.title).toBe('Dashboard · SmartSales Suite')
+    expect(document.title).toBe('Dashboard · Ommi-X')
     await user.click(screen.getByRole('button', { name: 'Tiếng Việt' }))
     await findMain('Tổng quan kinh doanh')
     expect(screen.getByRole('heading', { name: /^Tổng quan/, level: 1 })).toBeInTheDocument()
@@ -113,7 +113,7 @@ describe('Business overview integration', () => {
       'aria-current',
       'page',
     )
-    expect(document.title).toBe('Tổng quan · SmartSales Suite')
+    expect(document.title).toBe('Tổng quan · Ommi-X')
   })
 
   it('opens the mobile overview navigation and uses the existing create-order form', async () => {

@@ -306,10 +306,7 @@ export function createInboxAssistant(
             result.escalatedCount += 1
             continue
           }
-          if (
-            conversation.channel !== 'telegram' &&
-            !(conversation.channel === 'messenger' && facebookMessenger)
-          )
+          if (conversation.channel !== 'messenger' || !facebookMessenger)
             fail(
               503,
               'CHANNEL_NOT_CONNECTED',
@@ -320,7 +317,7 @@ export function createInboxAssistant(
             actor,
             conversation.id,
             { text: generated.reply },
-            conversation.channel === 'messenger' ? facebookMessenger : undefined,
+            facebookMessenger,
           )
           repository.completeJob(actor.tenantId, job.id, timestamp())
           repository.recordEvent(

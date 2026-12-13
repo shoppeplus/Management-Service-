@@ -40,4 +40,66 @@ describe('inbox snapshot cursor', () => {
     })
     db.close()
   })
+
+  it('omits legacy Telegram records from the current Inbox API snapshot without deleting them', () => {
+    const connectionRows = [
+      {
+        id: 'legacy-telegram',
+        channel: 'telegram',
+        account_name: 'Old bot',
+        status: 'disconnected',
+        last_synced_at: null,
+        detail: null,
+      },
+      {
+        id: 'messenger-page',
+        channel: 'messenger',
+        account_name: 'Current page',
+        status: 'connected',
+        last_synced_at: null,
+        detail: null,
+      },
+    ]
+    const conversationRows = ['telegram', 'messenger'].map((channel) => ({
+      id: `${channel}-conversation`,
+      customer_id: `${channel}-customer`,
+      channel,
+      status: 'open',
+      priority: 'normal',
+      assignee_id: null,
+      team_id: null,
+      subject: `${channel} chat`,
+      unread: 0,
+      last_message_at: '2026-12-01T00:00:00.000Z',
+      due_at: '2026-12-02T00:00:00.000Z',
+      source_url: null,
+      connection_id: `${channel}-connection`,
+      external_id: `${channel}-external`,
+      shop_id: null,
+      tags_json: '[]',
+      mentioned: 0,
+      bot: 0,
+    }))
+    const { inboxSnapshot } = createInboxSnapshot({
+      requirePermission: () => {},
+      getCategoryScope: () => ({ isTenantWide: true, connectionIds: new Set() }),
+      stamp: () => '2026-12-01T00:00:00.000Z',
+      get: () => null,
+      all: (sql) => {
+        if (sql.includes('FROM channel_connections')) return connectionRows
+        if (sql.includes('FROM conversations')) return conversationRows
+        return []
+      },
+      conversationIsInScope: () => true,
+      tenantClassificationSettings: () => ({ newCustomerWindowDays: 14 }),
+      customerView: (customer) => customer,
+    })
+
+    const snapshot = inboxSnapshot({ tenantId: 'tenant-a' })
+
+    expect(snapshot.connections.map((item) => item.channel)).toEqual(['messenger'])
+    expect(snapshot.conversations.map((item) => item.channel)).toEqual(['messenger'])
+    expect(connectionRows).toHaveLength(2)
+    expect(conversationRows).toHaveLength(2)
+  })
 })

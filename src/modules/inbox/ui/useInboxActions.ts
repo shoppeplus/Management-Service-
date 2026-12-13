@@ -140,12 +140,7 @@ export function useInboxActions({
         ? 'Đã thêm ghi chú nội bộ.'
         : mode === 'demo'
           ? 'Đã gửi tin nhắn Demo trong trình duyệt.'
-          : selected?.channel === 'telegram'
-            ? translate(
-                'Telegram đã xác nhận gửi tin nhắn.',
-                'Telegram confirmed the message was sent.',
-              )
-            : 'API đã tiếp nhận tin nhắn.',
+          : 'API đã tiếp nhận tin nhắn.',
     )
   }
   const updateAssistantSettings = async (

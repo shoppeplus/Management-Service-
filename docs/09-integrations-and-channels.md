@@ -2,7 +2,7 @@
 
 ## 1. Tổng quan chức năng
 
-Quản lý kết nối bảo mật với các nền tảng bên ngoài (**TikTok Shop**, **Shopee**, **Lazada**, **Telegram**, **Gemini AI**, và nền tảng **Facebook Messenger**):
+Quản lý kết nối bảo mật với các nền tảng bên ngoài (**TikTok Shop**, **Shopee**, **Lazada**, **Gemini AI**, và nền tảng **Facebook Messenger**):
 
 - Mã hóa 100% API Key / OAuth Token phía máy chủ bằng **AES-256-GCM** kèm AAD theo `tenantId:provider`.
 - Hỗ trợ luồng **TikTok Shop OAuth đa shop**, đồng bộ danh mục sản phẩm, ánh xạ SKU sàn ↔ SKU nội bộ, đồng bộ đơn hàng về kho, gắn danh mục và phân công nhân sự phụ trách từng shop.
@@ -33,7 +33,7 @@ flowchart TD
   end
 
   subgraph EXT["External Platforms & SQLite WAL"]
-    PLAT["TikTok Shop API / Shopee / Lazada / Telegram / Gemini / Facebook Graph"]
+    PLAT["TikTok Shop API / Shopee / Lazada / Gemini / Facebook Graph"]
     DB[("SQLite: integration_credentials, oauth_states, tiktokshop_shop_registry, tiktokshop_catalog_skus, tiktokshop_order_imports, facebook_pages")]
   end
 
@@ -51,12 +51,14 @@ flowchart TD
 
 ## 3. Thành phần tham gia
 
-| Tầng                 | File chính                                                                                                                                  | Trách nhiệm                                                                                               |
-| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------- |
-| **Frontend UI**      | `src/components/IntegrationSettingsPanel.tsx`, `TikTokShop*Manager.tsx`, `ChannelConnections.tsx`, `navigation/ChannelBar.tsx`              | Kết nối Facebook Messenger/Telegram, lọc các kênh live đã hỗ trợ, cấu hình TikTok Shop và đồng bộ dữ liệu |
-| **Frontend Service** | `src/modules/settings/service.ts`                                                                                                           | Gọi REST API cấu hình tích hợp và quản lý shop                                                            |
-| **Backend Routes**   | `server/http.mjs`, `server/modules/integrations/integrations.routes.mjs`, `server/modules/facebook-messenger/facebook-messenger.routes.mjs` | OAuth callback TikTok/Facebook an toàn, giới hạn `postMessage` origin và route TikTok Shop/Facebook       |
-| **Backend Services** | `server/modules/integrations/{service,repository,order-import,schema}.mjs`, `server/modules/facebook-messenger/*`                           | Mã hóa AES-256-GCM, kiểm tra kết nối, đồng bộ sản phẩm/đơn/tin nhắn và xác thực webhook                   |
+| Tầng            | File chính                                                                                                                     | Trách nhiệm                                                                                      |
+| :-------------- | :----------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| **Frontend UI** | `src/components/IntegrationSettingsPanel.tsx`, `TikTokShop*Manager.tsx`, `ChannelConnections.tsx`, `navigation/ChannelBar.tsx` | Kết nối Facebook Messenger, lọc các kênh live đã hỗ trợ, cấu hình TikTok Shop và đồng bộ dữ liệu |
+
+Các bản ghi và dữ liệu hội thoại Telegram được lưu từ phiên bản trước vẫn được giữ nguyên; ứng dụng hiện không còn hỗ trợ kết nối, đồng bộ hoặc gửi tin qua Telegram.
+| **Frontend Service** | `src/modules/settings/service.ts` | Gọi REST API cấu hình tích hợp và quản lý shop |
+| **Backend Routes** | `server/http.mjs`, `server/modules/integrations/integrations.routes.mjs`, `server/modules/facebook-messenger/facebook-messenger.routes.mjs` | OAuth callback TikTok/Facebook an toàn, giới hạn `postMessage` origin và route TikTok Shop/Facebook |
+| **Backend Services** | `server/modules/integrations/{service,repository,order-import,schema}.mjs`, `server/modules/facebook-messenger/*` | Mã hóa AES-256-GCM, kiểm tra kết nối, đồng bộ sản phẩm/đơn/tin nhắn và xác thực webhook |
 
 ## 4. Hợp đồng API chính
 

@@ -9,7 +9,6 @@ export type CredentialProvider = Exclude<IntegrationProvider, 'tiktok'>
 export type CredentialDrafts = {
   geminiKey: string
   geminiModel: string
-  telegramToken: string
   shopee: MarketplaceDraft
   lazada: MarketplaceDraft
   tiktokshop: MarketplaceDraft

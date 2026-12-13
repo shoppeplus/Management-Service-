@@ -317,19 +317,6 @@
 .integration-tiktokshop-accounts small {
   overflow-wrap: anywhere;
 }
-.integration-telegram-layout {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: stretch;
-  gap: 8px;
-}
-.integration-telegram-layout > .integration-channel-grid {
-  align-content: stretch;
-}
-.integration-telegram-layout .integration-channel-row {
-  height: 100%;
-  align-content: space-between;
-}
 .integration-marketplace-heading {
   display: flex;
   align-items: flex-start;
@@ -441,19 +428,6 @@
   border-color: #e9e7ef;
   background: #faf9fc;
   color: #9996a5;
-}
-.integration-telegram-card {
-  margin-bottom: 0;
-}
-.integration-telegram-card .integration-credential-actions {
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-.integration-telegram-card .integration-credential-actions .button {
-  min-width: 0;
-  min-height: 32px;
-  padding: 6px 8px;
-  font-size: 9px;
 }
 .integration-provider-row,
 .integration-channel-row {
@@ -620,12 +594,6 @@
   .integration-provider-grid,
   .integration-channel-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .integration-telegram-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .integration-telegram-card .integration-credential-actions {
-    flex-wrap: wrap;
   }
   .integration-credential-grid {
     grid-template-columns: minmax(0, 1fr);

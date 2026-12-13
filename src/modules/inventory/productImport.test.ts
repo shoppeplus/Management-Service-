@@ -34,19 +34,14 @@ describe('parseProductCsv', () => {
   })
 
   it('creates and reads a native XLSX workbook with opening stock', () => {
-    const workbook = createProductXlsxTemplate([
-      ['XLSX-01', 'Đèn bàn', 'Cái', 'Điện', '100000', '2', '50000'],
-    ])
-    expect(parseProductXlsx(workbook)).toEqual([
-      {
-        sku: 'XLSX-01',
-        name: 'Đèn bàn',
-        unit: 'Cái',
-        category: 'Điện',
-        price: 100000,
-        quantity: 2,
-        cost: 50000,
-      },
-    ])
+    const workbook = createProductXlsxTemplate()
+    const rows = parseProductXlsx(workbook)
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toMatchObject({
+      sku: 'DEMO-001',
+      name: 'Sản phẩm mẫu 1',
+      quantity: 10,
+      cost: 150000,
+    })
   })
 })

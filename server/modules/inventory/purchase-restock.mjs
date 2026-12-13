@@ -6,6 +6,7 @@ export function createInventoryPurchaseRestock(helpers) {
     keys,
     text,
     integer,
+    dateTime,
     now,
     id,
     requireRecord,
@@ -299,7 +300,7 @@ export function createInventoryPurchaseRestock(helpers) {
         const seen = new Set()
         const staged = []
         for (const line of input.lines) {
-          keys(line, ['purchaseOrderLineId', 'quantity', 'serialNumbers'])
+          keys(line, ['purchaseOrderLineId', 'quantity', 'serialNumbers', 'supplierWarrantyEndsAt'])
           const poLine = requireRecord(
             'purchase_order_lines',
             tenantId,
@@ -324,7 +325,15 @@ export function createInventoryPurchaseRestock(helpers) {
             fail('SERIAL_DISABLED', 'SKU này không được cấu hình quản lý serial.')
           if (new Set(cleaned).size !== cleaned.length)
             fail('DUPLICATE_SERIAL', 'Serial bị trùng trong phiếu nhận.')
-          staged.push({ poLine, quantity, serialNumbers: cleaned })
+          staged.push({
+            poLine,
+            quantity,
+            serialNumbers: cleaned,
+            supplierWarrantyEndsAt: dateTime(
+              line.supplierWarrantyEndsAt,
+              'Hạn bảo hành nhà cung cấp',
+            ),
+          })
         }
         const receiptId = id()
         const number = `PN-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${receiptId.slice(0, 8).toUpperCase()}`
@@ -347,10 +356,10 @@ export function createInventoryPurchaseRestock(helpers) {
           order.id,
           receiptId,
         )
-        for (const { poLine, quantity, serialNumbers } of staged) {
+        for (const { poLine, quantity, serialNumbers, supplierWarrantyEndsAt } of staged) {
           const documentLineId = id()
           run(
-            'INSERT INTO stock_document_lines(id,tenant_id,document_id,sku_id,location_id,quantity,unit_cost,serial_numbers_json) VALUES (?,?,?,?,?,?,?,?)',
+            'INSERT INTO stock_document_lines(id,tenant_id,document_id,sku_id,location_id,quantity,unit_cost,serial_numbers_json,supplier_warranty_ends_at) VALUES (?,?,?,?,?,?,?,?,?)',
             documentLineId,
             tenantId,
             receiptId,
@@ -359,6 +368,7 @@ export function createInventoryPurchaseRestock(helpers) {
             quantity,
             poLine.unit_cost,
             JSON.stringify(serialNumbers),
+            supplierWarrantyEndsAt,
           )
           run(
             'INSERT INTO purchase_receipt_lines(tenant_id,document_line_id,purchase_order_line_id) VALUES (?,?,?)',

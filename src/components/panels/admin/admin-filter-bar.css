@@ -28,7 +28,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #858193;
+  color: var(--secondary-text);
 }
 .admin-page .dashboard-metrics {
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -46,7 +46,6 @@
 .admin-kpi-card:hover {
   border-color: #d7d1ea;
   box-shadow: 0 8px 18px rgb(70 64 93 / 7%);
-  transform: translateY(-1px);
 }
 .admin-kpi-footer {
   display: flex;
@@ -59,11 +58,9 @@
 }
 .admin-kpi-comparison {
   min-width: 0;
-  overflow: hidden;
-  font-size: 9px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .admin-sparkline {
   width: 64px;
@@ -157,7 +154,6 @@
 .admin-department-card:hover {
   border-color: #d7d1ea;
   box-shadow: 0 8px 18px rgb(70 64 93 / 7%);
-  transform: translateY(-1px);
 }
 .admin-department-card > header {
   display: flex;

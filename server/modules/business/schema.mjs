@@ -103,7 +103,6 @@ export const customerProfilePatchSchema = z
         'whatsapp',
         'instagram',
         'messenger',
-        'telegram',
         'livechat',
         'email',
         'referral',

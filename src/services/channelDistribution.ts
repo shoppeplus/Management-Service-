@@ -7,7 +7,7 @@ export interface DistributionPerson {
 
 interface ChannelBase {
   id: string
-  channel: 'messenger' | 'telegram' | 'tiktok' | 'shopee' | 'lazada'
+  channel: 'messenger' | 'tiktok' | 'shopee' | 'lazada'
   accountName: string
   categories: string[]
 }
@@ -60,7 +60,7 @@ const isStringList = (value: unknown): value is string[] =>
 const isPerson = (value: unknown): value is DistributionPerson =>
   isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string'
 
-const channelTypes = ['messenger', 'telegram', 'tiktok', 'shopee', 'lazada']
+const channelTypes = ['messenger', 'tiktok', 'shopee', 'lazada']
 
 const isChannelBase = (value: unknown): value is ChannelBase =>
   isRecord(value) &&

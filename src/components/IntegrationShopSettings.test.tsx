@@ -16,7 +16,6 @@ describe('Integration settings', () => {
       encryptionKeyConfigured: true,
       providers: {
         gemini: { configured: false, source: 'server', model: 'gemini-3.8-flash' },
-        telegram: { configured: false, source: 'server' },
         shopee: { configured: false, source: 'server' },
         lazada: { configured: false, source: 'server' },
         tiktok: { configured: false, source: 'server' },
@@ -55,7 +54,6 @@ describe('Integration settings', () => {
       encryptionKeyConfigured: true,
       providers: {
         gemini: { configured: false, source: 'server', model: 'gemini-3.8-flash' },
-        telegram: { configured: false, source: 'server' },
         shopee: { configured: false, source: 'server' },
         lazada: { configured: false, source: 'server' },
         tiktok: { configured: false, source: 'server' },
@@ -104,7 +102,6 @@ describe('Integration settings', () => {
       encryptionKeyConfigured: true,
       providers: {
         gemini: { configured: false, source: 'server', model: 'gemini-3.8-flash' },
-        telegram: { configured: false, source: 'server' },
         shopee: { configured: false, source: 'server' },
         lazada: { configured: false, source: 'server' },
         tiktok: { configured: false, source: 'server' },
@@ -151,7 +148,6 @@ describe('Integration settings', () => {
       encryptionKeyConfigured: true,
       providers: {
         gemini: { configured: false, source: 'server', model: 'gemini-3.8-flash' },
-        telegram: { configured: false, source: 'server' },
         shopee: { configured: false, source: 'server' },
         lazada: { configured: false, source: 'server' },
         tiktok: { configured: false, source: 'server' },
@@ -190,7 +186,6 @@ describe('Integration settings', () => {
       encryptionKeyConfigured: true,
       providers: {
         gemini: { configured: false, source: 'server', model: 'gemini-3.8-flash' },
-        telegram: { configured: false, source: 'server' },
         shopee: { configured: false, source: 'server' },
         lazada: { configured: false, source: 'server' },
         tiktok: { configured: false, source: 'server' },

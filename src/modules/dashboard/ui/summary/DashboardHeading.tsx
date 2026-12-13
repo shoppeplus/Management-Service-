@@ -6,22 +6,7 @@ export function DashboardHeading({ model }: { model: DashboardPageViewState }) {
   const { busy, t, access, refreshing, reload } = model
   return (
     <header className="dashboard-heading">
-      <div>
-        <span className="dashboard-eyebrow">
-          <span />
-          {t('KHÔNG GIAN KINH DOANH', 'BUSINESS WORKSPACE')}
-        </span>
-        <h1>
-          {t('Tổng quan', 'Overview')}
-          <span className="dashboard-heading-dot">.</span>
-        </h1>
-        <p>
-          {t(
-            'Một góc nhìn rõ ràng để bắt đầu ngày làm việc.',
-            'A clear view of your business, ready for the day ahead.',
-          )}
-        </p>
-      </div>
+      <h1>{t('Tổng quan', 'Overview')}</h1>
       <div className="dashboard-heading-actions">
         <button
           type="button"

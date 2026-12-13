@@ -72,7 +72,7 @@ export default function InventoryAuthPage() {
   }, [checkSession])
 
   useEffect(() => {
-    document.title = `${mode === 'register' ? t('Đăng ký', 'Register') : t('Đăng nhập', 'Sign in')} · SmartSales Suite`
+    document.title = `${mode === 'register' ? t('Đăng ký', 'Register') : t('Đăng nhập', 'Sign in')} · Ommi-X`
   }, [mode, t])
 
   const authenticate = async (action: () => Promise<void>) => {
@@ -105,10 +105,7 @@ export default function InventoryAuthPage() {
   }
 
   return (
-    <main
-      className="inventory-auth-page"
-      aria-label={t('Tài khoản SmartSales', 'SmartSales account')}
-    >
+    <main className="inventory-auth-page" aria-label={t('Tài khoản Ommi-X', 'Ommi-X account')}>
       <div className="inventory-auth-content">
         {error && (
           <div className="inv-error" role="alert">

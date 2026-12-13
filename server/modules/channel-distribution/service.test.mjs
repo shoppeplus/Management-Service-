@@ -46,7 +46,7 @@ function fixture() {
   db.prepare(
     `INSERT INTO channel_connections(
       id,tenant_id,channel,account_name,status,created_at,updated_at
-    ) VALUES('connection-a','tenant-a','telegram','Telegram A','connected',?,?)`,
+    ) VALUES('connection-a','tenant-a','messenger','Messenger A','connected',?,?)`,
   ).run(timestamp, timestamp)
 
   const owner = { tenantId: 'tenant-a', userId: 'owner-a', role: 'owner' }
@@ -70,7 +70,7 @@ function addConversation(db, id, tenantId, connectionId, assigneeId = null) {
     `INSERT INTO conversations(
       id,tenant_id,customer_id,channel,connection_id,status,assignee_id,subject,
       last_message_at,due_at,created_at,updated_at
-    ) VALUES(?,?,?,'telegram',?,'open',?,'New conversation',?,?,?,?)`,
+    ) VALUES(?,?,?,'messenger',?,'open',?,'New conversation',?,?,?,?)`,
   ).run(
     id,
     tenantId,

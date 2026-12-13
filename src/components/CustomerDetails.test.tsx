@@ -26,7 +26,7 @@ const customer: Customer = {
 const conversation: Conversation = {
   id: 'conv-001',
   customerId: customer.id,
-  channel: 'telegram',
+  channel: 'messenger',
   status: 'open',
   priority: 'normal',
   assigneeId: 'agent-1',

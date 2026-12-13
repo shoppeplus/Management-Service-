@@ -6,6 +6,7 @@ import { I18nContext } from '../i18n/context'
 import { integrationSettingsService } from '../services/integrationSettings'
 import { facebookMessengerService } from '../services/facebookMessenger'
 import { inboxService } from '../services/inboxService'
+import { ChannelIcon } from './shared'
 import ChannelConnections from './ChannelConnections'
 
 vi.mock('../services/facebookMessenger', () => ({
@@ -39,7 +40,27 @@ afterEach(() => {
 })
 
 describe('Channel connections', () => {
-  it('shows Telegram connect and sync guidance in the live connections modal', async () => {
+  it('renders the Messenger brand mark instead of a generic chat icon', () => {
+    render(
+      <I18nContext.Provider
+        value={{
+          locale: 'en',
+          setLocale: vi.fn(),
+          t: (_vi, en) => en,
+          label: (name) => name,
+        }}
+      >
+        <ChannelIcon channel="messenger" size={20} />
+      </I18nContext.Provider>,
+    )
+
+    const icon = screen.getByLabelText('Messenger')
+    expect(icon.querySelector('svg')).toHaveAttribute('viewBox', '0 0 24 24')
+    expect(icon.querySelectorAll('svg path')).toHaveLength(2)
+    expect(icon.querySelector('.messenger-bolt')).not.toBeInTheDocument()
+  })
+
+  it('does not offer Telegram when opening the live connections modal', async () => {
     vi.mocked(inboxService.listConnections).mockResolvedValue([])
 
     render(
@@ -55,11 +76,9 @@ describe('Channel connections', () => {
       </I18nContext.Provider>,
     )
 
-    expect(await screen.findByText('No Telegram bot connected.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Connect Telegram bot' })).toBeInTheDocument()
-    expect(
-      screen.getByText(/Enter and test the token in Integration Settings first/i),
-    ).toBeInTheDocument()
+    await screen.findByRole('button', { name: 'Connect Facebook Page' })
+    expect(screen.queryByText('Telegram Bot')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Connect Telegram bot' })).not.toBeInTheDocument()
   })
 
   it('offers Facebook Page OAuth in live mode', async () => {

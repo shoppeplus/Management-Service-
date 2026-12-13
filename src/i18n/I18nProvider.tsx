@@ -27,7 +27,7 @@ export default function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = locale
     const name =
       OPERATIONS_MODULES.find((module) => pathname.startsWith(module.path))?.name || 'Inbox'
-    document.title = `${locale === 'vi' ? labels[name] || name : name} · SmartSales Suite`
+    document.title = `${locale === 'vi' ? labels[name] || name : name} · Ommi-X`
   }, [locale, pathname])
   const value = useMemo(
     () => ({

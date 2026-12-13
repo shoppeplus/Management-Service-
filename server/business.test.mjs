@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createBusiness } from './modules/business/service.mjs'
 import { openDatabase } from './database.mjs'
@@ -329,6 +329,7 @@ describe('SQLite business data', () => {
       membership: 'Standard',
       location: '',
     })
+
     const now = new Date().toISOString()
     db.prepare(
       `INSERT INTO conversations(
@@ -370,6 +371,80 @@ describe('SQLite business data', () => {
     expect(commented.tickets[0].comments).toHaveLength(1)
   })
 
+  it('keeps Facebook messages visible as pending and failed until provider delivery is confirmed', async () => {
+    const { db, actor, business } = fixture()
+    const customer = business.createCustomer(actor, {
+      name: 'Messenger customer',
+      phone: '',
+      email: '',
+      company: '',
+      membership: 'Standard',
+      location: '',
+    })
+    const timestamp = new Date().toISOString()
+    const pageId = '1234567890'
+    const recipientId = '9876543210'
+    const connectionId = `fbm-${createHash('sha256')
+      .update(`${actor.tenantId}:${pageId}`)
+      .digest('hex')
+      .slice(0, 32)}`
+    db.prepare(
+      `INSERT INTO channel_connections(id,tenant_id,channel,account_name,status,created_at,updated_at)
+       VALUES(?,?,'messenger','Test page','connected',?,?)`,
+    ).run(connectionId, actor.tenantId, timestamp, timestamp)
+    db.prepare(
+      `INSERT INTO conversations(
+        id,tenant_id,customer_id,channel,connection_id,external_id,subject,
+        last_message_at,due_at,created_at,updated_at
+      ) VALUES('messenger-conversation',?,?,'messenger',?,?,'Question',?,?,?,?)`,
+    ).run(
+      actor.tenantId,
+      customer.id,
+      connectionId,
+      `${pageId}:${recipientId}`,
+      timestamp,
+      timestamp,
+      timestamp,
+      timestamp,
+    )
+
+    let confirmSend
+    const sending = business.sendMessage(
+      actor,
+      'messenger-conversation',
+      { type: 'outgoing', text: 'Hello' },
+      'human',
+      { sendMessage: () => new Promise((resolve) => (confirmSend = resolve)) },
+    )
+    expect(
+      business
+        .inbox(actor)
+        .conversations.find((conversation) => conversation.id === 'messenger-conversation')
+        .messages[0],
+    ).toMatchObject({ text: 'Hello', deliveryStatus: 'pending' })
+
+    confirmSend({ messageId: 'facebook-message-1', sentAt: timestamp })
+    await sending
+    let messages = business
+      .inbox(actor)
+      .conversations.find((conversation) => conversation.id === 'messenger-conversation').messages
+    expect(messages[0]).toMatchObject({ text: 'Hello', deliveryStatus: 'sent' })
+
+    await expect(
+      business.sendMessage(
+        actor,
+        'messenger-conversation',
+        { type: 'outgoing', text: 'Try again' },
+        'human',
+        { sendMessage: async () => Promise.reject(new Error('provider unavailable')) },
+      ),
+    ).rejects.toThrow('provider unavailable')
+    messages = business
+      .inbox(actor)
+      .conversations.find((conversation) => conversation.id === 'messenger-conversation').messages
+    expect(messages[1]).toMatchObject({ text: 'Try again', deliveryStatus: 'failed' })
+  })
+
   it('requires explicit manual logistics and records shipment progress without marking payment paid', () => {
     const { actor, business, warehouseId, skuId } = fixture()
     const customer = business.createCustomer(actor, {
@@ -409,6 +484,146 @@ describe('SQLite business data', () => {
     expect(moving.orders[0].status).toBe('shipped')
     expect(moving.orders[0].paymentStatus).toBe('unpaid')
     expect(moving.shipments[0].events).toHaveLength(2)
+  })
+
+  it('snapshots customer warranty months on sale and starts coverage on a recorded delivery date', () => {
+    const { db, actor, business, inventory, warehouseId, skuId } = fixture()
+    const actualDeliveredAt = new Date(Date.now() - 86400000).toISOString()
+    const supplierWarrantyEndsAt = new Date(Date.now() + 2 * 365 * 86400000).toISOString()
+    db.prepare(
+      'UPDATE stock_lots SET supplier_warranty_ends_at=? WHERE tenant_id=? AND sku_id=?',
+    ).run(supplierWarrantyEndsAt, actor.tenantId, skuId)
+    inventory.command(actor, 'sku.update', { id: skuId, warrantyMonths: 12 }, randomUUID())
+    const customer = business.createCustomer(actor, {
+      name: 'Warranty Customer',
+      phone: '0903456788',
+      email: '',
+      company: '',
+      membership: 'Standard',
+      location: 'Hanoi',
+    })
+    const orderId = business.createOrder(actor, {
+      customerId: customer.id,
+      warehouseId,
+      items: [{ productId: skuId, quantity: 1, customerWarrantyMonths: 18 }],
+      discount: 0,
+      shippingFee: 0,
+      paymentMethod: 'cod',
+      shippingAddress: '12 Cầu Giấy, Hà Nội',
+      recipientName: customer.name,
+      recipientPhone: customer.phone,
+      note: '',
+    }).orders[0].id
+    inventory.command(actor, 'sku.update', { id: skuId, warrantyMonths: 6 }, randomUUID())
+    const line = db
+      .prepare(
+        'SELECT id,customer_warranty_months FROM sales_order_lines WHERE tenant_id=? AND sales_order_id=?',
+      )
+      .get(actor.tenantId, orderId)
+    expect(line.customer_warranty_months).toBe(18)
+
+    business.changeOrderStatus(actor, orderId, { status: 'confirmed' })
+    business.changeOrderStatus(actor, orderId, { status: 'packing' })
+    const shipment = business.createShipment(actor, { orderId, carrierId: 'manual' }).shipments[0]
+    business.advanceShipment(actor, shipment.id, { status: 'in_transit' })
+    expect(() =>
+      business.advanceShipment(actor, shipment.id, {
+        status: 'delivered',
+        actualDeliveredAt: '2999-01-15',
+      }),
+    ).toThrow(/không ở tương lai/)
+    business.advanceShipment(actor, shipment.id, {
+      status: 'delivered',
+      actualDeliveredAt,
+    })
+
+    expect(
+      db
+        .prepare(
+          'SELECT customer_warranty_started_at,customer_warranty_ends_at,customer_warranty_status FROM sales_order_lines WHERE tenant_id=? AND id=?',
+        )
+        .get(actor.tenantId, line.id),
+    ).toEqual({
+      customer_warranty_started_at: actualDeliveredAt,
+      customer_warranty_ends_at: supplierWarrantyEndsAt,
+      customer_warranty_status: 'active',
+    })
+    const warrantyId = inventory.command(
+      actor,
+      'warranty.create',
+      {
+        salesOrderLineId: line.id,
+        quantity: 1,
+        customerName: customer.name,
+        issue: 'Thiết bị không hoạt động',
+      },
+      randomUUID(),
+    ).result.id
+    expect(
+      db
+        .prepare(
+          'SELECT serial_id,sales_order_line_id,quantity,warranty_valid_at_intake,warranty_ends_at,reconciliation_status FROM warranties WHERE tenant_id=? AND id=?',
+        )
+        .get(actor.tenantId, warrantyId),
+    ).toEqual({
+      serial_id: null,
+      sales_order_line_id: line.id,
+      quantity: 1,
+      warranty_valid_at_intake: 1,
+      warranty_ends_at: supplierWarrantyEndsAt,
+      reconciliation_status: 'verified',
+    })
+
+    const pendingOrderId = business.createOrder(actor, {
+      customerId: customer.id,
+      warehouseId,
+      items: [{ productId: skuId, quantity: 1 }],
+      discount: 0,
+      shippingFee: 0,
+      paymentMethod: 'cod',
+      shippingAddress: '12 Cầu Giấy, Hà Nội',
+      recipientName: customer.name,
+      recipientPhone: customer.phone,
+      note: '',
+    }).orders[0].id
+    business.changeOrderStatus(actor, pendingOrderId, { status: 'confirmed' })
+    business.changeOrderStatus(actor, pendingOrderId, { status: 'packing' })
+    const pendingShipment = business.createShipment(actor, {
+      orderId: pendingOrderId,
+      carrierId: 'manual',
+    }).shipments[0]
+    business.advanceShipment(actor, pendingShipment.id, { status: 'in_transit' })
+    business.advanceShipment(actor, pendingShipment.id, { status: 'delivered' })
+    const pendingLine = db
+      .prepare(
+        'SELECT id,customer_warranty_started_at,customer_warranty_ends_at,customer_warranty_status FROM sales_order_lines WHERE tenant_id=? AND sales_order_id=?',
+      )
+      .get(actor.tenantId, pendingOrderId)
+    expect(pendingLine).toMatchObject({
+      customer_warranty_started_at: null,
+      customer_warranty_ends_at: null,
+      customer_warranty_status: 'reconciliation_required',
+    })
+    const pendingWarrantyId = inventory.command(
+      actor,
+      'warranty.create',
+      {
+        salesOrderLineId: pendingLine.id,
+        customerName: customer.name,
+        issue: 'Công tắc chập chờn',
+      },
+      randomUUID(),
+    ).result.id
+    expect(
+      db
+        .prepare(
+          'SELECT warranty_valid_at_intake,reconciliation_status FROM warranties WHERE tenant_id=? AND id=?',
+        )
+        .get(actor.tenantId, pendingWarrantyId),
+    ).toEqual({
+      warranty_valid_at_intake: null,
+      reconciliation_status: 'pending_reconciliation',
+    })
   })
 
   it('keeps customer data tenant-scoped and rejects duplicate normalized phone numbers', () => {

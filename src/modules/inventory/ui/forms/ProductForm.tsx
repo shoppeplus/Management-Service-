@@ -1,5 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { OpeningStockFields } from './OpeningStockFields'
+import { CatalogCategorySelect } from '../../../../components/CatalogCategorySelect'
+import { useCatalogCategoryTree } from '../../../../lib/useCatalogCategoryTree'
 import { Modal } from '../../../../components/shared'
 import { useI18n } from '../../../../i18n'
 import type { InventorySnapshot } from '../../types'
@@ -19,6 +22,8 @@ export function ProductForm({
   const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const catalog = useCatalogCategoryTree()
+  const [path, setPath] = useState([record?.category ?? '', record?.subCategory ?? ''])
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (busy) return
@@ -71,6 +76,7 @@ export function ProductForm({
       ...(record ? { id: record.id } : {}),
       sku: String(form.get('sku') ?? '').trim(),
       name: String(form.get('name') ?? '').trim(),
+      subCategory: String(form.get('subCategory') ?? '').trim(),
       category: String(form.get('category') ?? '').trim(),
       unit: String(form.get('unit') ?? '').trim(),
       price: priceValue === '' ? null : Number(priceValue),
@@ -126,7 +132,15 @@ export function ProductForm({
             'Product details are used in the catalog, receipts and sales orders. On-hand stock changes only through inventory documents.',
           )}
         </p>
-        <fieldset disabled={busy}>
+        {catalog.error && (
+          <p role="alert">
+            {catalog.error}{' '}
+            <button type="button" onClick={catalog.retry}>
+              {t('Thử lại', 'Retry')}
+            </button>
+          </p>
+        )}
+        <fieldset disabled={busy || !!catalog.error}>
           <section className="inv-product-section">
             <header>
               <span>01</span>
@@ -155,10 +169,12 @@ export function ProductForm({
                 <span>{t('Tên sản phẩm', 'Product name')} *</span>
                 <input name="name" required maxLength={200} defaultValue={record?.name ?? ''} />
               </label>
-              <label>
-                <span>{t('Danh mục', 'Category')}</span>
-                <input name="category" maxLength={200} defaultValue={record?.category ?? ''} />
-              </label>
+              <CatalogCategorySelect
+                categories={catalog.categories}
+                category={path[0]}
+                subCategory={path[1]}
+                onChange={(category, sub) => setPath([category, sub])}
+              />
               <label>
                 <span>{t('Đơn vị tính', 'Unit')} *</span>
                 <input
@@ -244,6 +260,9 @@ export function ProductForm({
                   step={1}
                   defaultValue={record?.warrantyMonths ?? ''}
                 />
+                <small>
+                  {t('Bảo hành tính từ ngày nhập kho.', 'Warranty starts from stock receipt date.')}
+                </small>
               </label>
               <label className="inv-product-toggle">
                 <input
@@ -326,48 +345,7 @@ export function ProductForm({
               </label>
             </div>
           </section>
-          {!record && data.permissions.includes('sku.import') && (
-            <section className="inv-product-section">
-              <header>
-                <span>04</span>
-                <div>
-                  <h3>{t('Tồn đầu kỳ (không bắt buộc)', 'Opening stock (optional)')}</h3>
-                  <p>
-                    {t(
-                      'Ghi nhận tồn qua phiếu nhập đã duyệt và ghi sổ; giá vốn 0 chỉ dùng nếu hàng miễn phí.',
-                      'Opening stock is recorded through an approved and posted receipt; zero cost is only for free goods.',
-                    )}
-                  </p>
-                </div>
-              </header>
-              <div className="inv-product-grid">
-                <label>
-                  <span>{t('Kho nhập', 'Receiving warehouse')}</span>
-                  <select
-                    name="openingWarehouse"
-                    defaultValue={data.warehouses.find((item) => item.active)?.id ?? ''}
-                  >
-                    <option value="">{t('Chọn kho', 'Select warehouse')}</option>
-                    {data.warehouses
-                      .filter((item) => item.active)
-                      .map((warehouse) => (
-                        <option key={warehouse.id} value={warehouse.id}>
-                          {warehouse.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label>
-                  <span>{t('Số lượng ban đầu', 'Opening quantity')}</span>
-                  <input name="openingQuantity" type="number" min={0} step={1} defaultValue={0} />
-                </label>
-                <label>
-                  <span>{t('Giá vốn / đơn vị (VND)', 'Unit cost (VND)')}</span>
-                  <input name="openingCost" type="number" min={0} step={1} />
-                </label>
-              </div>
-            </section>
-          )}
+          {!record && data.permissions.includes('sku.import') && <OpeningStockFields data={data} />}
         </fieldset>
         {error && (
           <p className="inv-error" role="alert">
@@ -383,7 +361,10 @@ export function ProductForm({
           >
             {t('Hủy', 'Cancel')}
           </button>
-          <button className="button button-primary" disabled={busy}>
+          <button
+            className="button button-primary"
+            disabled={busy || catalog.loading || !!catalog.error}
+          >
             {busy
               ? t('Đang lưu…', 'Saving…')
               : record

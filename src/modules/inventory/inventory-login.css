@@ -1,12 +1,14 @@
 .inventory-auth-page {
   display: grid;
-  min-height: 100vh;
-  align-content: center;
+  min-height: 100dvh;
+  overflow-y: auto;
+  height: 100dvh;
+  align-content: safe center;
   padding: 24px;
   background: #f6f7fb;
 }
 .inventory-auth-content {
-  width: min(640px, 100%);
+  width: min(480px, 100%);
   margin: 0 auto;
 }
 .inventory-auth-content > .inv-error {
@@ -15,9 +17,11 @@
 .inv-login {
   max-width: 100%;
   margin: 0;
+  border-radius: 16px;
+  box-shadow: 0 12px 38px #252b400d;
 }
 .inv-login-intro {
-  padding: 32px 34px 24px;
+  padding: 26px 30px 18px;
   background: #faf9fd;
   border-bottom: 1px solid #eeebf5;
 }
@@ -26,15 +30,21 @@
   place-items: center;
   width: 52px;
   height: 52px;
-  margin-bottom: 20px;
+  margin-bottom: 10px;
   border-radius: 14px;
-  background: #eee9f8;
-  color: #8064b9;
+  overflow: hidden;
+  background: #fff;
+}
+.inv-login-symbol img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.5);
 }
 .inv-login-eyebrow {
   display: block;
   margin-bottom: 10px;
-  color: #9183ad;
+  color: var(--primary);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 1.4px;
@@ -45,29 +55,33 @@
 }
 .inv-login-intro p,
 .inv-login-retry p {
-  color: #74798e;
-  font-size: 12px;
-  line-height: 1.8;
+  color: var(--secondary-text);
+  font-size: 13px;
+  line-height: 1.55;
   margin: 13px 0 0;
 }
 .inv-login-content,
 .inv-login-checking {
-  padding: 26px 34px 32px;
+  padding: 22px 30px 26px;
 }
 .inv-login-checking {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
-  color: #74798e;
+  font-size: 13px;
+  color: var(--secondary-text);
 }
 .inv-login .inv-form {
   gap: 12px;
 }
 .inv-login .inv-form > label {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: #51566c;
+}
+.inv-login .inv-form input {
+  font-size: 16px;
+  min-height: 44px;
 }
 .inv-login-token {
   position: relative;
@@ -91,7 +105,7 @@
 }
 .inv-login .inv-form .button-primary {
   min-height: 44px;
-  font-size: 12px;
+  font-size: 13px;
   margin-top: 6px;
 }
 .inv-login .inv-login-session {
@@ -99,7 +113,7 @@
 }
 .inv-login-demo {
   display: inline-block;
-  font-size: 12px;
+  font-size: 13px;
 }
 .inv-login-retry {
   padding: 14px;

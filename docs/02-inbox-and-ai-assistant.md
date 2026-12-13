@@ -2,7 +2,7 @@
 
 ## 1. Tổng quan chức năng
 
-Tập trung toàn bộ hội thoại khách hàng từ các kênh bán (**Telegram**, **TikTok Shop Customer Service**, **Facebook Messenger**) về một màn hình Inbox duy nhất. Tích hợp **Trợ lý AI** qua Gemini API để tạo gợi ý trả lời thủ công hoặc tự động trả lời dựa trên dữ liệu tồn kho/sản phẩm thực tế trong phạm vi danh mục được phép. Gợi ý thủ công chỉ điền vào ô soạn thảo để nhân viên xem lại; phản hồi tự động có cơ chế debounce, tạm dừng khi nhân viên nhắn tay và chuyển cấp (escalation) lên Leader.
+Tập trung hội thoại khách hàng từ **TikTok Shop Customer Service** và **Facebook Messenger** về một màn hình Inbox. Tích hợp **Trợ lý AI** qua Gemini API để tạo gợi ý trả lời thủ công hoặc tự động trả lời dựa trên dữ liệu tồn kho/sản phẩm thực tế trong phạm vi danh mục được phép. Gợi ý thủ công chỉ điền vào ô soạn thảo để nhân viên xem lại; phản hồi tự động có cơ chế debounce, tạm dừng khi nhân viên nhắn tay và chuyển cấp (escalation) lên Leader.
 
 ## 2. Sơ đồ luồng dữ liệu (Frontend → Backend)
 
@@ -32,7 +32,7 @@ flowchart TD
   end
 
   subgraph EXT["External APIs & Database"]
-    API_EXT["Gemini API / Telegram Bot API / TikTok Shop CS / Facebook Graph"]
+    API_EXT["Gemini API / TikTok Shop CS / Facebook Graph"]
     DB[("SQLite: conversations, messages, ai_inbox_settings, ai_inbox_jobs, ai_inbox_events")]
   end
 
@@ -62,7 +62,7 @@ flowchart TD
 | `GET`     | `/api/v1/inbox`                                        | Snapshot theo actor kèm cursor; `knownCursor` trùng trả `{ unchanged: true, cursor }` |
 | `PATCH`   | `/api/v1/conversations/:id`                            | Cập nhật trạng thái, người phụ trách, chế độ handover                                 |
 | `POST`    | `/api/v1/conversations/:id/messages`                   | Gửi tin nhắn tới khách hàng (tự động tạm dừng AI queued reply)                        |
-| `POST`    | `/api/v1/integrations/channels/:channel/sync`          | Kéo tin nhắn mới từ kênh đã kết nối (Telegram / TikTok Shop)                          |
+| `POST`    | `/api/v1/integrations/channels/:channel/sync`          | Kéo tin nhắn mới từ kênh đã kết nối (TikTok Shop)                                     |
 | `GET/PUT` | `/api/v1/inbox-assistant/settings`                     | Cấu hình AI (`off` / `auto_reply`) và knowledge base                                  |
 | `POST`    | `/api/v1/inbox-assistant/conversations/:id/suggestion` | Tạo gợi ý Gemini cho hội thoại; không gửi tin nhắn                                    |
 | `POST`    | `/api/v1/inbox-assistant/jobs/process`                 | Xử lý các job phản hồi tự động đến hạn và escalation                                  |
@@ -75,7 +75,7 @@ flowchart TD
 
 - **Chống AI bịa đặt sản phẩm:** Mọi mã sản phẩm hoặc khẳng định còn hàng từ Gemini đều bị kiểm tra lại với danh mục tồn kho thuộc phạm vi danh mục/shop của actor trước khi xuất ra.
 - **Ưu tiên con người:** Khi nhân viên gửi tin nhắn thủ công hoặc bật handover, hàng đợi trả lời tự động của hội thoại đó lập tức bị tạm dừng.
-- **Chế độ rõ ràng:** Chỉ `auto_reply` mới gửi tự động; cần bật AI cho từng hội thoại. Gemini auto-reply hỗ trợ Telegram và Facebook Messenger.
+- **Chế độ rõ ràng:** Chỉ `auto_reply` mới gửi tự động; cần bật AI cho từng hội thoại. Gemini auto-reply hỗ trợ Facebook Messenger.
 - **Gợi ý cần duyệt:** Người có quyền nhắn tin có thể yêu cầu Gemini tạo bản nháp khi AI doanh nghiệp và hội thoại đang bật; bản nháp được thêm vào ô trả lời, không gửi tự động.
 - **Hỏi rõ trước khi chuyển cấp:** Với yêu cầu mua hàng chung chung hoặc chưa rõ sản phẩm, AI hỏi khách một câu làm rõ thay vì tự chuyển cho Leader. Khiếu nại, hoàn tiền, nội dung nhạy cảm hoặc yêu cầu gặp nhân viên vẫn chuyển cấp.
 - **Bảo mật API Key:** Khóa Gemini được đọc từ kho mã hóa AES-256-GCM ở backend và gửi qua header `x-goog-api-key` (không gắn lên URL).

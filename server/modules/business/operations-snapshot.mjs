@@ -1,6 +1,8 @@
+import { productShopLinks } from '../../lib/product-shop-links.mjs'
 import { parse } from './helpers.mjs'
 
 export function createOperationsSnapshot({
+  db,
   requirePermission,
   getCategoryScope,
   stamp,
@@ -28,29 +30,26 @@ export function createOperationsSnapshot({
     )
     const products = warehouse.skus
       .filter((sku) => (sku.priceKnown || referencedSkuIds.has(sku.id)) && sku.price !== undefined)
-      .map((sku) => ({
-        id: sku.id,
-        sku: sku.sku,
-        name: sku.name,
-        price: sku.price ?? 0,
-        active: Boolean(sku.active),
-        stock: warehouse.balances
+      .map((sku) => {
+        const availableStock = warehouse.balances
           .filter((balance) => balance.skuId === sku.id)
-          .reduce((sum, balance) => sum + balance.available, 0),
-        ...(sku.metadata?.imageUrl ? { imageUrl: sku.metadata.imageUrl } : {}),
-        ...(sku.metadata?.description ? { description: sku.metadata.description } : {}),
-        ...(sku.unit ? { unit: sku.unit } : {}),
-        ...(sku.category ? { category: sku.category } : {}),
-      }))
-    const linkedProducts = all(
-      'SELECT sku_id,shop_id FROM tiktokshop_product_assignments WHERE tenant_id=?',
-      actor.tenantId,
-    ).reduce((result, row) => {
-      const shopIds = result.get(row.sku_id) ?? new Set()
-      shopIds.add(row.shop_id)
-      result.set(row.sku_id, shopIds)
-      return result
-    }, new Map())
+          .reduce((sum, balance) => sum + balance.available, 0)
+        const wholeStock = Number.isFinite(availableStock) ? Math.trunc(availableStock) : 0
+        return {
+          id: sku.id,
+          sku: sku.sku,
+          name: sku.name,
+          price: sku.price ?? 0,
+          active: Boolean(sku.active),
+          stock: Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, wholeStock)),
+          ...(sku.metadata?.imageUrl ? { imageUrl: sku.metadata.imageUrl } : {}),
+          ...(sku.metadata?.description ? { description: sku.metadata.description } : {}),
+          ...(sku.unit ? { unit: sku.unit } : {}),
+          ...(sku.category ? { category: sku.category } : {}),
+          ...(sku.subCategory ? { subCategory: sku.subCategory } : {}),
+        }
+      })
+    const linkedProducts = productShopLinks(db, actor.tenantId)
     const profiles = all(
       `SELECT p.*,c.name FROM customer_profiles p
        JOIN customers c ON c.tenant_id=p.tenant_id AND c.id=p.customer_id
@@ -138,7 +137,7 @@ export function createOperationsSnapshot({
       })(),
       estimatedDeliveryAt: row.estimated_delivery_at ?? row.created_at,
       events: all(
-        'SELECT id,status,description,created_at AS createdAt FROM shipment_events WHERE tenant_id=? AND shipment_id=? ORDER BY created_at,id',
+        'SELECT id,status,description,created_at AS createdAt,actual_delivered_at AS actualDeliveredAt FROM shipment_events WHERE tenant_id=? AND shipment_id=? ORDER BY created_at,id',
         actor.tenantId,
         row.id,
       ),
@@ -206,6 +205,15 @@ export function createOperationsSnapshot({
       actorId: row.actorId,
     }))
     if (scope.isTenantWide) {
+      const tenantEntities = {
+        customer: new Set([
+          ...inbox.customers.map((customer) => customer.id),
+          ...profiles.map((profile) => profile.customerId),
+        ]),
+        order: new Set(orders.map((order) => order.id)),
+        shipment: new Set(shipments.map((shipment) => shipment.id)),
+        ticket: new Set(tickets.map((ticket) => ticket.id)),
+      }
       return {
         schemaVersion: 1,
         newCustomerWindowDays,
@@ -214,7 +222,9 @@ export function createOperationsSnapshot({
         orders,
         shipments,
         tickets,
-        auditEvents,
+        auditEvents: auditEvents.filter((event) =>
+          tenantEntities[event.entity]?.has(event.entityId),
+        ),
       }
     }
     const scopedProducts = products.filter((product) =>

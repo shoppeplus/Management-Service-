@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Eye, EyeOff, LoaderCircle, LogIn, RefreshCw, ShieldCheck, UserPlus } from 'lucide-react'
+import { Eye, EyeOff, LoaderCircle, LogIn, RefreshCw, UserPlus } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import './inventory-login.css'
 
@@ -77,10 +77,10 @@ export default function InventoryLogin({
   return (
     <section className="inv-panel inv-login" aria-labelledby="inventory-login-title">
       <div className="inv-login-intro">
-        <div className="inv-login-symbol">
-          {registering ? <UserPlus size={28} /> : <ShieldCheck size={28} />}
+        <div className="inv-login-symbol" aria-hidden="true">
+          <img src="/ommi-x-mark.png" alt="" />
         </div>
-        <span className="inv-login-eyebrow">SMARTSALES SUITE</span>
+        <span className="inv-login-eyebrow">OMMI-X</span>
         <h2 id="inventory-login-title">
           {registering
             ? t('Tạo không gian làm việc', 'Create your workspace')
@@ -93,8 +93,8 @@ export default function InventoryLogin({
                 'Create the business owner account. You can add employee accounts and assign roles after signing in.',
               )
             : t(
-                'Đăng nhập bằng tài khoản nhân viên do doanh nghiệp tạo. Quyền truy cập các phân hệ được áp dụng theo vai trò.',
-                'Sign in with an employee account created by your business. Workspace access follows your assigned role.',
+                'Dùng email và mật khẩu do doanh nghiệp cấp.',
+                'Use the email and password provided by your business.',
               )}
         </p>
       </div>

@@ -8,7 +8,6 @@ const owner = { userId: 'owner-a', tenantId: 'tenant-a', role: 'owner' }
 const staff = { userId: 'staff-a', tenantId: 'tenant-a', role: 'staff' }
 const defaults = {
   gemini: { apiKey: '', model: 'gemini-3.8-flash' },
-  telegram: { botToken: '' },
   tiktok: { clientKey: 'tiktok-client-key', clientSecret: 'tiktok-client-secret-value' },
   tiktokshop: {
     appKey: '34567',
@@ -58,8 +57,6 @@ describe('integration settings', () => {
     )
     fetchImpl = vi.fn(async (url) => {
       const target = String(url)
-      if (target.includes('telegram.org'))
-        return Response.json({ ok: true, result: { id: 123, is_bot: true, username: 'StoreBot' } })
       if (target.includes('shopeemobile.com'))
         return Response.json({ response: { shop_name: 'Smart Store Shopee' } })
       if (target.includes('lazada.vn'))
@@ -94,53 +91,35 @@ describe('integration settings', () => {
     vi.restoreAllMocks()
   })
 
-  it('requires a saved workspace credential for Telegram even with a process-wide default', () => {
-    const scoped = createIntegrationSettings(db, {
-      encryptionKey,
-      defaults: { ...defaults, telegram: { botToken: 'fixture-global' } },
-    })
-    expect(scoped.credentialsFor(owner, 'telegram').botToken).toBeUndefined()
-    expect(scoped.status(owner).providers.telegram.configured).toBe(false)
-  })
-
   it('tests and stores provider credentials encrypted and scoped to the workspace', async () => {
     const gemini = await service.save(owner, 'gemini', {
       apiKey: 'gemini-secret-key-value',
       model: 'gemini-3.8-flash',
     })
-    const telegram = await service.save(owner, 'telegram', {
-      botToken: '123456789:abcdefghijklmnopqrstuvwxyz_123456',
-    })
 
     expect(gemini.accountName).toBe('Google Gemini')
-    expect(telegram.accountName).toBe('@StoreBot')
     expect(gemini.status.providers.gemini).toMatchObject({
       configured: true,
       source: 'workspace',
       model: 'gemini-3.8-flash',
     })
     expect(service.credentialsFor(owner, 'gemini').apiKey).toBe('gemini-secret-key-value')
-    expect(service.credentialsFor(owner, 'telegram').botToken).toBe(
-      '123456789:abcdefghijklmnopqrstuvwxyz_123456',
-    )
 
     const stored = db
       .prepare('SELECT ciphertext,nonce,auth_tag FROM integration_credentials ORDER BY provider')
       .all()
-    expect(stored).toHaveLength(2)
+    expect(stored).toHaveLength(1)
     expect(JSON.stringify(stored)).not.toContain('secret-key-value')
     expect(
       JSON.stringify({
         status: service.status(owner),
         gemini,
-        telegram,
       }),
     ).not.toMatch(/secret-key-value|abcdefghijklmnopqrstuvwxyz/)
     expect(
       service.status({ ...owner, tenantId: 'tenant-b', userId: 'owner-b' }).providers,
     ).toMatchObject({
       gemini: { configured: false },
-      telegram: { configured: false },
     })
   })
 
@@ -148,10 +127,11 @@ describe('integration settings', () => {
     await expect(
       service.test(owner, 'serpapi', { apiKey: 'serp-secret-key-value' }),
     ).rejects.toMatchObject({ code: 'INTEGRATION_NOT_FOUND' })
-    const result = await service.test(owner, 'telegram', {
-      botToken: '123456789:abcdefghijklmnopqrstuvwxyz_123456',
-    })
-    expect(result).toEqual({ provider: 'telegram', accountName: '@StoreBot', tested: true })
+    await expect(
+      service.test(owner, 'telegram', {
+        botToken: '123456789:abcdefghijklmnopqrstuvwxyz_123456',
+      }),
+    ).rejects.toMatchObject({ code: 'INTEGRATION_NOT_FOUND' })
     expect(db.prepare('SELECT COUNT(*) AS count FROM integration_credentials').get().count).toBe(0)
 
     expect(service.status(owner).providers).not.toHaveProperty('serpapi')
@@ -256,7 +236,7 @@ describe('integration settings', () => {
     })
     await expect(
       service.test(owner, 'telegram', { botToken: 'not-a-bot-token' }),
-    ).rejects.toMatchObject({ code: 'INVALID_CREDENTIAL' })
+    ).rejects.toMatchObject({ code: 'INTEGRATION_NOT_FOUND' })
   })
 
   it('requires an encryption key before saving and never performs a provider request without it', async () => {
@@ -359,8 +339,10 @@ describe('integration settings', () => {
   })
 
   it('exchanges TikTok Shop auth codes and verifies the authorized shop before saving', async () => {
-    fetchImpl.mockImplementation(async (url) => {
+    let tokenRequestHeaders
+    fetchImpl.mockImplementation(async (url, options) => {
       if (String(url).includes('auth.tiktok-shops.com')) {
+        tokenRequestHeaders = options.headers
         const tokenUrl = new URL(String(url))
         expect(tokenUrl.searchParams.get('grant_type')).toBe('authorized_code')
         expect(tokenUrl.searchParams.get('auth_code')).toBe('shop-auth-code')
@@ -407,6 +389,7 @@ describe('integration settings', () => {
     await expect(
       service.completeOAuth('tiktokshop', new URLSearchParams({ code: 'shop-auth-code', state })),
     ).resolves.toMatchObject({ provider: 'tiktokshop', accountName: 'Connected Shop' })
+    expect(tokenRequestHeaders).toMatchObject({ 'Cache-Control': 'no-store' })
     expect(service.credentialsFor(owner, 'tiktokshop')).toMatchObject({
       accessToken: 'tiktok-shop-access-token',
       refreshToken: 'tiktok-shop-refresh-token',

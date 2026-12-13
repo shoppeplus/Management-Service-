@@ -6,7 +6,7 @@ export {
   setDistributionCursor,
 } from '../../lib/channel-distribution.mjs'
 
-export const DISTRIBUTABLE_CHANNELS = ['messenger', 'telegram', 'tiktok', 'shopee', 'lazada']
+export const DISTRIBUTABLE_CHANNELS = ['messenger', 'tiktok', 'shopee', 'lazada']
 
 export function findActiveUser(db, tenantId, userId) {
   return db

@@ -33,6 +33,16 @@ export function SetupForm({
   const skuOptions = data.skus
     .filter((sku) => sku.active)
     .map((sku) => ({ value: sku.id, label: `${sku.sku} · ${sku.name}` }))
+  const warrantyLineOptions = data.salesOrders
+    .filter((order) => order.status === 'fulfilled')
+    .flatMap((order) =>
+      order.lines
+        .filter((line) => line.customerWarrantyStatus !== 'not_applicable')
+        .map((line) => ({
+          value: line.id,
+          label: `${order.number} · ${line.sku} · ${line.name}`,
+        })),
+    )
   const definitions: Record<
     Exclude<FormKind, 'document' | 'sku'>,
     { title: string; action: string; fields: Field[] }
@@ -194,8 +204,22 @@ export function SetupForm({
           name: 'serialId',
           label: 'Serial Number',
           type: 'select',
-          required: true,
+          required: false,
           options: data.serials.map((serial) => ({ value: serial.id, label: serial.serialNumber })),
+        },
+        {
+          name: 'salesOrderLineId',
+          label: t('Dòng đơn bán (hàng không serial)', 'Sales order line (non-serial item)'),
+          type: 'select',
+          required: false,
+          options: warrantyLineOptions,
+        },
+        {
+          name: 'quantity',
+          label: t('Số lượng tiếp nhận', 'Quantity received'),
+          type: 'number',
+          min: 1,
+          initial: 1,
         },
         { name: 'customerName', label: t('Tên khách hàng', 'Customer name'), required: true },
         { name: 'issue', label: t('Mô tả lỗi', 'Issue'), type: 'textarea', required: true },
@@ -210,13 +234,22 @@ export function SetupForm({
       transform={
         existing && ['warehouse', 'supplier'].includes(kind)
           ? (values) => ({ ...values, id: existing.id })
-          : kind === 'reservation'
-            ? (values) => {
-                const next = { ...values }
-                if (!next.locationId) delete next.locationId
-                return next
-              }
-            : undefined
+          : kind === 'warranty'
+            ? (values) =>
+                Object.fromEntries(
+                  Object.entries(values).filter(
+                    ([key, value]) =>
+                      !['serialId', 'salesOrderLineId'].includes(key) ||
+                      (typeof value === 'string' && value !== ''),
+                  ),
+                )
+            : kind === 'reservation'
+              ? (values) => {
+                  const next = { ...values }
+                  if (!next.locationId) delete next.locationId
+                  return next
+                }
+              : undefined
       }
     />
   )

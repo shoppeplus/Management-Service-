@@ -378,8 +378,8 @@ describe('Omnichannel Inbox integration', () => {
         customerReference: expect.stringContaining('CUS-002'),
         reference: 'conversation:conv-demo-shopee',
         lines: [
-          { skuId: 'sku-cup', quantity: 2 },
-          { skuId: 'sku-candle', quantity: 1 },
+          { skuId: 'sku-cup', quantity: 2, customerWarrantyMonths: null },
+          { skuId: 'sku-candle', quantity: 1, customerWarrantyMonths: null },
         ],
       }),
     )

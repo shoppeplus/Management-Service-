@@ -343,6 +343,50 @@ test('public inventory commands apply idempotency and return sales state alongsi
   })
 })
 
+test('serial issue records the sold line and its customer warranty month snapshot', () => {
+  withFixture(
+    { stock: 1, serialTracked: true },
+    ({ db, actor, inventory, sales, execute, warehouseId, skuId }) => {
+      const created = execute(actor, 'salesOrder.create', {
+        warehouseId,
+        customerReference: 'serial-warranty-customer',
+        lines: [{ skuId, quantity: 1, customerWarrantyMonths: 24 }],
+      })
+      const line = sales.snapshot(actor).salesOrders.find((order) => order.id === created.id)
+        .lines[0]
+      execute(actor, 'salesOrder.confirm', { id: created.id })
+      const fulfilled = execute(actor, 'salesOrder.fulfill', {
+        id: created.id,
+        lines: [{ lineId: line.id, serialNumbers: ['DEVICE-0001'] }],
+      })
+      const issue = db
+        .prepare(
+          'SELECT warranty_months,warranty_ends_at,sales_order_line_id FROM serial_issues WHERE tenant_id=? AND document_id=?',
+        )
+        .get(actor.tenantId, fulfilled.documentId)
+
+      assert.equal(issue.sales_order_line_id, line.id)
+      assert.equal(issue.warranty_months, 24)
+      assert.equal(issue.warranty_ends_at, null)
+      const serial = inventory
+        .snapshot(actor)
+        .serials.find((row) => row.serialNumber === 'DEVICE-0001')
+      const warranty = inventory.command(
+        actor,
+        'warranty.create',
+        {
+          serialId: serial.id,
+          customerName: 'Serial warranty customer',
+          issue: 'Device fails to start',
+        },
+        randomUUID(),
+      )
+      assert.equal(warranty.warranties[0].salesOrderLineId, line.id)
+      assert.equal(warranty.warranties[0].reconciliationStatus, 'pending_reconciliation')
+    },
+  )
+})
+
 test('sales returns reconcile manual posted receipts and preserve rounded original carrying value', () => {
   withFixture({ stock: 0 }, ({ inventory, actor, warehouseId, skuId }) => {
     const command = (action, input) => inventory.command(actor, action, input, randomUUID())

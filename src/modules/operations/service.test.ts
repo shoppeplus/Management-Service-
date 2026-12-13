@@ -569,6 +569,24 @@ describe('Operations API adapter', () => {
     await expect(service.reset()).rejects.toThrow(/trực tiếp/)
   })
 
+  it('accepts existing Telegram customer attribution in Live snapshots', async () => {
+    const inboxService = createDemoInboxService()
+    const data = createOperationsDemoData(await inboxService.load())
+    Object.assign(data.customerProfiles[0], { source: 'telegram' })
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(data), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const service = createApiOperationsService('https://api.example.com/api/v1', inboxService)
+
+    await expect(service.load()).resolves.toMatchObject({
+      customerProfiles: expect.arrayContaining([expect.objectContaining({ source: 'telegram' })]),
+    })
+  })
+
   it('rejects unconfigured or unreachable Live APIs', async () => {
     const inboxService = createDemoInboxService()
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('Network failure'))

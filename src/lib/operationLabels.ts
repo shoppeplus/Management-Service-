@@ -40,9 +40,11 @@ const VI: Record<string, string> = {
   zalo: 'Zalo OA',
   instagram: 'Instagram',
   messenger: 'Messenger',
-  telegram: 'Telegram',
+  telegram: 'Telegram (nguồn cũ)',
   livechat: 'Chat trực tuyến',
   email: 'Email',
+  send_pending: 'Đang chờ xác nhận gửi',
+  send_failed: 'Gửi thất bại hoặc chưa xác nhận',
   Accounting: 'Kế toán',
 }
 const EN: Record<string, string> = {
@@ -87,9 +89,11 @@ const EN: Record<string, string> = {
   zalo: 'Zalo OA',
   instagram: 'Instagram',
   messenger: 'Messenger',
-  telegram: 'Telegram',
+  telegram: 'Telegram (legacy source)',
   livechat: 'Live Chat',
   email: 'Email',
+  send_pending: 'Awaiting send confirmation',
+  send_failed: 'Failed or not confirmed',
   Accounting: 'Accounting',
 }
 export const operationLabel = (key: string, locale: 'vi' | 'en') =>

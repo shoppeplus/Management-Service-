@@ -74,5 +74,5 @@ flowchart TD
 - `Customer` là thực thể chuẩn duy nhất; `CustomerProfile` chỉ mở rộng thông tin CRM, không sao chép tên/SĐT/email.
 - `first_inbound_at` là thời điểm sớm nhất của tin nhắn đến trong tenant. Mặc định khách được tính là mới trong 14 ngày kể từ lần nhắn đầu; đúng ngày thứ 14 trở đi là khách cũ. Không có lịch sử tin nhắn đến là chưa xác định (`unknown`). F0 có thể chỉnh ngưỡng từ 1 đến 365 ngày.
 - `potential_status` chỉ nhận `unrated`, `potential` hoặc `non_potential`; thay đổi được ghi audit và nhân viên F2 chỉ cập nhật khách thuộc phạm vi được phân công.
-- Khi nhập lịch sử tin nhắn Facebook, TikTok Shop hoặc Telegram, hệ thống giữ mốc tin đến sớm nhất; dữ liệu trước khi triển khai được backfill tenant-scoped trong migration mới.
+- Lịch sử hội thoại đã lưu từ các kênh cũ vẫn được giữ tenant-scoped; Telegram không còn được kết nối hoặc đồng bộ trong phiên bản hiện tại.
 - Ở Live Mode, mọi lỗi HTTP/mạng đều báo lỗi tường minh cho người dùng, không tự fallback sang dữ liệu Demo.

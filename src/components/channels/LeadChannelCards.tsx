@@ -12,7 +12,6 @@ const platformName = (
 ) => {
   const labels: Record<LeadDistributionChannel['channel'], [string, string]> = {
     messenger: ['Messenger', 'Messenger'],
-    telegram: ['Telegram', 'Telegram'],
     tiktok: ['TikTok Shop', 'TikTok Shop'],
     shopee: ['Shopee', 'Shopee'],
     lazada: ['Lazada', 'Lazada'],

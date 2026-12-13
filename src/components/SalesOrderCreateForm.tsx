@@ -13,6 +13,7 @@ type LineInput = {
   skuId: string
   quantity: string
   locationId: string
+  customerWarrantyMonths: string
 }
 
 export interface SalesOrderSeedLine {
@@ -51,8 +52,15 @@ export function SalesOrderCreateForm({
   )
   const [lines, setLines] = useState<LineInput[]>([
     ...(initialLines.length
-      ? initialLines.map((line, key) => ({ ...line, key, locationId: '' }))
-      : [{ key: 0, skuId: '', quantity: '1', locationId: '' }]),
+      ? initialLines.map((line, key) => ({
+          ...line,
+          key,
+          locationId: '',
+          customerWarrantyMonths: String(
+            data.skus.find((sku) => sku.id === line.skuId)?.warrantyMonths ?? '',
+          ),
+        }))
+      : [{ key: 0, skuId: '', quantity: '1', locationId: '', customerWarrantyMonths: '' }]),
   ])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -98,6 +106,8 @@ export function SalesOrderCreateForm({
           skuId: line.skuId,
           quantity: Number(line.quantity),
           ...(line.locationId ? { locationId: line.locationId } : {}),
+          customerWarrantyMonths:
+            line.customerWarrantyMonths === '' ? null : Number(line.customerWarrantyMonths),
         })),
       })
       if (!next.result?.id)
@@ -198,6 +208,7 @@ export function SalesOrderCreateForm({
                       skuId: '',
                       quantity: '1',
                       locationId: '',
+                      customerWarrantyMonths: '',
                     },
                   ])
                 }
@@ -216,7 +227,13 @@ export function SalesOrderCreateForm({
                     <select
                       required
                       value={line.skuId}
-                      onChange={(event) => update(line.key, { skuId: event.target.value })}
+                      onChange={(event) => {
+                        const selected = pricedSkus.find((sku) => sku.id === event.target.value)
+                        update(line.key, {
+                          skuId: event.target.value,
+                          customerWarrantyMonths: String(selected?.warrantyMonths ?? ''),
+                        })
+                      }}
                     >
                       <option value="">{t('Chọn SKU…', 'Select SKU…')}</option>
                       {pricedSkus.map((item) => (
@@ -258,6 +275,21 @@ export function SalesOrderCreateForm({
                       onChange={(event) => update(line.key, { quantity: event.target.value })}
                     />
                   </label>
+                  <label>
+                    <span>
+                      {t('Bảo hành khách hàng (tháng)', 'Customer warranty (months)')} {index + 1}
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="1200"
+                      step="1"
+                      value={line.customerWarrantyMonths}
+                      onChange={(event) =>
+                        update(line.key, { customerWarrantyMonths: event.target.value })
+                      }
+                    />
+                  </label>
                   <p className="inv-note">
                     {line.skuId
                       ? t(
@@ -268,6 +300,27 @@ export function SalesOrderCreateForm({
                           'Giá bán được lấy từ danh mục sản phẩm.',
                           'The selling price is taken from the product catalog.',
                         )}
+                    {line.skuId && <br />}
+                    {line.skuId &&
+                      (() => {
+                        const sku = data.skus.find((item) => item.id === line.skuId)
+                        const balance = data.balances
+                          .filter(
+                            (item) =>
+                              item.skuId === line.skuId &&
+                              item.warehouseId === warehouse &&
+                              (!line.locationId || item.locationId === line.locationId),
+                          )
+                          .map((item) => item.nearestWarrantyEndsAt)
+                          .filter((value): value is string => Boolean(value))
+                          .sort()[0]
+                        if (!sku?.warrantyMonths || !balance) return null
+                        const days = Math.ceil((Date.parse(balance) - Date.now()) / 86400000)
+                        return t(
+                          `BH còn ~${days} ngày (lô sắp xuất)`,
+                          `~${days} warranty days remaining (next issuing lot)`,
+                        )
+                      })()}
                   </p>
                   {lines.length > 1 && (
                     <button

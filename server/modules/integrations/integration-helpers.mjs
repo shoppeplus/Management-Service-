@@ -5,7 +5,7 @@ export const fail = (status, code, message) => {
   throw new DomainError(status, code, message)
 }
 
-export const providerNames = ['gemini', 'telegram', 'shopee', 'lazada', 'tiktok', 'tiktokshop']
+export const providerNames = ['gemini', 'shopee', 'lazada', 'tiktok', 'tiktokshop']
 export const providers = new Set(providerNames)
 export const tikTokShopCatalogStatuses = new Set([
   'ACTIVATE',

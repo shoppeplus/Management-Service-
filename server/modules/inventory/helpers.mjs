@@ -1,3 +1,4 @@
+import { createActivityInputs } from './snapshot-metrics.mjs'
 import { randomUUID } from 'node:crypto'
 import { DomainError } from '../../database.mjs'
 import { permissionsForUser } from '../../access-control.mjs'
@@ -26,6 +27,21 @@ const integer = (value, label, min = 0, max = Number.MAX_SAFE_INTEGER) => {
   if (!Number.isSafeInteger(value) || value < min || value > max)
     fail('INVALID_INPUT', `${label}: phải là số nguyên từ ${min} đến ${max}.`)
   return value
+}
+const dateTime = (value, label) => {
+  if (value === undefined || value === null || value === '') return null
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/.test(value)
+  )
+    fail('INVALID_INPUT', `${label}: cần ngày ISO hợp lệ.`)
+  const parsed = new Date(value)
+  if (
+    !Number.isFinite(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== value.slice(0, 10)
+  )
+    fail('INVALID_INPUT', `${label}: cần ngày ISO hợp lệ.`)
+  return parsed.toISOString()
 }
 const bool = (value, label) => {
   if (typeof value !== 'boolean') fail('INVALID_INPUT', `${label}: phải là true hoặc false.`)
@@ -177,7 +193,7 @@ export function createInventoryHelpers(db, defaultConfig) {
     const nextValue = add(previous.inventory_value, valueChange)
     if (nextQuantity === 0 && nextValue !== 0)
       fail('VALUATION_ERROR', 'Giá trị tồn không khớp số lượng.')
-    const stamp = now()
+    const stamp = input.createdAt ?? now()
     run(
       `INSERT INTO balances(tenant_id,warehouse_id,location_id,sku_id,on_hand,reserved,inventory_value,updated_at) VALUES (?,?,?,?,?,?,?,?)
       ON CONFLICT(tenant_id,warehouse_id,location_id,sku_id) DO UPDATE SET on_hand=excluded.on_hand,inventory_value=excluded.inventory_value,updated_at=excluded.updated_at`,
@@ -190,9 +206,10 @@ export function createInventoryHelpers(db, defaultConfig) {
       nextValue,
       stamp,
     )
+    const ledgerId = id()
     run(
       'INSERT INTO ledger(id,tenant_id,warehouse_id,location_id,sku_id,document_id,count_id,kind,quantity,value_change,on_hand_after,value_after,actor_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      id(),
+      ledgerId,
       actor.tenantId,
       input.warehouseId,
       input.locationId,
@@ -207,156 +224,9 @@ export function createInventoryHelpers(db, defaultConfig) {
       actor.userId,
       stamp,
     )
-    return Math.abs(valueChange)
+    return { value: Math.abs(valueChange), ledgerId, createdAt: stamp }
   }
 
-  const activityInputs = (actor, warehouses, skus, balances, documents, purchaseOrders) => {
-    const endAt = now()
-    const start = new Date(endAt)
-    start.setUTCHours(0, 0, 0, 0)
-    start.setUTCDate(start.getUTCDate() - 29)
-    const startAt = start.toISOString()
-    // Aggregate the complete journal. The paginated ledger in the response is display-only.
-    const aggregates = all(
-      `SELECT sku_id,warehouse_id,
-      SUM(CASE WHEN kind='issue' AND created_at>=? AND created_at<=? THEN -quantity ELSE 0 END) AS issue_quantity_30,
-      SUM(CASE WHEN kind='receipt' AND created_at>=? AND created_at<=? THEN quantity ELSE 0 END) AS receipt_quantity_30,
-      MAX(CASE WHEN kind='receipt' THEN created_at END) AS last_receipt_at,
-      MAX(CASE WHEN kind='issue' THEN created_at END) AS last_issue_at
-      FROM ledger WHERE tenant_id=? GROUP BY sku_id,warehouse_id`,
-      startAt,
-      endAt,
-      startAt,
-      endAt,
-      actor.tenantId,
-    )
-    const periodRow = get(
-      `SELECT
-      COALESCE(SUM(CASE WHEN kind='receipt' THEN quantity ELSE 0 END),0) AS receipt_quantity,
-      COALESCE(SUM(CASE WHEN kind='receipt' THEN value_change ELSE 0 END),0) AS receipt_value,
-      COALESCE(SUM(CASE WHEN kind='issue' THEN -quantity ELSE 0 END),0) AS issue_quantity,
-      COALESCE(SUM(CASE WHEN kind='issue' THEN -value_change ELSE 0 END),0) AS issue_value
-      FROM ledger WHERE tenant_id=? AND created_at>=? AND created_at<=?`,
-      actor.tenantId,
-      startAt,
-      endAt,
-    )
-    const period30 = {
-      ...record(periodRow),
-      startAt,
-      endAt,
-      basis: 'physical_issue_consumption',
-      days: 30,
-    }
-    const groupedDays = all(
-      `SELECT SUBSTR(created_at,1,10) AS date,
-      SUM(CASE WHEN kind='receipt' THEN quantity ELSE 0 END) AS receipt_quantity,
-      SUM(CASE WHEN kind='receipt' THEN value_change ELSE 0 END) AS receipt_value,
-      SUM(CASE WHEN kind='issue' THEN -quantity ELSE 0 END) AS issue_quantity,
-      SUM(CASE WHEN kind='issue' THEN -value_change ELSE 0 END) AS issue_value
-      FROM ledger WHERE tenant_id=? AND created_at>=? AND created_at<=? GROUP BY SUBSTR(created_at,1,10)`,
-      actor.tenantId,
-      startAt,
-      endAt,
-    ).map(record)
-    const dailyMovements = Array.from({ length: 30 }, (_, index) => {
-      const date = new Date(start.getTime() + index * 86400000).toISOString().slice(0, 10)
-      return (
-        groupedDays.find((row) => row.date === date) ?? {
-          date,
-          receiptQuantity: 0,
-          receiptValue: 0,
-          issueQuantity: 0,
-          issueValue: 0,
-        }
-      )
-    })
-    const pending = new Map()
-    for (const document of documents) {
-      const warehouseId =
-        document.type === 'receipt' && document.status === 'approved' && !document.purchaseOrderId
-          ? document.warehouseId
-          : document.type === 'transfer' && document.status === 'in_transit'
-            ? document.targetWarehouseId
-            : null
-      if (!warehouseId) continue
-      for (const line of document.lines) {
-        const key = `${warehouseId}:${line.skuId}`
-        const row = pending.get(key) ?? { skuId: line.skuId, warehouseId, quantity: 0, value: 0 }
-        row.quantity = add(row.quantity, line.quantity)
-        row.value = add(
-          row.value,
-          document.type === 'transfer'
-            ? line.inventoryValue
-            : multiply(line.quantity, line.unitCost),
-        )
-        pending.set(key, row)
-      }
-    }
-    for (const order of purchaseOrders.filter((row) =>
-      ['approved', 'partial'].includes(row.status),
-    )) {
-      for (const line of order.lines) {
-        const quantity = line.quantity - line.receivedQuantity
-        if (!quantity) continue
-        const key = `${order.warehouseId}:${line.skuId}`
-        const row = pending.get(key) ?? {
-          skuId: line.skuId,
-          warehouseId: order.warehouseId,
-          quantity: 0,
-          value: 0,
-        }
-        row.quantity = add(row.quantity, quantity)
-        row.value = add(row.value, multiply(quantity, line.unitCost))
-        pending.set(key, row)
-      }
-    }
-    const pendingIncoming = [...pending.values()]
-    const activeSkus = skus.filter((product) => product.active)
-    const activeWarehouses = warehouses.filter((warehouse) => warehouse.active)
-    const activity = new Map(aggregates.map((row) => [`${row.warehouse_id}:${row.sku_id}`, row]))
-    const balanceGroups = new Map()
-    for (const row of balances) {
-      const key = `${row.warehouseId}:${row.skuId}`
-      const group = balanceGroups.get(key) ?? { onHand: 0, available: 0 }
-      group.onHand = add(group.onHand, row.onHand)
-      group.available = add(group.available, row.available)
-      balanceGroups.set(key, group)
-    }
-    const skuActivity = activeWarehouses.flatMap((warehouse) =>
-      activeSkus.map((product) => {
-        const key = `${warehouse.id}:${product.id}`
-        const row = activity.get(key)
-        const group = balanceGroups.get(key) ?? { onHand: 0, available: 0 }
-        const issueQuantity30 = row?.issue_quantity_30 ?? 0
-        return {
-          skuId: product.id,
-          warehouseId: warehouse.id,
-          ...group,
-          issueQuantity30,
-          receiptQuantity30: row?.receipt_quantity_30 ?? 0,
-          avgDailyIssue: issueQuantity30 / 30,
-          lastReceiptAt: row?.last_receipt_at ?? null,
-          lastIssueAt: row?.last_issue_at ?? null,
-          pendingIncoming: pending.get(key)?.quantity ?? 0,
-          reorderPoint: product.reorderPoint,
-          maxStock: product.maxStock,
-          leadTimeDays: product.leadTimeDays,
-        }
-      }),
-    )
-
-    return {
-      period30,
-      dailyMovements,
-      pending,
-      pendingIncoming,
-      activeSkus,
-      activeWarehouses,
-      skuActivity,
-      aggregates,
-    }
-  }
   return {
     fail,
     own,
@@ -365,6 +235,7 @@ export function createInventoryHelpers(db, defaultConfig) {
     object,
     text,
     integer,
+    dateTime,
     bool,
     safe,
     add,
@@ -388,7 +259,7 @@ export function createInventoryHelpers(db, defaultConfig) {
     audit,
     ledgerSequence,
     movement,
-    activityInputs,
+    activityInputs: createActivityInputs({ all, get, now, record, add, multiply }),
     permissionsForUser,
   }
 }

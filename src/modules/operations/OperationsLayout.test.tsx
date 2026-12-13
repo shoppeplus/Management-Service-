@@ -45,6 +45,9 @@ describe('OperationsLayout', () => {
     )
 
     expect(screen.getByText('Leader Plans content')).toBeInTheDocument()
+    const topbar = screen.getByRole('banner')
+    expect(topbar.querySelector('.ops-brand a')).toHaveAccessibleName('Ommi-X')
+    expect(topbar.querySelector('.ops-brand img')).toHaveAttribute('src', '/ommi-x-mark.png')
     expect(screen.queryByTestId('operations-provider')).not.toBeInTheDocument()
   })
 

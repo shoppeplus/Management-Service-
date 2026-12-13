@@ -1,4 +1,4 @@
-# Hướng Dẫn Cài Đặt & Chạy Dự Án (SmartSales Suite)
+﻿# Hướng Dẫn Cài Đặt & Chạy Dự Án (SmartSales Suite)
 
 Tài liệu này hướng dẫn từng bước để clone, cấu hình và chạy dự án **SmartSales Suite** trên máy local (hỗ trợ Windows PowerShell và macOS/Linux).
 

@@ -8,10 +8,8 @@ import { operationsErrorMessage } from '../../../operations/service'
 import { canAccessModule, useAppAccess } from '../../../../lib/access'
 import { buildDashboard } from '../../../../lib/dashboardMetrics'
 import type { DashboardPeriod } from '../../../../lib/dashboardMetrics'
-import {
-  PRODUCT_CATEGORY_TREE,
-  productCategoryTreeFromProducts,
-} from '../../../../lib/productCategories'
+import { useCatalogCategoryTree } from '../../../../lib/useCatalogCategoryTree'
+import { matchesCategoryFilter } from '../../../../lib/productCategories'
 import {
   filterScopedCategoryTree,
   isConversationInCategoryScope,
@@ -24,58 +22,76 @@ export function useDashboardPageModel() {
   const { t, locale } = useI18n()
   const access = useAppAccess()
   const categoryScope = useUserCategoryScope()
-  const categoryTree = useMemo(
-    () =>
-      APP_MODE === 'live' ? productCategoryTreeFromProducts(data.products) : PRODUCT_CATEGORY_TREE,
-    [data.products],
-  )
+  const catalog = useCatalogCategoryTree()
+  const categoryTree = catalog.tree
+  const [filterId, setFilterId] = useState('')
   const visibleCategoryTree = useMemo(
-    () => filterScopedCategoryTree(categoryTree, categoryScope),
+    () =>
+      APP_MODE === 'live' ? categoryTree : filterScopedCategoryTree(categoryTree, categoryScope),
     [categoryScope, categoryTree],
   )
+  const branch = visibleCategoryTree
+    .flatMap((parent) => [parent, ...parent.children])
+    .find((node) => node.id === filterId)
+  const productIds = useMemo(
+    () =>
+      branch
+        ? new Set(branch.products.map((p) => p.id))
+        : APP_MODE === 'live' && !categoryScope.isTenantWide
+          ? new Set(catalog.products.map((p) => p.id))
+          : undefined,
+    [branch, catalog.products, categoryScope.isTenantWide],
+  )
   const scopedInbox = useMemo(() => {
-    if (categoryScope.isTenantWide) return inbox
+    if (categoryScope.isTenantWide && !branch) return inbox
     return {
       ...inbox,
-      conversations: inbox.conversations.filter((conv) =>
-        isConversationInCategoryScope(conv, categoryScope, categoryTree),
+      conversations: inbox.conversations.filter(
+        (conv) =>
+          isConversationInCategoryScope(conv, categoryScope, categoryTree) &&
+          (!branch || matchesCategoryFilter(conv, branch.name, categoryTree)),
       ),
     }
-  }, [categoryScope, categoryTree, inbox])
+  }, [categoryScope, categoryTree, inbox, branch])
   const scopedData = useMemo(
     () =>
       filterDashboardOperations(data, {
         isTenantWide: categoryScope.isTenantWide,
         categories: categoryScope.categories,
-        userIds: categoryScope.userIds,
+        categoryTree,
+        productIds,
+        userIds: categoryScope.isTenantWide ? undefined : categoryScope.userIds,
         conversationIds: scopedInbox.conversations.map((conversation) => conversation.id),
         customerIds: [
           ...new Set(scopedInbox.conversations.map((conversation) => conversation.customerId)),
         ],
       }),
-    [categoryScope, data, scopedInbox],
+    [categoryScope, data, scopedInbox, productIds, categoryTree],
   )
   const categorySummaries = useMemo(() => {
-    const summaryTree =
-      APP_MODE === 'live'
-        ? productCategoryTreeFromProducts(scopedData.products)
-        : visibleCategoryTree
+    const summaryTree = branch
+      ? visibleCategoryTree.filter(
+          (root) => root.id === branch.id || root.children.some((c) => c.id === branch.id),
+        )
+      : visibleCategoryTree
     return summaryTree.map((category) => ({
       id: category.id,
       name: category.name,
       englishName: category.englishName,
-      subcategories: category.children.map((child) => ({
-        name: child.name,
-        englishName: child.englishName,
-      })),
-      products: category.products.map((product) => ({
+      subcategories: category.children
+        .filter((c) => !branch || branch.id === category.id || c.id === branch.id)
+        .map((child) => ({
+          name: child.name,
+          englishName: child.englishName,
+        })),
+      products: (branch?.products ?? category.products).map((product) => ({
         id: product.id,
         name: product.name,
         sku: product.sku,
-        price: product.priceVnd,
+        price: product.priceKnown === false ? null : product.priceVnd,
       })),
     }))
-  }, [scopedData.products, visibleCategoryTree])
+  }, [branch, visibleCategoryTree])
   const [days, setDays] = useState<DashboardPeriod>(30)
   const [now, setNow] = useState(() => new Date())
   const [updatedAt, setUpdatedAt] = useState(() => new Date())
@@ -200,6 +216,11 @@ export function useDashboardPageModel() {
     access,
     categoryScope,
     categorySummaries,
+    visibleCategoryTree,
+    filterId: branch?.id ?? '',
+    setFilterId,
+    catalogError: catalog.error,
+    retryCatalog: catalog.retry,
     days,
     setDays,
     now,

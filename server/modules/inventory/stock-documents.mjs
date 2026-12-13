@@ -1,19 +1,13 @@
-export function createInventoryStockDocuments(
-  helpers,
-  {
-    serialMovement,
-    returnValuation,
-    consumeReservations,
-    applyPurchaseReceipt,
-    authorizePurchaseReceipt,
-    recordSerialIssue,
-  },
-) {
+import { createInventoryStockDocumentPosting } from './stock-document-posting.mjs'
+
+export function createInventoryStockDocuments(helpers, dependencies) {
+  const postDocument = createInventoryStockDocumentPosting(helpers, dependencies)
   const {
     fail,
     add,
     multiply,
     integer,
+    dateTime,
     bool,
     own,
     now,
@@ -25,10 +19,7 @@ export function createInventoryStockDocuments(
     sku,
     location,
     configuration,
-    get,
-    all,
     run,
-    movement,
   } = helpers
   return function executeInventoryStockDocuments(actor, action, input) {
     const tenantId = actor.tenantId
@@ -63,6 +54,12 @@ export function createInventoryStockDocuments(
         if (!supplier.active) fail('SUPPLIER_INACTIVE', 'Nhà cung cấp đã ngừng hoạt động.')
       }
       const returning = own(input, 'returnToStock') ? bool(input.returnToStock, 'Nhập hàng trả') : 0
+      if (
+        Array.isArray(input.lines) &&
+        input.lines.some((line) => own(line, 'supplierWarrantyEndsAt')) &&
+        (input.type !== 'receipt' || returning)
+      )
+        fail('INVALID_INPUT', 'Hạn bảo hành nhà cung cấp chỉ nhập trên phiếu nhận mua hàng.')
       if (returning && input.type !== 'receipt')
         fail('INVALID_INPUT', 'Nhập hàng trả chỉ dùng phiếu nhập.')
       if (
@@ -138,6 +135,7 @@ export function createInventoryStockDocuments(
           'reservationId',
           'reservationIds',
           'reservationAllocations',
+          'supplierWarrantyEndsAt',
         ])
         const product = sku(actor, line.skuId)
         const source = location(actor, input.warehouseId, line.locationId)
@@ -223,7 +221,7 @@ export function createInventoryStockDocuments(
           fail('INVALID_RESERVATION_ALLOCATION', 'Tổng lượng giữ tiêu thụ vượt số lượng xuất.')
         const lineId = id()
         run(
-          'INSERT INTO stock_document_lines(id,tenant_id,document_id,sku_id,location_id,target_location_id,quantity,unit_cost,serial_numbers_json) VALUES (?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO stock_document_lines(id,tenant_id,document_id,sku_id,location_id,target_location_id,quantity,unit_cost,serial_numbers_json,supplier_warranty_ends_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
           lineId,
           tenantId,
           entityId,
@@ -233,6 +231,7 @@ export function createInventoryStockDocuments(
           quantity,
           unitCost,
           JSON.stringify(cleaned),
+          dateTime(line.supplierWarrantyEndsAt, 'Hạn bảo hành nhà cung cấp'),
         )
         for (const allocation of allocations)
           run(
@@ -252,123 +251,8 @@ export function createInventoryStockDocuments(
         'document.cancel',
         'document.transfer_receive',
       ].includes(action)
-    ) {
-      keys(input, ['id'])
-      const document = requireRecord('stock_documents', tenantId, input.id, 'Phiếu kho')
-      authorizePurchaseReceipt(actor, document)
-      if (actor.role === 'receiver' && !['receipt', 'transfer'].includes(document.type))
-        fail('FORBIDDEN', 'Nhân viên nhận hàng chỉ duyệt/ghi sổ phiếu nhập hoặc chuyển kho.', 403)
-      if (action === 'document.approve') {
-        if (document.status !== 'draft')
-          fail('INVALID_TRANSITION', 'Chỉ phiếu nháp được duyệt.', 409)
-        run(
-          "UPDATE stock_documents SET status='approved',approved_by=?,approved_at=? WHERE tenant_id=? AND id=?",
-          actor.userId,
-          now(),
-          tenantId,
-          document.id,
-        )
-      } else if (action === 'document.cancel') {
-        if (!['draft', 'approved'].includes(document.status))
-          fail(
-            'INVALID_TRANSITION',
-            'Phiếu đã ghi sổ không được hủy. Hãy lập phiếu đảo/điều chỉnh có lý do.',
-            409,
-          )
-        run(
-          "UPDATE stock_documents SET status='cancelled' WHERE tenant_id=? AND id=?",
-          tenantId,
-          document.id,
-        )
-      } else {
-        const receiving = action === 'document.transfer_receive'
-        if (receiving && (document.type !== 'transfer' || document.status !== 'in_transit'))
-          fail('INVALID_TRANSITION', 'Chỉ nhận phiếu chuyển kho đang vận chuyển.', 409)
-        if (!receiving && document.status !== 'approved')
-          fail('INVALID_TRANSITION', 'Phiếu phải được duyệt trước khi ghi sổ.', 409)
-        warehouse(actor, document.warehouse_id)
-        if (document.target_warehouse_id) warehouse(actor, document.target_warehouse_id)
-        const lines = all(
-          'SELECT * FROM stock_document_lines WHERE tenant_id=? AND document_id=? ORDER BY id',
-          tenantId,
-          document.id,
-        )
-        for (const line of lines) {
-          const product = sku(actor, line.sku_id)
-          const purchaseOrderId = applyPurchaseReceipt(actor, document, line)
-          consumeReservations(actor, document, line)
-          const returningValue = document.return_to_stock
-            ? returnValuation(actor, product, line, document)
-            : null
-          serialMovement(actor, product, line, document, receiving)
-          const quantity =
-            receiving || document.type === 'receipt'
-              ? Math.abs(line.quantity)
-              : ['issue', 'transfer'].includes(document.type)
-                ? -line.quantity
-                : line.quantity
-          const incomingValue =
-            returningValue ??
-            (receiving
-              ? integer(line.inventory_value, 'Giá trị chuyển kho')
-              : quantity > 0
-                ? multiply(quantity, line.unit_cost)
-                : undefined)
-          const value = movement(actor, {
-            warehouseId: receiving ? document.target_warehouse_id : document.warehouse_id,
-            locationId: receiving ? line.target_location_id : line.location_id,
-            skuId: line.sku_id,
-            documentId: document.id,
-            kind: receiving
-              ? 'transfer_receive'
-              : document.type === 'transfer'
-                ? 'transfer_dispatch'
-                : document.type,
-            quantity,
-            incomingValue,
-          })
-          recordSerialIssue(actor, product, line, document, value)
-          if (!receiving)
-            run(
-              'UPDATE stock_document_lines SET inventory_value=? WHERE tenant_id=? AND id=?',
-              value,
-              tenantId,
-              line.id,
-            )
-          if (purchaseOrderId) {
-            const outstanding = get(
-              'SELECT COALESCE(SUM(quantity-received_quantity),0) AS quantity FROM purchase_order_lines WHERE tenant_id=? AND purchase_order_id=?',
-              tenantId,
-              purchaseOrderId,
-            ).quantity
-            run(
-              'UPDATE purchase_orders SET status=?,completed_at=? WHERE tenant_id=? AND id=?',
-              outstanding ? 'partial' : 'received',
-              outstanding ? null : now(),
-              tenantId,
-              purchaseOrderId,
-            )
-          }
-        }
-        if (receiving)
-          run(
-            "UPDATE stock_documents SET status='received',received_at=? WHERE tenant_id=? AND id=?",
-            now(),
-            tenantId,
-            document.id,
-          )
-        else
-          run(
-            'UPDATE stock_documents SET status=?,posted_by=?,posted_at=? WHERE tenant_id=? AND id=?',
-            document.type === 'transfer' ? 'in_transit' : 'posted',
-            actor.userId,
-            now(),
-            tenantId,
-            document.id,
-          )
-      }
-      return { id: document.id }
-    }
+    )
+      return postDocument(actor, action, input)
     return null
   }
 }

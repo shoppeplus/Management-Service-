@@ -5,6 +5,7 @@ import {
   MAX_NEW_CUSTOMER_WINDOW_DAYS,
   MIN_NEW_CUSTOMER_WINDOW_DAYS,
 } from '../../lib/customerClassification'
+import { isValidImageUrl, isValidRecipientPhone } from './productValidation'
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -19,30 +20,6 @@ const list = (value: unknown): value is Record<string, unknown>[] =>
   Array.isArray(value) && value.every(isRecord)
 const idsUnique = (values: { id: unknown }[]) =>
   new Set(values.map((value) => value.id)).size === values.length
-const imageUrl = (value: unknown) => {
-  if (
-    !str(value, 1, 2048) ||
-    /[\s\\]/.test(value) ||
-    [...value].some(
-      (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
-    ) ||
-    /%(?![a-f\d]{2})/i.test(value)
-  )
-    return false
-  const rootRelative = value.startsWith('/') && !value.startsWith('//')
-  if (!rootRelative && !/^https?:\/\/[^/]/i.test(value)) return false
-  try {
-    const url = new URL(value, 'https://catalog.invalid')
-    return (
-      ['http:', 'https:'].includes(url.protocol) &&
-      !url.username &&
-      !url.password &&
-      (!rootRelative || url.origin === 'https://catalog.invalid')
-    )
-  } catch {
-    return false
-  }
-}
 const priorities = ['low', 'normal', 'high', 'urgent']
 const orderStates = [
   'draft',
@@ -161,10 +138,11 @@ export function assertOperationsData(
       !money(product.price) ||
       !money(product.stock) ||
       (product.active !== undefined && typeof product.active !== 'boolean') ||
-      (product.imageUrl !== undefined && !imageUrl(product.imageUrl)) ||
-      (product.description !== undefined && !str(product.description, 0, 2000)) ||
-      (product.unit !== undefined && !str(product.unit, 1, 40)) ||
-      (product.category !== undefined && !str(product.category, 1, 100))
+      (product.imageUrl !== undefined && !isValidImageUrl(product.imageUrl)) ||
+      (product.description !== undefined && !str(product.description, 0, 4000)) ||
+      (product.unit !== undefined && !str(product.unit, 1, 200)) ||
+      (product.category !== undefined && !str(product.category, 1, 200)) ||
+      (product.subCategory !== undefined && !str(product.subCategory, 0, 200))
     )
       invalid()
   const productIds = new Set(data.products.map((product) => product.id))
@@ -195,9 +173,8 @@ export function assertOperationsData(
       !money(order.total) ||
       order.total !== order.subtotal - order.discount + order.shippingFee ||
       !str(order.recipientName, 2, 200) ||
-      !str(order.recipientPhone, 8, 24) ||
-      !/^\+?[\d\s().-]{8,24}$/.test(order.recipientPhone) ||
-      order.recipientPhone.replace(/\D/g, '').length < 8 ||
+      !str(order.recipientPhone, 3, 32) ||
+      !isValidRecipientPhone(order.recipientPhone) ||
       !str(order.shippingAddress, 5, 500) ||
       !str(order.note, 0, 5000) ||
       !date(order.createdAt) ||
@@ -232,7 +209,6 @@ export function assertOperationsData(
       )
         invalid()
     if (
-      new Set(order.items.map((line) => line.productId)).size !== order.items.length ||
       order.items.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0) !==
         order.subtotal ||
       !Number.isSafeInteger(order.subtotal)
@@ -340,19 +316,10 @@ export function assertOperationsData(
         invalid()
   }
   for (const event of data.auditEvents) {
-    const entity =
-      event.entity === 'customer'
-        ? inbox.customers
-        : event.entity === 'order'
-          ? data.orders
-          : event.entity === 'shipment'
-            ? data.shipments
-            : event.entity === 'ticket'
-              ? data.tickets
-              : []
     if (
       !str(event.id, 1) ||
-      !entity.some((item) => item.id === event.entityId) ||
+      !oneOf(event.entity, ['customer', 'order', 'shipment', 'ticket']) ||
+      !str(event.entityId, 1) ||
       !str(event.action, 1, 100) ||
       !str(event.description, 1, 2000) ||
       !date(event.createdAt) ||

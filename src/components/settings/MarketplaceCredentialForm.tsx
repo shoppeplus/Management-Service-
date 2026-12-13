@@ -1,7 +1,7 @@
 import { AlertTriangle, CheckCircle2, CircleHelp } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { APP_MODE } from '../../services/inboxService'
-import type { Channel, ChannelConnection } from '../../types/inbox'
+import type { ChannelConnection } from '../../types/inbox'
 import type {
   IntegrationProvider,
   IntegrationSettingsStatus,
@@ -38,13 +38,7 @@ export function ProviderState({ configured }: { configured: boolean | null }) {
   )
 }
 
-export function ChannelStatus({
-  channel,
-  connection,
-}: {
-  channel: Channel
-  connection?: ChannelConnection
-}) {
+export function ChannelStatus({ connection }: { connection?: ChannelConnection }) {
   const { t } = useI18n()
   if (APP_MODE === 'demo')
     return (
@@ -52,12 +46,8 @@ export function ChannelStatus({
     )
   if (!connection) {
     return (
-      <span
-        className={`integration-status ${channel === 'telegram' ? 'is-missing' : 'is-planned'}`}
-      >
-        {channel === 'telegram'
-          ? t('Chưa kết nối', 'Not connected')
-          : t('Chưa có connector', 'Connector not implemented')}
+      <span className="integration-status is-planned">
+        {t('Chưa có connector', 'Connector not implemented')}
       </span>
     )
   }

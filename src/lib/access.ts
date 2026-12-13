@@ -107,6 +107,8 @@ const moduleRules: Record<string, { all?: string[]; any?: string[]; admin?: bool
   Inventory: { any: inventoryPermissions },
   Products: {
     any: [
+      'operations.read',
+      'inbox.read',
       'sku.create',
       'sku.update',
       'sku.import',
@@ -142,6 +144,23 @@ export const isAdministrator = (access: AppAccess) => ['owner', 'admin'].include
 
 export function canAccessModule(name: string, access: AppAccess) {
   if (name === 'Inventory' && access.role === 'accountant') return false
+  if (name === 'Inventory' && access.role === 'staff') {
+    const basicStaffActions = [
+      'document.create',
+      'reservation.create',
+      'reservation.release',
+      'count.create',
+      'count.record',
+      'warranty.create',
+      'warranty.transition',
+      'purchaseRequest.create',
+      'purchaseRequest.read',
+    ]
+    return inventoryPermissions.some(
+      (permission) =>
+        !basicStaffActions.includes(permission) && access.permissions.includes(permission),
+    )
+  }
   if (name === 'Dashboard' && !['owner', 'admin', 'manager'].includes(access.role)) return false
   if (name === 'Leader Plans' && (!LEADER_PLANS_ENABLED || access.role !== 'manager')) return false
   const rule = moduleRules[name]

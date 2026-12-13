@@ -1,0 +1,92 @@
+.inventory-page .inv-lots-link {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 36px;
+  gap: 5px;
+  color: var(--primary);
+  font-weight: 600;
+  font-size: 13px;
+}
+.inv-lots-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.inv-lots-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 8px 0 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.inv-lots-info span {
+  color: var(--secondary-text);
+}
+@media (max-width: 740px) {
+  .inventory-page .inv-lots-link {
+    min-height: 44px;
+  }
+}
+
+.inv-lot-totals.inv-stock-metrics {
+  margin-bottom: 16px;
+}
+.inv-lot-totals.inv-stock-metrics > div:nth-child(2) dd {
+  color: var(--primary);
+}
+.inv-lot-rule {
+  padding: 12px 18px;
+  color: #515873;
+  background: #f7f7fc;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.inv-lot-first {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--primary-light);
+  color: var(--primary);
+  font-weight: 650;
+}
+.inv-lot-open {
+  display: grid;
+  text-align: left;
+  font-weight: 600;
+  gap: 2px;
+  min-height: 44px;
+}
+.inv-lot-open span {
+  color: var(--primary);
+  font-size: 12px;
+}
+.inv-lot-open:hover span {
+  text-decoration: underline;
+}
+.inv-lot-row progress {
+  display: block;
+  width: 76px;
+  max-width: 100%;
+  height: 7px;
+  margin-top: 4px;
+  accent-color: #198465;
+}
+.inv-lot-trace {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  row-gap: 12px;
+  column-gap: 14px;
+  margin: 16px 0;
+  padding: 16px 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  border-block: 1px solid var(--border);
+}
+.inv-lot-trace dt {
+  color: var(--secondary-text);
+}
+.inv-lot-trace dd {
+  margin: 0;
+  font-weight: 550;
+}

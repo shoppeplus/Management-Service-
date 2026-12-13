@@ -47,7 +47,7 @@ describe('Omnichannel Inbox integration', () => {
     )
     const vietnameseList = within(screen.getByRole('region', { name: 'Danh sách hội thoại' }))
     expect(document.documentElement).toHaveAttribute('lang', 'vi')
-    expect(document.title).toBe('Hộp thư · SmartSales Suite')
+    expect(document.title).toBe('Hộp thư · Ommi-X')
     expect(screen.getByRole('button', { name: 'Tiếng Việt' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -77,7 +77,7 @@ describe('Omnichannel Inbox integration', () => {
     await screen.findByRole('main', { name: 'Không gian hội thoại' })
     await user.click(screen.getByRole('button', { name: 'English' }))
     expect(document.documentElement).toHaveAttribute('lang', 'en')
-    expect(document.title).toBe('Inbox · SmartSales Suite')
+    expect(document.title).toBe('Inbox · Ommi-X')
     expect(window.localStorage.getItem('smartsales.locale')).toBe('en')
     first.unmount()
 
@@ -99,7 +99,7 @@ describe('Omnichannel Inbox integration', () => {
       'aria-pressed',
       'true',
     )
-    expect(document.title).toBe('Hộp thư · SmartSales Suite')
+    expect(document.title).toBe('Hộp thư · Ommi-X')
     expect(screen.getByRole('region', { name: 'Danh sách hội thoại' })).toBeInTheDocument()
   })
 

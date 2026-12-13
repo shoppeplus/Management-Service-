@@ -1,4 +1,5 @@
 import { Modal } from '../../components/shared'
+import { useNavigate } from 'react-router-dom'
 import { money } from '../../lib/operationDomain'
 import {
   CountRecordForm,
@@ -16,6 +17,7 @@ import ProductImportForm from './ProductImportForm'
 import { Table } from './ui/InventoryPrimitives'
 import type { useInventoryDerived } from './useInventoryDerived'
 import type { useInventoryPageController } from './useInventoryPageController'
+import type { CategoryBranch } from '../../types/productCatalog'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 type Derived = ReturnType<typeof useInventoryDerived>
@@ -23,10 +25,13 @@ type Derived = ReturnType<typeof useInventoryDerived>
 export function InventoryDialogs({
   controller,
   derived,
+  categories,
 }: {
   controller: Controller
   derived: Derived
+  categories: CategoryBranch[]
 }) {
+  const navigate = useNavigate()
   const {
     data,
     t,
@@ -56,7 +61,6 @@ export function InventoryDialogs({
     selectedDocument,
     setSelectedDocument,
     run,
-    setTab,
   } = controller
   const { canCreateStandaloneReceipt, skuName, statusName, typeName, warehouseName } = derived
   if (!data) return null
@@ -111,11 +115,17 @@ export function InventoryDialogs({
           purchaseOrder={purchaseOrderReceive}
           run={run}
           onClose={() => setPurchaseOrderReceive(null)}
-          onReceiptCreated={() => setTab('documents')}
+          onReceiptCreated={() => {
+            navigate('/inventory/documents')
+          }}
         />
       )}
       {productImportOpen && (
-        <ProductImportForm data={data} run={run} onClose={() => setProductImportOpen(false)} />
+        <ProductImportForm
+          data={data}
+          categories={categories}
+          onClose={() => setProductImportOpen(false)}
+        />
       )}
       {recordCount && (
         <CountRecordForm
@@ -252,11 +262,12 @@ export function InventoryDialogs({
               {selectedDocument.reason || selectedDocument.reference || '—'}
             </p>
             <Table
+              layout="operations"
               columns={[
                 'SKU',
                 t('Số lượng', 'Quantity'),
                 t('Giá trị ghi sổ', 'Posted value'),
-                'Serial Number',
+                t('Số sê-ri', 'Serial number'),
               ]}
             >
               {selectedDocument.lines.map((line) => (

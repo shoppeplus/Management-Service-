@@ -7,8 +7,14 @@ export interface InventorySalesLine {
   unitPrice: number
   locationId: string
   reservationId: string | null
+  reservationIds?: string[]
+  shortageQuantity?: number
   returnedQuantity: number
   returnableQuantity: number
+  customerWarrantyMonths?: number | null
+  customerWarrantyStartedAt?: string | null
+  customerWarrantyEndsAt?: string | null
+  customerWarrantyStatus?: string
 }
 
 export interface InventorySalesOrder {

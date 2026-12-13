@@ -2,6 +2,7 @@ export interface CatalogProductItem {
   id: string
   sku: string
   name: string
+  priceKnown?: boolean
   priceVnd: number
   stock: number
   categoryName: string
@@ -9,6 +10,7 @@ export interface CatalogProductItem {
 }
 
 export interface ProductSubCategory {
+  code?: string
   id: string
   name: string
   englishName: string

@@ -1,5 +1,7 @@
-import InventoryInsights from './InventoryInsights'
-import { dateTime, money } from '../../lib/operationDomain'
+import { ArrowUpRight } from 'lucide-react'
+import { stockLotsPath } from './InventoryWorkspaceRoutes'
+import { Link, useSearchParams } from 'react-router-dom'
+import { dateTime } from '../../lib/operationDomain'
 import { Panel, Table } from './ui/InventoryPrimitives'
 import type { useInventoryDerived } from './useInventoryDerived'
 import type { useInventoryPageController } from './useInventoryPageController'
@@ -18,76 +20,41 @@ export function StockAndDocumentsPanels({
     data,
     t,
     locale,
-    tab,
+    panel,
     busy,
     loading,
     inventoryEnabled,
-    warehouseFilter,
     setQualityChange,
-    setForm,
     setSelectedDocument,
     execute,
   } = controller
-  const {
-    balances,
-    lowSkus,
-    availableBySku,
-    warehouseName,
-    locationName,
-    skuIds,
-    canCreateStandaloneReceipt,
-    empty,
-    documents,
-    statusName,
-    typeName,
-  } = derived
+  const { balances, warehouseName, locationName, empty, documents, statusName, typeName } = derived
   const can = (action: string) => Boolean(data?.permissions.includes(action))
+  const [params, setParams] = useSearchParams()
+  const orderId = panel === 'documents' ? params.get('order') : null
+  const order = data?.purchaseOrders?.find((item) => item.id === orderId)
+  const visibleDocuments = orderId
+    ? documents.filter(
+        (item) => item.purchaseOrderId === orderId || order?.receiptDocumentIds.includes(item.id),
+      )
+    : documents
   if (!data) return null
-  const actionButton = (kind: Parameters<typeof setForm>[0], action: string, label: string) =>
-    can(action) && (
-      <button
-        className="button button-secondary"
-        disabled={busy || loading || !inventoryEnabled}
-        onClick={() => setForm(kind)}
-      >
-        {label}
-      </button>
-    )
   return (
     <>
-      {tab === 'stock' && (
+      {panel === 'stock' && (
         <>
-          <Panel
-            title={t('Tồn theo SKU · kho · vị trí', 'Stock by SKU · warehouse · location')}
-            action={
-              <div className="inv-actions">
-                {canCreateStandaloneReceipt &&
-                  actionButton('document', 'document.create', t('Nhập thêm hàng', 'Receive stock'))}
-                {actionButton('document', 'document.create', t('Tạo chứng từ', 'Create document'))}
-              </div>
-            }
-          >
-            <p className="inv-note inv-panel-note">
-              {canCreateStandaloneReceipt
-                ? t(
-                    'Mua hàng bổ sung phải theo đơn mua đã được kế toán duyệt; phiếu nhập độc lập dành cho nghiệp vụ do chủ/quản trị viên xử lý. Nhận hàng khách trả theo đơn tại trang Đơn hàng.',
-                    'Replenishment purchases must use a purchase order approved by accounting; standalone receipts are for owner/administrator-managed operations. Process customer returns from the Orders page.',
-                  )
-                : t(
-                    'Mua hàng bổ sung: nhân viên bán gửi yêu cầu, quản lý lập đơn mua, kế toán duyệt rồi kho nhận theo đơn. Không tạo phiếu nhập độc lập; nhận hàng khách trả theo đơn tại trang Đơn hàng.',
-                    'For replenishment, sales submits a request, the manager creates a purchase order, accounting approves it, then the warehouse receives against that order. Standalone receipts are unavailable; process customer returns from the Orders page.',
-                  )}
-            </p>
+          <Panel title={t('Tồn theo SKU · kho · vị trí', 'Stock by SKU · warehouse · location')}>
             <Table
+              layout="stock"
               columns={[
                 t('Hàng hóa', 'Item'),
                 t('Kho / vị trí', 'Warehouse / location'),
                 t('Thực tế', 'On hand'),
-                t('Giữ chỗ', 'Reserved'),
-                t('Lỗi / bảo hành', 'Damaged / warranty'),
                 t('Khả dụng', 'Available'),
-                t('Giá trị', 'Value'),
-                t('Cảnh báo / phân loại', 'Alert / classification'),
+                t('Đang giữ', 'Reserved'),
+                t('Hàng hỏng', 'Damaged'),
+                t('Bảo hành', 'Warranty'),
+                t('Hạn BH gần nhất', 'Nearest warranty expiry'),
               ]}
               empty={!balances.length ? empty : undefined}
             >
@@ -107,26 +74,12 @@ export function StockAndDocumentsPanels({
                       <small>{locationName(balance.locationId)}</small>
                     </td>
                     <td>{balance.onHand}</td>
-                    <td>{balance.reserved}</td>
-                    <td>
-                      {balance.damaged ?? 0} / {balance.warranty ?? 0}
-                    </td>
                     <td>
                       <strong className={low ? 'inv-warning-text' : ''}>{balance.available}</strong>
                     </td>
-                    <td>{money(balance.inventoryValue, locale)}</td>
+                    <td>{balance.reserved}</td>
                     <td>
-                      {balance.available <= 0 ? (
-                        <span className="inv-tag inv-tag-warning">
-                          {t('Hết khả dụng', 'Unavailable')}
-                        </span>
-                      ) : low ? (
-                        <span className="inv-tag inv-tag-warning">
-                          {t('Dưới / chạm mức tối thiểu', 'At / below minimum')}
-                        </span>
-                      ) : (
-                        <span className="inv-tag">{t('Trong định mức', 'Within threshold')}</span>
-                      )}
+                      {balance.damaged ?? 0}
                       {can('quality.reclassify') && (
                         <button
                           className="inv-text-button"
@@ -137,50 +90,64 @@ export function StockAndDocumentsPanels({
                         </button>
                       )}
                     </td>
+                    <td>{balance.warranty ?? 0}</td>
+                    <td>
+                      {balance.nearestWarrantyEndsAt
+                        ? dateTime(balance.nearestWarrantyEndsAt, locale)
+                        : '—'}
+                      {!!balance.lots?.length && (
+                        <Link
+                          className="inv-lots-link"
+                          to={{
+                            pathname: stockLotsPath,
+                            search: new URLSearchParams({
+                              sku: balance.skuId,
+                              warehouse: balance.warehouseId,
+                              location: balance.locationId ?? '',
+                            }).toString(),
+                          }}
+                        >
+                          {t('Xem lô FEFO', 'View FEFO lots')}
+                          <ArrowUpRight size={15} aria-hidden="true" />
+                        </Link>
+                      )}
+                    </td>
                   </tr>
                 )
               })}
             </Table>
           </Panel>
-          {!!lowSkus.length && (
-            <Panel title={t('Đề xuất bổ sung theo định mức', 'Replenishment by threshold')}>
-              <p className="inv-note inv-panel-note">
-                {t(
-                  'Gợi ý quy tắc: mức tối đa − tồn khả dụng, chưa trừ đơn mua đang chờ. Cần kiểm tra nhu cầu trước khi đặt hàng.',
-                  'Rule: maximum stock minus available stock, before pending purchases. Review demand before ordering.',
-                )}
-              </p>
-              <div className="inv-reorder-list">
-                {lowSkus.map((sku) => (
-                  <div key={sku.id}>
-                    <div>
-                      <strong>{sku.name}</strong>
-                      <small>
-                        {sku.sku} · {t('Tối thiểu', 'Minimum')} {sku.reorderPoint} /{' '}
-                        {t('Tối đa', 'Maximum')} {sku.maxStock}
-                      </small>
-                    </div>
-                    <span>
-                      {Math.max(0, sku.maxStock - (availableBySku.get(sku.id) ?? 0))} {sku.unit}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </Panel>
-          )}
-          <InventoryInsights data={data} warehouseId={warehouseFilter} skuIds={skuIds} />
         </>
       )}
 
-      {tab === 'documents' && (
+      {panel === 'documents' && (
         <Panel
           title={t(
             'Phiếu nhập · xuất · điều chuyển · điều chỉnh',
             'Receipts · issues · transfers · adjustments',
           )}
-          action={actionButton('document', 'document.create', t('Tạo chứng từ', 'Create document'))}
         >
+          {orderId && (
+            <div className="inv-receipt-filter">
+              <strong>
+                {t('Phiếu nhận', 'Receipts')} · {order?.number ?? orderId} (
+                {visibleDocuments.length})
+              </strong>
+              <button
+                type="button"
+                className="inv-text-button"
+                onClick={() => {
+                  const next = new URLSearchParams(params)
+                  next.delete('order')
+                  setParams(next)
+                }}
+              >
+                {t('Bỏ lọc đơn mua', 'Clear purchase order filter')}
+              </button>
+            </div>
+          )}
           <Table
+            layout="documents"
             columns={[
               t('Chứng từ', 'Document'),
               t('Kho', 'Warehouse'),
@@ -189,9 +156,9 @@ export function StockAndDocumentsPanels({
               t('Ngày tạo', 'Created'),
               t('Thao tác', 'Actions'),
             ]}
-            empty={!documents.length ? empty : undefined}
+            empty={!visibleDocuments.length ? empty : undefined}
           >
-            {documents.map((document) => (
+            {visibleDocuments.map((document) => (
               <tr key={document.id}>
                 <td>
                   <button className="inv-text-button" onClick={() => setSelectedDocument(document)}>

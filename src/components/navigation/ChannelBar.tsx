@@ -4,7 +4,7 @@ import type { Channel } from '../../types/inbox'
 import { useI18n } from '../../i18n'
 import { ChannelIcon } from '../shared'
 
-const liveChannels = new Set<Channel>(['tiktok', 'messenger', 'telegram'])
+const liveChannels = new Set<Channel>(['tiktok', 'messenger'])
 
 export function ChannelBar({
   channel,
@@ -25,10 +25,10 @@ export function ChannelBar({
     <header className="channel-bar">
       <div className="workspace-brand">
         <h1 className="sr-only">{label('Inbox')}</h1>
-        <span className="brand-name">
-          smartsales<span className="brand-dot">.</span>
+        <span className="ommi-logo-frame" aria-hidden="true">
+          <img src="/ommi-x-mark.png" alt="" />
         </span>
-        <span className="suite-label">SUITE</span>
+        <span className="brand-name">Ommi-X</span>
         <span className="header-divider" />
         <span className="workspace-label">
           {t('Không gian làm việc', 'Workspace')} <ChevronRight size={12} />{' '}

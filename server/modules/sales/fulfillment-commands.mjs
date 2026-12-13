@@ -29,62 +29,144 @@ export function createSalesFulfillmentCommands(context) {
     if (current.status !== 'confirmed')
       fail('INVALID_TRANSITION', 'Chỉ đơn đã xác nhận và còn giữ đủ hàng mới được xuất kho.', 409)
     const lines = all(
-      `SELECT l.*,s.serial_tracked FROM sales_order_lines l JOIN inventory_skus s
+      `SELECT l.*,s.serial_tracked,s.fulfillment_mode FROM sales_order_lines l JOIN inventory_skus s
         ON s.tenant_id=l.tenant_id AND s.id=l.sku_id
         WHERE l.tenant_id=? AND l.sales_order_id=? ORDER BY l.id`,
       current.tenant_id,
       current.id,
     )
     const serials = fulfillmentSerials(input, lines)
-    const reserved = new Map(
-      all(
-        `SELECT l.sales_order_line_id,r.* FROM sales_order_line_reservations l
-          JOIN reservations r ON r.tenant_id=l.tenant_id AND r.id=l.reservation_id
-          WHERE l.tenant_id=? AND l.sales_order_line_id IN
-            (SELECT id FROM sales_order_lines WHERE tenant_id=? AND sales_order_id=?)`,
+    if (Array.from(serials.keys()).some((lineId) => !lines.some((line) => line.id === lineId)))
+      fail('INVALID_INPUT', 'Có serial được gửi cho dòng không thuộc đơn hàng.')
+
+    for (const line of lines) {
+      if (line.fulfillment_mode !== 'preorder' || line.shortage_quantity < 1) continue
+      const currentBalance = get(
+        `SELECT on_hand,reserved,damaged,warranty FROM balances
+          WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=?`,
         current.tenant_id,
+        current.warehouse_id,
+        line.location_id,
+        line.sku_id,
+      )
+      const available = Math.max(
+        0,
+        (currentBalance?.on_hand ?? 0) -
+          (currentBalance?.reserved ?? 0) -
+          (currentBalance?.damaged ?? 0) -
+          (currentBalance?.warranty ?? 0),
+      )
+      if (available < line.shortage_quantity)
+        fail(
+          'PREORDER_STOCK_PENDING',
+          `${line.name_snapshot}: còn thiếu ${line.shortage_quantity - available} để xuất đơn.`,
+          409,
+        )
+      const reservation = executeInventory(actor, 'reservation.create', {
+        warehouseId: current.warehouse_id,
+        locationId: line.location_id,
+        skuId: line.sku_id,
+        quantity: line.shortage_quantity,
+        reference: current.number,
+      })
+      if (!reservation || typeof reservation.id !== 'string')
+        throw new Error('Inventory reservation did not return its identifier')
+      run(
+        'INSERT INTO sales_order_line_reservations(tenant_id,sales_order_line_id,reservation_id,created_at) VALUES(?,?,?,?)',
         current.tenant_id,
-        current.id,
-      ).map((row) => [row.sales_order_line_id, row]),
+        line.id,
+        reservation.id,
+        context.stamp(),
+      )
+      run(
+        'UPDATE sales_order_lines SET shortage_quantity=0 WHERE tenant_id=? AND id=?',
+        current.tenant_id,
+        line.id,
+      )
+      line.shortage_quantity = 0
+    }
+
+    const reservations = all(
+      `SELECT l.sales_order_line_id,r.*,s.serial_tracked,s.sku
+        FROM sales_order_line_reservations l
+        JOIN reservations r ON r.tenant_id=l.tenant_id AND r.id=l.reservation_id
+        JOIN inventory_skus s ON s.tenant_id=r.tenant_id AND s.id=r.sku_id
+        WHERE l.tenant_id=? AND l.sales_order_line_id IN
+          (SELECT id FROM sales_order_lines WHERE tenant_id=? AND sales_order_id=?)
+        ORDER BY l.sales_order_line_id,r.sku_id,r.id`,
+      current.tenant_id,
+      current.tenant_id,
+      current.id,
     )
-    const documentLines = lines.map((line) => {
-      const reservation = reserved.get(line.id)
+    const byLine = new Map()
+    for (const reservation of reservations) {
+      const entries = byLine.get(reservation.sales_order_line_id) ?? []
+      entries.push(reservation)
+      byLine.set(reservation.sales_order_line_id, entries)
+    }
+    const documentLinesBySku = new Map()
+    for (const line of lines) {
+      const held = byLine.get(line.id) ?? []
       if (
-        !reservation ||
-        !['active', 'partial'].includes(reservation.status) ||
-        reservation.warehouse_id !== current.warehouse_id ||
-        reservation.location_id !== line.location_id ||
-        reservation.sku_id !== line.sku_id ||
-        reservation.quantity_remaining !== line.quantity
+        !held.length ||
+        held.some(
+          (reservation) =>
+            !['active', 'partial'].includes(reservation.status) ||
+            reservation.warehouse_id !== current.warehouse_id ||
+            reservation.location_id !== line.location_id ||
+            reservation.quantity_remaining !== reservation.quantity,
+        )
       )
         fail('RESERVATION_UNAVAILABLE', 'Đơn hàng không còn giữ đủ lượng đã xác nhận.', 409)
-      const serialNumbers = serials.get(line.id) ?? []
-      if (line.serial_tracked && serialNumbers.length !== line.quantity)
-        fail('SERIAL_REQUIRED', `Cần nhập ${line.quantity} serial cho ${line.name_snapshot}.`)
-      if (!line.serial_tracked && serialNumbers.length)
-        fail('SERIAL_DISABLED', `${line.name_snapshot} không được cấu hình theo dõi serial.`)
-      return {
-        line,
-        documentLine: {
-          skuId: line.sku_id,
-          locationId: line.location_id,
-          quantity: line.quantity,
-          serialNumbers,
-          reservationAllocations: [{ reservationId: reservation.id, quantity: line.quantity }],
-        },
+      if (
+        line.fulfillment_mode !== 'bundle' &&
+        held.reduce((total, reservation) => total + reservation.quantity_remaining, 0) !==
+          line.quantity
+      )
+        fail('RESERVATION_UNAVAILABLE', 'Đơn hàng không còn giữ đủ lượng đã xác nhận.', 409)
+
+      const supplied = serials.get(line.id) ?? []
+      let serialOffset = 0
+      for (const reservation of held) {
+        const quantity = reservation.quantity_remaining
+        const serialNumbers = reservation.serial_tracked
+          ? supplied.slice(serialOffset, serialOffset + quantity)
+          : []
+        if (reservation.serial_tracked) {
+          if (serialNumbers.length !== quantity)
+            fail(
+              'SERIAL_REQUIRED',
+              `Cần nhập ${quantity} serial cho SKU thành phần ${reservation.sku}.`,
+            )
+          serialOffset += quantity
+        }
+        const key = `${reservation.sku_id}:${reservation.location_id}`
+        const documentLine = documentLinesBySku.get(key) ?? {
+          skuId: reservation.sku_id,
+          locationId: reservation.location_id,
+          quantity: 0,
+          serialNumbers: [],
+          reservationAllocations: [],
+        }
+        documentLine.quantity += quantity
+        documentLine.serialNumbers.push(...serialNumbers)
+        documentLine.reservationAllocations.push({ reservationId: reservation.id, quantity })
+        documentLinesBySku.set(key, documentLine)
       }
-    })
-    if (
-      serials.size !== documentLines.filter((item) => item.documentLine.serialNumbers.length).length
-    )
-      fail('INVALID_INPUT', 'Có serial được gửi cho dòng không thuộc đơn hàng.')
+      if (serialOffset !== supplied.length)
+        fail(
+          supplied.length ? 'SERIAL_DISABLED' : 'SERIAL_REQUIRED',
+          `${line.name_snapshot}: danh sách serial không khớp hàng có theo dõi serial.`,
+        )
+    }
+    const documentLines = [...documentLinesBySku.values()]
 
     const created = executeInventory(actor, 'document.create', {
       type: 'issue',
       warehouseId: current.warehouse_id,
       reference: current.number,
       reason: `Xuất bán từ đơn ${current.number}`,
-      lines: documentLines.map((item) => item.documentLine),
+      lines: documentLines,
     })
     if (!created || typeof created.id !== 'string')
       throw new Error('Inventory issue did not return its identifier')
@@ -93,10 +175,10 @@ export function createSalesFulfillmentCommands(context) {
         'SELECT * FROM stock_document_lines WHERE tenant_id=? AND document_id=? AND sku_id=? AND location_id=?',
         current.tenant_id,
         created.id,
-        item.line.sku_id,
-        item.line.location_id,
+        item.skuId,
+        item.locationId,
       )
-      if (!documentLine || documentLine.quantity !== item.line.quantity)
+      if (!documentLine || documentLine.quantity !== item.quantity)
         fail('INVENTORY_DOCUMENT_MISMATCH', 'Phiếu xuất không khớp đầy đủ với đơn bán.', 409)
     }
     executeInventory(actor, 'document.approve', { id: created.id })

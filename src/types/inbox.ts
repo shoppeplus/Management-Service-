@@ -6,7 +6,6 @@ export type Channel =
   | 'whatsapp'
   | 'instagram'
   | 'messenger'
-  | 'telegram'
   | 'livechat'
   | 'email'
 export interface ChannelConnection {
@@ -68,6 +67,7 @@ export interface Message {
   text: string
   sentAt: string
   delivery: 'sent' | 'delivered' | 'read'
+  deliveryStatus?: 'pending' | 'sent' | 'failed'
   authorName?: string
   attachments?: Attachment[]
 }

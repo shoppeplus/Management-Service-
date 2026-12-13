@@ -34,7 +34,6 @@ export function useConnectionState({
   const tiktokOAuthPopup = useRef<{ popup: Window; callbackOrigin: string } | null>(null)
   const isTestEnv = import.meta.env.MODE === 'test' || import.meta.env.VITEST === true
   const tiktokBusinessEnabled = import.meta.env.VITE_TIKTOK_BUSINESS_ENABLED === 'true'
-  const telegramConnections = connections.filter((connection) => connection.channel === 'telegram')
   const facebookConnections = connections.filter((connection) => connection.channel === 'messenger')
   const [tiktokTab, setTiktokTab] = useState<'business' | 'shop'>(() =>
     tiktokBusinessEnabled ? 'business' : 'shop',
@@ -98,7 +97,6 @@ export function useConnectionState({
     tiktokOAuthPopup,
     isTestEnv,
     tiktokBusinessEnabled,
-    telegramConnections,
     facebookConnections,
     tiktokTab,
     setTiktokTab,
