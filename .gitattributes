@@ -1,0 +1,12 @@
+# Keep source text stable across Windows and Linux checkouts.
+*.ts text eol=lf
+*.tsx text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+# Historical migration checksums depend on the bytes deployed per installation.
+server/migrations/047_protect_posted_documents.sql text eol=lf

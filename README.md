@@ -2,7 +2,7 @@
 
 **Nền tảng quản lý và vận hành bán hàng đa kênh** — xây dựng với React, TypeScript và Node.js, hỗ trợ giao diện tiếng Việt và tiếng Anh.
 
-> Dự án hiện có chế độ Demo chạy độc lập và backend Live dùng Node.js/SQLite. Một số tích hợp kênh bán hàng và chức năng nâng cao vẫn đang được phát triển.
+> Dự án hiện có chế độ Demo chạy độc lập và backend Live dùng Node.js với SQLite ở local và PostgreSQL ở staging/production. Một số tích hợp kênh bán hàng và chức năng nâng cao vẫn đang được phát triển.
 
 ## Tính năng
 
@@ -83,7 +83,7 @@ TikTok Shop hỗ trợ OAuth seller thật, lưu nhiều shop theo tenant, làm 
 
 Vercel được cấu hình sẵn để triển khai **giao diện Demo**: `vercel.json` chạy `npm run build:vercel` (typecheck và build với mode Demo), xuất bản thư mục `dist` và hỗ trợ các đường dẫn SPA. Không cần thêm biến môi trường để chạy Demo.
 
-Chế độ Live cần API được triển khai riêng trên máy chủ có lưu trữ dữ liệu bền vững. Backend hiện dùng SQLite WAL trên volume bền vững; có thể đóng gói và chạy bằng Docker:
+Chế độ Live cần API được triển khai riêng trên máy chủ có lưu trữ dữ liệu bền vững. Cấu hình DATABASE_URL cho PostgreSQL trước khi dùng Docker. Nếu đang dùng SQLite, đọc [hướng dẫn chuyển dữ liệu](docs/11-postgres-rollout.md) trước khi khởi động API. Backend không tự chuyển dữ liệu từ volume cũ.
 
 ```bash
 docker compose up -d --build

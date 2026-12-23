@@ -1,3 +1,4 @@
+import { boundaryRule } from './scripts/module-boundaries.mjs'
 import js from '@eslint/js'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
@@ -5,8 +6,15 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', '.vite'] },
+  { ignores: ['dist', 'node_modules', '.vite', 'tmp/**'] },
   js.configs.recommended,
+  {
+    files: ['src/**/*.{ts,tsx}', 'server/modules/**/*.mjs'],
+    ignores: ['**/*.test.*', '**/*.spec.*'],
+    plugins: { architecture: { rules: { 'public-entry': boundaryRule } } },
+    rules: { 'architecture/public-entry': 'error' },
+  },
+
   ...tseslint.configs.recommended,
   {
     files: ['server/**/*.mjs'],
@@ -71,7 +79,7 @@ export default tseslint.config(
           patterns: [
             {
               regex:
-                '^(?:\\.\\./[^./][^/]*/(?!service\\.mjs$|types\\.mjs$)[^/]+\\.mjs|\\.\\./\\.\\./modules/[^/]+/(?!service\\.mjs$|types\\.mjs$)[^/]+\\.mjs)$',
+                '^(?:\\.\\./)+(?:modules/)?(?!lib/|test-support/)[^./][^/]*/(?!service\\.mjs$|types\\.mjs$)[^/]+\\.mjs$',
               message:
                 'Quy tắc 1 (AGENTS.md): Không import trực tiếp repository/routes nội bộ của module backend khác.',
             },

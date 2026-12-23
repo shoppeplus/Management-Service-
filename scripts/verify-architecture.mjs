@@ -1,4 +1,6 @@
-import { access, readdir, readFile, stat } from 'node:fs/promises'
+import { cycleIn, dependency } from './module-boundaries.mjs'
+import ts from 'typescript'
+import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -7,13 +9,26 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const srcRoot = path.join(root, 'src')
 const sourceExtensions = new Set(['.ts', '.tsx', '.js', '.jsx'])
 const codeExtensions = new Set([...sourceExtensions, '.mjs'])
-const publicEntries = new Set(['types', 'service', 'domain', 'index'])
+const MAX_MANUAL_CSS_FILES = 5
+const MAX_MANUAL_CSS_LOC = 707
 const serviceDirectories = [
   'server/modules/facebook-messenger',
   'server/modules/sales',
   'server/modules/employee-overview',
 ]
 const explicitLocFiles = [
+  ...[
+    'src/components/ConversationList.tsx',
+    'src/components/reports/CustomerCareReport.tsx',
+    'src/modules/market-intelligence/MarketIntelligencePage.tsx',
+    'src/modules/reports/AccountingLedger.tsx',
+    'src/modules/reports/JournalEntryForm.tsx',
+    'src/modules/reports/JournalList.tsx',
+    'src/modules/inventory/ui/forms/DocumentForm.tsx',
+    'src/modules/inventory/ui/forms/DocumentLines.tsx',
+    'src/data/demo.ts',
+  ].map((file) => [file, 400]),
+
   ['server/facebook-webhook.mjs', 400],
   ['server/facebook-webhook.test.mjs', 400],
   ['scripts/verify-architecture.mjs', 200],
@@ -36,80 +51,26 @@ async function filesUnder(directory) {
 
 const isTestFile = (file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)
 
-async function resolveSourceImport(importer, specifier) {
-  let base
-  if (specifier.startsWith('.')) base = path.resolve(path.dirname(importer), specifier)
-  else if (specifier.startsWith('@/')) base = path.resolve(srcRoot, specifier.slice(2))
-  else return null
-  const candidates = [
-    base,
-    ...[...sourceExtensions].map((extension) => `${base}${extension}`),
-    ...[...sourceExtensions].map((extension) => path.join(base, `index${extension}`)),
-  ]
-  for (const candidate of candidates) {
-    try {
-      await access(candidate)
-      if ((await stat(candidate)).isFile()) return candidate
-    } catch (error) {
-      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error
-    }
-  }
-  return null
-}
-
-function importSpecifiers(source) {
-  const specifiers = []
-  const staticImports = /\b(?:import|export)\s+(?:(?:[^'";]*?)\s+from\s*)?['"]([^'"]+)['"]/g
-  const dynamicImports = /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g
-  for (const pattern of [staticImports, dynamicImports]) {
-    for (const match of source.matchAll(pattern)) specifiers.push(match[1])
-  }
-  return specifiers
-}
-
-function modulePath(file) {
-  const relative = path.relative(srcRoot, file).split(path.sep)
-  return relative[0] === 'modules' ? relative[1] : null
-}
-
-function sharedPath(file) {
-  const relative = path.relative(srcRoot, file).split(path.sep)
-  return ['components', 'lib', 'services', 'types'].includes(relative[0])
-}
-
-function isPublicModuleEntry(file, moduleName) {
-  const moduleRoot = path.join(srcRoot, 'modules', moduleName)
-  const relative = path.relative(moduleRoot, file)
-  return !relative.includes(path.sep) && publicEntries.has(path.basename(file, path.extname(file)))
-}
-
 async function verifyImports(errors) {
-  const files = (await filesUnder(srcRoot)).filter((file) =>
-    sourceExtensions.has(path.extname(file)),
-  )
-  for (const importer of files) {
-    if (isTestFile(importer)) continue
-    const source = await readFile(importer, 'utf8')
-    for (const specifier of importSpecifiers(source)) {
-      const resolved = await resolveSourceImport(importer, specifier)
-      if (!resolved) continue
-      const targetModule = modulePath(resolved)
-      if (!targetModule) continue
-      if (sharedPath(importer)) {
-        errors.push(`${path.relative(root, importer)} imports a feature module (${specifier})`)
-        continue
+  const graph = new Map()
+  for (const folder of [srcRoot, path.join(root, 'server', 'modules')]) {
+    const files = (await filesUnder(folder)).filter(
+      (f) => codeExtensions.has(path.extname(f)) && !isTestFile(f),
+    )
+    for (const file of files) {
+      const source = await readFile(file, 'utf8')
+      for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles) {
+        const edge = dependency(file, fileName)
+        if (!edge) continue
+        if (!edge.allowed)
+          errors.push(path.relative(root, file) + ' imports a private module entry ' + fileName)
+        if (!graph.has(edge.from)) graph.set(edge.from, new Set())
+        graph.get(edge.from).add(edge.to)
       }
-      const importerModule = modulePath(importer)
-      if (
-        importerModule &&
-        importerModule !== targetModule &&
-        !isPublicModuleEntry(resolved, targetModule)
-      )
-        errors.push(
-          `${path.relative(root, importer)} imports internal file ${specifier} from module ${targetModule}`,
-        )
     }
   }
+  const cycle = cycleIn(graph)
+  if (cycle) errors.push('Module cycle ' + cycle.join(' -> '))
 }
 
 async function verifyExplicitAny(errors) {
@@ -139,6 +100,21 @@ async function verifyLineLimits(errors) {
         errors.push(`${path.relative(root, file)} has ${lineCount} LOC (limit 360)`)
     }
   }
+  const cssFiles = (await filesUnder(srcRoot)).filter((file) => path.extname(file) === '.css')
+  let totalCssLoc = 0
+  for (const file of cssFiles) {
+    const source = await readFile(file, 'utf8')
+    const lineCount = source.split(/\r?\n/).length - (source.endsWith('\n') ? 1 : 0)
+    totalCssLoc += lineCount
+    if (lineCount > 400)
+      errors.push(`${path.relative(root, file)} has ${lineCount} LOC (limit 400)`)
+  }
+  if (cssFiles.length > MAX_MANUAL_CSS_FILES)
+    errors.push(
+      `Manual CSS file budget exceeded: ${cssFiles.length} files (limit ${MAX_MANUAL_CSS_FILES})`,
+    )
+  if (totalCssLoc > MAX_MANUAL_CSS_LOC)
+    errors.push(`Manual CSS LOC budget exceeded: ${totalCssLoc} LOC (limit ${MAX_MANUAL_CSS_LOC})`)
   const limitedPaths = [
     ...explicitLocFiles.map(([file, maximum]) => [path.join(root, file), maximum]),
     ...(await filesUnder(path.join(srcRoot, 'test-utils'))).map((file) => [file, 400]),

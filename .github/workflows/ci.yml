@@ -2,9 +2,25 @@ name: Quality checks
 on:
   push:
   pull_request:
+    types: [opened, edited, reopened, synchronize]
 permissions:
   contents: read
 jobs:
+  squash-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate the proposed squash commit title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          node -e "
+            const title = process.env.PR_TITLE
+            if (!/^[a-z][a-z0-9-]*\([a-z0-9._/-]+\)!?: \S.+$/u.test(title)) {
+              console.error('Use type(scope): description, e.g. fix(inventory): protect posted documents')
+              process.exit(1)
+            }
+          "
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -15,9 +31,51 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run format:check
+      - run: npm run typecheck
       - run: npm run check:arch
       - run: npm run lint
       - run: npm test
       - run: npm run build
       - run: npm run build:vercel
+      - run: node scripts/browser-smoke.mjs
       - run: npm audit --omit=dev --audit-level=high
+  postgres:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Concurrent PostgreSQL integration and cutover
+        shell: bash
+        run: |
+          set -euo pipefail
+          export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          container=$(docker run -d --rm -p 127.0.0.1::5432 -e POSTGRES_PASSWORD -e POSTGRES_DB=smartsales_test_ci postgres:17-alpine)
+          trap 'docker stop "$container" >/dev/null' EXIT
+          port=$(docker port "$container" 5432/tcp | cut -d: -f2)
+          for attempt in {1..30}
+          do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U postgres -d smartsales_test_ci
+            then
+              break
+            fi
+            sleep 1
+          done
+          docker exec "$container" pg_isready -h 127.0.0.1 -U postgres -d smartsales_test_ci
+          export SMARTSALES_TEST_POSTGRES_URL="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:$port/smartsales_test_ci"
+          npm test -- --no-cache server/admin.test.mjs server/postgres.test.mjs server/modules/postgres/pool.test.mjs &
+          first=$!
+          npm test -- --no-cache server/admin.test.mjs server/postgres.test.mjs &
+          second=$!
+          result=0
+          wait "$first" || result=1
+          wait "$second" || result=1
+          if (( result )); then exit 1; fi
+          npm test -- --no-cache server/modules/postgres/staging.test.mjs
+          docker exec "$container" createdb -U postgres smartsales_test_restore
+          export SMARTSALES_TEST_RESTORE_URL="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:$port/smartsales_test_restore"
+          npm test -- server/modules/postgres/restore.test.mjs

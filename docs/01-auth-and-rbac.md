@@ -68,8 +68,10 @@ flowchart TD
 | `GET`      | `/api/v1/auth/me`                    | Authenticated                          | Trả thông tin actor, tenant, vai trò và danh sách quyền hiệu lực  |
 | `POST`     | `/api/v1/auth/password`              | Authenticated                          | Đổi mật khẩu và thu hồi toàn bộ phiên cũ                          |
 | `GET/POST` | `/api/v1/auth/users`                 | Owner / Admin (`account.users.manage`) | Xem danh sách và tạo nhân sự trong cùng tenant                    |
-| `PATCH`    | `/api/v1/auth/users/:id/permissions` | Admin / Manager                        | Ghi đè quyền chi tiết cho nhân sự và thu hồi phiên hiện tại       |
+| `PATCH`    | `/api/v1/auth/users/:id/permissions` | Owner / Admin (`account.users.manage`) | Ghi đè quyền trong tenant và thu hồi mọi phiên của người được sửa |
 | `GET`      | `/api/v1/auth/users/:id/activity`    | Owner / Admin (F0)                     | Nhật ký hoạt động theo nhân sự                                    |
+
+Không được tự sửa quyền hoặc sửa Owner. Admin không thể sửa Admin khác. Manager, Staff và Viewer bị từ chối. Giá trị null khôi phục quyền kế thừa.
 
 ## 5. Quy tắc bảo mật & toàn vẹn cốt lõi
 

@@ -121,24 +121,23 @@ Sau đó truy cập trình duyệt tại: **http://127.0.0.1:5173/**
 
 ## 5. Tạo tài khoản hoặc seed dữ liệu mẫu (Chế độ Live)
 
-Khi chạy chế độ Live lần đầu, bạn có 2 cách tạo tài khoản:
+Khi chạy Live, đăng ký tài khoản doanh nghiệp tại trang **/register**.
 
-1. **Tự đăng ký trên giao diện:** Truy cập `http://127.0.0.1:5173/register` để tạo tài khoản công ty (Owner/Admin) và đăng nhập.
-2. **Seed nhanh bộ tài khoản test phân quyền (F0 / F1 / F2):**
+Bộ tài khoản F0 / F1 / F2 chỉ dùng để kiểm thử. Trong môi trường tạm, đặt **NODE_ENV=test** và cấp **SEED_TEST_PASSWORD** riêng dài 16–128 ký tự qua biến môi trường. Không đặt DATABASE_URL hoặc INVENTORY_DB_PATH khi tạo dữ liệu.
 
-   ```bash
-   node --experimental-sqlite server/seed-team-test.mjs
-   ```
+```bash
+node --experimental-sqlite server/seed-team-test.mjs
+```
 
-   Mật khẩu mặc định: `TestPass1234!` (có thể đổi bằng biến môi trường `SEED_TEST_PASSWORD`).
+Mỗi lần chạy tạo kho dữ liệu mới trong thư mục tạm. Để kiểm thử, trỏ INVENTORY_DB_PATH của tiến trình API local riêng tới đường dẫn vừa in. Dừng tiến trình và dọn thư mục tạm sau khi dùng. Đổi mật khẩu tài khoản thử cũ nếu còn sử dụng.
 
-   | Cấp | Vai trò          | Email                         |
-   | :-- | :--------------- | :---------------------------- |
-   | F0  | Owner            | `f0.admin@smartsales.local`   |
-   | F1  | Manager (Leader) | `f1.leader1@smartsales.local` |
-   | F1  | Manager (Leader) | `f1.leader2@smartsales.local` |
-   | F2  | Staff (Member)   | `f2.member1@smartsales.local` |
-   | F2  | Staff (Member)   | `f2.member2@smartsales.local` |
+| Cấp | Vai trò          | Email                         |
+| :-- | :--------------- | :---------------------------- |
+| F0  | Owner            | `f0.admin@smartsales.local`   |
+| F1  | Manager (Leader) | `f1.leader1@smartsales.local` |
+| F1  | Manager (Leader) | `f1.leader2@smartsales.local` |
+| F2  | Staff (Member)   | `f2.member1@smartsales.local` |
+| F2  | Staff (Member)   | `f2.member2@smartsales.local` |
 
 ---
 
