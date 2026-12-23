@@ -1,6 +1,6 @@
 import { hasProductScope } from '../../lib/product-visibility.mjs'
 
-export function activityMetrics(
+export async function activityMetrics(
   add,
   activityInputs,
   actor,
@@ -11,7 +11,7 @@ export function activityMetrics(
   purchaseOrders,
 ) {
   const { period30, dailyMovements, pendingIncoming, activeSkus, skuActivity, aggregates } =
-    activityInputs(actor, warehouses, skus, balances, documents, purchaseOrders)
+    await activityInputs(actor, warehouses, skus, balances, documents, purchaseOrders)
   const replenishmentSuggestions = skuActivity.flatMap((row) => {
     // Ceil the lead-time consumption with integer arithmetic before applying the SKU's cap.
     const demand =
@@ -113,7 +113,7 @@ export function activityMetrics(
 }
 
 export function createActivityInputs({ all, get, now, record, add, multiply }) {
-  return (actor, warehouses, skus, balances, documents, purchaseOrders) => {
+  return async (actor, warehouses, skus, balances, documents, purchaseOrders) => {
     const scoped = hasProductScope(actor.role)
     const skuFilter = scoped ? ' AND sku_id IN (SELECT value FROM json_each(?))' : ''
     const filterArgs = scoped ? [JSON.stringify(skus.map((sku) => sku.id))] : []
@@ -123,7 +123,7 @@ export function createActivityInputs({ all, get, now, record, add, multiply }) {
     start.setUTCDate(start.getUTCDate() - 29)
     const startAt = start.toISOString()
     // Aggregate the complete journal. The paginated ledger in the response is display-only.
-    const aggregates = all(
+    const aggregates = await all(
       `SELECT sku_id,warehouse_id,
       SUM(CASE WHEN kind='issue' AND created_at>=? AND created_at<=? THEN -quantity ELSE 0 END) AS issue_quantity_30,
       SUM(CASE WHEN kind='receipt' AND created_at>=? AND created_at<=? THEN quantity ELSE 0 END) AS receipt_quantity_30,
@@ -137,7 +137,7 @@ export function createActivityInputs({ all, get, now, record, add, multiply }) {
       actor.tenantId,
       ...filterArgs,
     )
-    const periodRow = get(
+    const periodRow = await get(
       `SELECT
       COALESCE(SUM(CASE WHEN kind='receipt' THEN quantity ELSE 0 END),0) AS receipt_quantity,
       COALESCE(SUM(CASE WHEN kind='receipt' THEN value_change ELSE 0 END),0) AS receipt_value,
@@ -156,17 +156,19 @@ export function createActivityInputs({ all, get, now, record, add, multiply }) {
       basis: 'physical_issue_consumption',
       days: 30,
     }
-    const groupedDays = all(
-      `SELECT SUBSTR(created_at,1,10) AS date,
+    const groupedDays = (
+      await all(
+        `SELECT SUBSTR(created_at,1,10) AS date,
       SUM(CASE WHEN kind='receipt' THEN quantity ELSE 0 END) AS receipt_quantity,
       SUM(CASE WHEN kind='receipt' THEN value_change ELSE 0 END) AS receipt_value,
       SUM(CASE WHEN kind='issue' THEN -quantity ELSE 0 END) AS issue_quantity,
       SUM(CASE WHEN kind='issue' THEN -value_change ELSE 0 END) AS issue_value
       FROM ledger WHERE tenant_id=? AND created_at>=? AND created_at<=?${skuFilter} GROUP BY SUBSTR(created_at,1,10)`,
-      actor.tenantId,
-      startAt,
-      endAt,
-      ...filterArgs,
+        actor.tenantId,
+        startAt,
+        endAt,
+        ...filterArgs,
+      )
     ).map(record)
     const dailyMovements = Array.from({ length: 30 }, (_, index) => {
       const date = new Date(start.getTime() + index * 86400000).toISOString().slice(0, 10)
@@ -265,5 +267,74 @@ export function createActivityInputs({ all, get, now, record, add, multiply }) {
       skuActivity,
       aggregates,
     }
+  }
+}
+
+export async function buildSnapshotMetrics({
+  add,
+  activityInputs,
+  actor,
+  warehouses,
+  skus,
+  balances,
+  documents,
+  purchaseOrders,
+  reservations,
+  warranties,
+}) {
+  const totals = balances.reduce(
+    (total, row) => ({
+      onHand: add(total.onHand, row.onHand),
+      reserved: add(total.reserved, row.reserved),
+      damaged: add(total.damaged, row.damaged),
+      warranty: add(total.warranty, row.warranty),
+      available: add(total.available, row.available),
+      inventoryValue: add(total.inventoryValue, row.inventoryValue),
+    }),
+    { onHand: 0, reserved: 0, damaged: 0, warranty: 0, available: 0, inventoryValue: 0 },
+  )
+  const lowStock = skus.filter(
+    (product) =>
+      product.active &&
+      balances
+        .filter((row) => row.skuId === product.id)
+        .reduce((sum, row) => add(sum, row.available), 0) <= product.reorderPoint,
+  )
+  const transitLines = documents
+    .filter((item) => item.status === 'in_transit')
+    .flatMap((item) => item.lines)
+  const inTransitQuantity = transitLines.reduce((total, line) => add(total, line.quantity), 0)
+  const inTransitValue = transitLines.reduce((total, line) => add(total, line.inventoryValue), 0)
+  return {
+    ...totals,
+    ...(await activityMetrics(
+      add,
+      activityInputs,
+      actor,
+      warehouses,
+      skus,
+      balances,
+      documents,
+      purchaseOrders,
+    )),
+    inTransitQuantity,
+    inTransitValue,
+    totalInventoryValue: add(totals.inventoryValue, inTransitValue),
+    staleBalanceCount: balances.filter((row) => row.stale).length,
+    staleInventoryValue: balances
+      .filter((row) => row.stale)
+      .reduce((total, row) => add(total, row.inventoryValue), 0),
+    skuCount: skus.filter((product) => product.active).length,
+    warehouseCount: warehouses.filter((item) => item.active).length,
+    lowStockCount: lowStock.length,
+    lowStockSkuIds: lowStock.map((product) => product.id),
+    pendingApprovalCount: documents.filter((item) => item.status === 'draft').length,
+    inTransitCount: documents.filter((item) => item.status === 'in_transit').length,
+    activeReservations: reservations.filter((item) => ['active', 'partial'].includes(item.status))
+      .length,
+    openPurchaseOrderCount: purchaseOrders.filter((item) =>
+      ['approved', 'partial'].includes(item.status),
+    ).length,
+    openWarrantyCount: warranties.filter((item) => item.status !== 'returned').length,
   }
 }

@@ -14,7 +14,7 @@ export async function handleRoute({
   if (url.pathname === '/api/v1/accounting/accounts' && method === 'GET') {
     if (url.searchParams.size)
       throw fail(400, 'INVALID_FILTER', 'Danh sách tài khoản không nhận bộ lọc.')
-    send(200, accounting.listAccounts(actor))
+    send(200, await accounting.listAccounts(actor))
     return true
   }
 
@@ -26,7 +26,7 @@ export async function handleRoute({
       )
     )
       throw fail(400, 'INVALID_FILTER', 'Bộ lọc bảng cân đối thử không hợp lệ.')
-    send(200, accounting.trialBalance(actor, Object.fromEntries(url.searchParams)))
+    send(200, await accounting.trialBalance(actor, Object.fromEntries(url.searchParams)))
     return true
   }
 
@@ -45,12 +45,12 @@ export async function handleRoute({
         throw fail(400, 'INVALID_FILTER', 'Phân trang cần là số nguyên hợp lệ.')
       filters[key] = Number(filters[key])
     }
-    send(200, accounting.listJournals(actor, filters))
+    send(200, await accounting.listJournals(actor, filters))
     return true
   }
 
   if (url.pathname === '/api/v1/accounting/journals' && method === 'POST') {
-    send(201, accounting.createJournal(actor, await readJson()))
+    send(201, await accounting.createJournal(actor, await readJson()))
     return true
   }
 
@@ -60,7 +60,7 @@ export async function handleRoute({
   if (accountingReversalMatch && method === 'POST') {
     send(
       201,
-      accounting.reverseJournal(actor, pathId(accountingReversalMatch[1]), await readJson()),
+      await accounting.reverseJournal(actor, pathId(accountingReversalMatch[1]), await readJson()),
     )
     return true
   }

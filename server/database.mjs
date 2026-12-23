@@ -1,3 +1,6 @@
+import { openPostgres } from './modules/postgres/service.mjs'
+import { openPostgresPool } from './modules/postgres/pool.mjs'
+import { createAsyncDatabase } from './lib/async-database.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs'
@@ -29,18 +32,16 @@ export function transaction(db, work) {
 
 export function openDatabase(path = ':memory:', options = {}) {
   const productionMode = ['staging', 'production'].includes(process.env.NODE_ENV)
-  const allowSqliteInProduction =
-    options.allowSqliteInProduction === true || process.env.ALLOW_SQLITE_IN_PRODUCTION === 'true'
-  if (productionMode && process.env.DATABASE_URL?.trim())
-    throw new Error('Production startup blocked: DATABASE_URL requires a PostgreSQL adapter.')
-  if (productionMode && !allowSqliteInProduction)
-    throw new Error(
-      'Production startup blocked: PostgreSQL is required for staging/production, but only SQLite is configured.',
-    )
-  if (productionMode && allowSqliteInProduction)
-    console.warn(
-      'WARNING: Running in Single-Node SQLite Volume mode. Use a persistent volume and do not scale this service horizontally.',
-    )
+  if (productionMode) {
+    const url = process.env.DATABASE_URL?.trim()
+    if (options.allowSqliteInProduction || process.env.ALLOW_SQLITE_IN_PRODUCTION === 'true')
+      throw new Error('PostgreSQL adapter cannot run with the legacy SQLite opt-in.')
+    if (!url)
+      throw new Error(
+        'Production startup blocked: PostgreSQL is required for staging/production, but only SQLite is configured.',
+      )
+    return openPostgres(url)
+  }
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
   db.exec(
@@ -66,17 +67,17 @@ export function openDatabase(path = ':memory:', options = {}) {
           if (existing) {
             if (existing.checksum !== checksum)
               throw new Error(`Migration checksum mismatch: ${file}`)
-            return
+          } else {
+            db.exec(sql)
+            db.prepare('INSERT INTO schema_migrations VALUES (?,?,?)').run(
+              file,
+              checksum,
+              new Date().toISOString(),
+            )
           }
-          db.exec(sql)
-          db.prepare('INSERT INTO schema_migrations VALUES (?,?,?)').run(
-            file,
-            checksum,
-            new Date().toISOString(),
-          )
+          if (foreignKeysOff && db.prepare('PRAGMA foreign_key_check').get())
+            throw new Error(`Foreign key check failed after migration: ${file}`)
         })
-        if (foreignKeysOff && db.prepare('PRAGMA foreign_key_check').all().length)
-          throw new Error(`Foreign key check failed after migration: ${file}`)
       } finally {
         if (foreignKeysOff) db.exec('PRAGMA foreign_keys = ON')
       }
@@ -86,4 +87,19 @@ export function openDatabase(path = ':memory:', options = {}) {
     db.close()
     throw error
   }
+}
+
+export async function openDatabaseAsync(path = ':memory:', options = {}) {
+  const productionMode = ['staging', 'production'].includes(process.env.NODE_ENV)
+  if (productionMode) {
+    const url = process.env.DATABASE_URL?.trim()
+    if (options.allowSqliteInProduction || process.env.ALLOW_SQLITE_IN_PRODUCTION === 'true')
+      throw new Error('PostgreSQL adapter cannot run with the legacy SQLite opt-in.')
+    if (!url)
+      throw new Error(
+        'Production startup blocked: PostgreSQL is required for staging/production, but only SQLite is configured.',
+      )
+    return openPostgresPool(url, options.pool)
+  }
+  return createAsyncDatabase(openDatabase(path, options))
 }

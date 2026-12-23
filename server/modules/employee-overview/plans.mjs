@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { DomainError, transaction } from '../../database.mjs'
-import { hasPermission } from '../../access-control.mjs'
+import { DomainError } from '../../database.mjs'
+import { hasPermissionAsync } from '../../access-control.mjs'
 import {
   createPlanSchema,
   parseEmployeeOverviewPayload,
@@ -17,23 +17,27 @@ const fail = (status, code, message) => {
 const datePart = (value) => value.toISOString().slice(0, 10)
 
 export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) {
-  const requirePlanEditor = (actor, scope) => {
-    if (
-      scope.tier !== 'F1' ||
-      !hasPermission(db, actor.tenantId, actor.userId, actor.role, 'jobs.assign_team')
+  const requirePlanEditor = async (actor, scope) => {
+    const canAssignTeam = await hasPermissionAsync(
+      db,
+      actor.tenantId,
+      actor.userId,
+      actor.role,
+      'jobs.assign_team',
     )
+    if (scope.tier !== 'F1' || !canAssignTeam)
       fail(403, 'FORBIDDEN', 'Chỉ Leader mới được tạo kế hoạch cho nhóm.')
   }
 
-  const requirePlan = (actor, scope, planId) => {
-    const plan = repo.findPlan(db, actor.tenantId, planId)
+  const requirePlan = async (executor, actor, scope, planId) => {
+    const plan = await repo.findPlan(executor, actor.tenantId, planId)
     if (!plan) fail(404, 'PLAN_NOT_FOUND', 'Không tìm thấy kế hoạch.')
     if (!scope.isTenantWide && plan.leaderId !== actor.userId)
       fail(404, 'PLAN_NOT_FOUND', 'Không tìm thấy kế hoạch trong phạm vi được phép.')
     return plan
   }
 
-  const validatePlanJobs = (actor, scope, plan, jobs) => {
+  const validatePlanJobs = async (executor, actor, scope, plan, jobs) => {
     if (plan.periodType === 'month' && jobs.length)
       fail(422, 'INVALID_PLAN_JOBS', 'Công việc cần được gắn vào kế hoạch tuần.')
     const ids = jobs.map((job) => job.jobId)
@@ -52,23 +56,25 @@ export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) 
         fail(422, 'INVALID_DUE_DATE', 'Hạn công việc phải nằm trong kỳ kế hoạch.')
       return { ...job, dueAt: `${job.dueDate}T23:59:59.999Z` }
     })
-    const workJobs = repo.findJobs(db, actor.tenantId, ids)
+    const [workJobs, existingLinks] = await Promise.all([
+      repo.findJobs(executor, actor.tenantId, ids),
+      repo.findPlanLinks(executor, actor.tenantId, ids),
+    ])
     if (workJobs.length !== ids.length)
       fail(404, 'JOB_NOT_FOUND', 'Một hoặc nhiều công việc không tồn tại trong doanh nghiệp.')
     const allowedUserIds = new Set([actor.userId, ...scope.teamMemberIds])
     for (const job of workJobs)
       if (!allowedUserIds.has(job.assigneeId) || !withinCategoryScope(job, scope))
         fail(403, 'FORBIDDEN', 'Công việc nằm ngoài phạm vi nhóm hoặc danh mục được giao.')
-    const existingLinks = repo.findPlanLinks(db, actor.tenantId, ids)
     if (existingLinks.some((link) => link.planId !== plan.id))
       fail(409, 'JOB_ALREADY_PLANNED', 'Công việc đã được gắn vào một kế hoạch khác.')
     return normalizedJobs
   }
 
   return {
-    createPlan(actor, input) {
-      const scope = scopeFor(db, actor)
-      requirePlanEditor(actor, scope)
+    async createPlan(actor, input) {
+      const scope = await scopeFor(db, actor)
+      await requirePlanEditor(actor, scope)
       const payload = parseEmployeeOverviewPayload(createPlanSchema, input)
       const dates = periodBounds(payload.periodType, payload.periodStart)
       if (payload.periodType === 'month' && payload.parentPlanId)
@@ -77,9 +83,9 @@ export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) 
         fail(422, 'INVALID_PLAN_JOBS', 'Công việc cần được gắn vào kế hoạch tuần.')
       const stamp = now().toISOString()
       const planId = randomUUID()
-      return transaction(db, () => {
+      return db.tenantWriter(actor.tenantId).transaction(async (tx) => {
         if (payload.parentPlanId) {
-          const parent = repo.findPlan(db, actor.tenantId, payload.parentPlanId)
+          const parent = await repo.findPlan(tx, actor.tenantId, payload.parentPlanId)
           if (
             !parent ||
             parent.periodType !== 'month' ||
@@ -98,8 +104,8 @@ export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) 
         }
         const requestedJobs =
           payload.jobs ?? payload.jobIds.map((jobId) => ({ jobId, dueDate: dates.periodEnd }))
-        const jobs = validatePlanJobs(actor, scope, plan, requestedJobs)
-        repo.insertPlan(db, {
+        const jobs = await validatePlanJobs(tx, actor, scope, plan, requestedJobs)
+        await repo.insertPlan(tx, {
           id: planId,
           tenantId: actor.tenantId,
           leaderId: actor.userId,
@@ -113,7 +119,7 @@ export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) 
           updatedAt: stamp,
         })
         for (const job of jobs)
-          repo.insertPlanJob(db, {
+          await repo.insertPlanJob(tx, {
             id: randomUUID(),
             tenantId: actor.tenantId,
             planId,
@@ -121,8 +127,8 @@ export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) 
             dueAt: job.dueAt,
             createdAt: stamp,
           })
-        repo.insertAudit({
-          db,
+        await repo.insertAudit({
+          db: tx,
           id: randomUUID(),
           tenantId: actor.tenantId,
           actorId: actor.userId,
@@ -134,21 +140,21 @@ export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) 
           },
           createdAt: stamp,
         })
-        return { plan: repo.findPlan(db, actor.tenantId, planId) }
+        return { plan: await repo.findPlan(tx, actor.tenantId, planId) }
       })
     },
-    updatePlan(actor, planId, input) {
-      const scope = scopeFor(db, actor)
-      requirePlanEditor(actor, scope)
+    async updatePlan(actor, planId, input) {
+      const scope = await scopeFor(db, actor)
+      await requirePlanEditor(actor, scope)
       const payload = parseEmployeeOverviewPayload(updatePlanSchema, input)
       const stamp = now().toISOString()
-      return transaction(db, () => {
-        const plan = requirePlan(actor, scope, planId)
+      return db.tenantWriter(actor.tenantId).transaction(async (tx) => {
+        const plan = await requirePlan(tx, actor, scope, planId)
         const parentPlanId = payload.parentPlanId === undefined ? undefined : payload.parentPlanId
         if (plan.periodType === 'month' && parentPlanId)
           fail(422, 'INVALID_PLAN_PARENT', 'Kế hoạch tháng không thể có kế hoạch cha.')
         if (parentPlanId) {
-          const parent = repo.findPlan(db, actor.tenantId, parentPlanId)
+          const parent = await repo.findPlan(tx, actor.tenantId, parentPlanId)
           if (
             !parent ||
             parent.periodType !== 'month' ||
@@ -158,7 +164,7 @@ export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) 
           )
             fail(422, 'INVALID_PLAN_PARENT', 'Kế hoạch tháng liên kết không hợp lệ.')
         }
-        repo.updatePlan(db, {
+        await repo.updatePlan(tx, {
           tenantId: actor.tenantId,
           planId,
           leaderId: actor.userId,
@@ -167,8 +173,8 @@ export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) 
           parentPlanId,
           updatedAt: stamp,
         })
-        repo.insertAudit({
-          db,
+        await repo.insertAudit({
+          db: tx,
           id: randomUUID(),
           tenantId: actor.tenantId,
           actorId: actor.userId,
@@ -181,21 +187,23 @@ export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) 
           },
           createdAt: stamp,
         })
-        return { plan: repo.findPlan(db, actor.tenantId, planId) }
+        return { plan: await repo.findPlan(tx, actor.tenantId, planId) }
       })
     },
-    updatePlanJobs(actor, planId, input) {
-      const scope = scopeFor(db, actor)
-      requirePlanEditor(actor, scope)
+    async updatePlanJobs(actor, planId, input) {
+      const scope = await scopeFor(db, actor)
+      await requirePlanEditor(actor, scope)
       const payload = parseEmployeeOverviewPayload(updatePlanJobsSchema, input)
       const stamp = now().toISOString()
-      return transaction(db, () => {
-        const plan = requirePlan(actor, scope, planId)
-        const jobs = validatePlanJobs(actor, scope, plan, payload.jobs)
-        const before = repo.listPlanJobsById(db, actor.tenantId, planId).map((job) => job.jobId)
-        repo.replacePlanJobs(db, { tenantId: actor.tenantId, planId, jobs, createdAt: stamp })
-        repo.insertAudit({
-          db,
+      return db.tenantWriter(actor.tenantId).transaction(async (tx) => {
+        const plan = await requirePlan(tx, actor, scope, planId)
+        const jobs = await validatePlanJobs(tx, actor, scope, plan, payload.jobs)
+        const before = (await repo.listPlanJobsById(tx, actor.tenantId, planId)).map(
+          (job) => job.jobId,
+        )
+        await repo.replacePlanJobs(tx, { tenantId: actor.tenantId, planId, jobs, createdAt: stamp })
+        await repo.insertAudit({
+          db: tx,
           id: randomUUID(),
           tenantId: actor.tenantId,
           actorId: actor.userId,
@@ -204,24 +212,24 @@ export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) 
           details: { previousJobIds: before, jobIds: jobs.map((job) => job.jobId) },
           createdAt: stamp,
         })
-        return { plan, tasks: repo.listPlanJobsById(db, actor.tenantId, planId) }
+        return { plan, tasks: await repo.listPlanJobsById(tx, actor.tenantId, planId) }
       })
     },
-    deletePlan(actor, planId) {
-      const scope = scopeFor(db, actor)
-      requirePlanEditor(actor, scope)
+    async deletePlan(actor, planId) {
+      const scope = await scopeFor(db, actor)
+      await requirePlanEditor(actor, scope)
       const stamp = now().toISOString()
-      return transaction(db, () => {
-        const plan = requirePlan(actor, scope, planId)
-        const dependencies = repo.countPlanDependencies(db, actor.tenantId, planId)
+      return db.tenantWriter(actor.tenantId).transaction(async (tx) => {
+        const plan = await requirePlan(tx, actor, scope, planId)
+        const dependencies = await repo.countPlanDependencies(tx, actor.tenantId, planId)
         if (dependencies.jobs || dependencies.children)
           fail(
             409,
             'PLAN_HAS_DEPENDENCIES',
             'Không thể xóa kế hoạch đã có công việc hoặc kế hoạch tuần liên kết.',
           )
-        repo.insertAudit({
-          db,
+        await repo.insertAudit({
+          db: tx,
           id: randomUUID(),
           tenantId: actor.tenantId,
           actorId: actor.userId,
@@ -234,7 +242,7 @@ export function createEmployeePlanCommands(db, { now = () => new Date() } = {}) 
           },
           createdAt: stamp,
         })
-        repo.deletePlan(db, actor.tenantId, planId, actor.userId)
+        await repo.deletePlan(tx, actor.tenantId, planId, actor.userId)
         return { deleted: true, planId }
       })
     },

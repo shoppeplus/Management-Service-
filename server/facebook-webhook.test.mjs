@@ -116,7 +116,7 @@ function waitForServer(child, output) {
 }
 
 describe('Facebook webhook tenant routing', () => {
-  it('acknowledges and explicitly ignores entries mapped to multiple tenants', async () => {
+  it('blocks duplicate page_id across tenants at the database level', async () => {
     const webhook = await startWebhook()
 
     try {
@@ -128,29 +128,29 @@ describe('Facebook webhook tenant routing', () => {
             tenantId,
             '2026-01-01T00:00:00.000Z',
           )
-          db.prepare(
-            `INSERT INTO facebook_pages(
-              tenant_id,page_id,account_name,ciphertext,nonce,auth_tag,created_at,updated_at
-            ) VALUES(?,?,'Facebook Page','cipher','nonce','tag',?,?)`,
-          ).run(tenantId, '123456789012345', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
         }
+        const insertPage = db.prepare(
+          `INSERT INTO facebook_pages(
+            tenant_id,page_id,account_name,ciphertext,nonce,auth_tag,created_at,updated_at
+          ) VALUES(?,?,'Facebook Page','cipher','nonce','tag',?,?)`,
+        )
+        insertPage.run(
+          'tenant-a',
+          '123456789012345',
+          '2026-01-01T00:00:00.000Z',
+          '2026-01-01T00:00:00.000Z',
+        )
+        expect(() =>
+          insertPage.run(
+            'tenant-b',
+            '123456789012345',
+            '2026-01-01T00:00:00.000Z',
+            '2026-01-01T00:00:00.000Z',
+          ),
+        ).toThrow(/UNIQUE/)
       } finally {
         db.close()
       }
-
-      const body = JSON.stringify({ object: 'page', entry: [{ id: '123456789012345' }] })
-      const signature = createHmac('sha256', webhook.appSecret).update(body).digest('hex')
-      const response = await fetch(webhook.baseUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Hub-Signature-256': `sha256=${signature}`,
-        },
-        body,
-      })
-
-      expect(response.status).toBe(202)
-      expect(await response.text()).toBe('EVENT_RECEIVED_WITH_IGNORED_ENTRIES')
     } finally {
       await stopWebhook(webhook)
     }

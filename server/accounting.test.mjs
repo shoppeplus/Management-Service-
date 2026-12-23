@@ -48,14 +48,14 @@ describe('accounting ledger foundation', () => {
 
   afterEach(() => db?.close())
 
-  it('seeds tenant-scoped accounts and only posts balanced entries', () => {
-    expect(accounting.listAccounts(ownerA)).toEqual(
+  it('seeds tenant-scoped accounts and only posts balanced entries', async () => {
+    expect(await accounting.listAccounts(ownerA)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ code: 'A-CASH', normalBalance: 'debit' }),
         expect.objectContaining({ code: 'R-SALES', normalBalance: 'credit' }),
       ]),
     )
-    expect(accounting.createJournal(ownerA, journalInput)).toMatchObject({
+    expect(await accounting.createJournal(ownerA, journalInput)).toMatchObject({
       entryDate: '2026-01-10',
       sourceReference: 'SO-100',
       lines: [
@@ -63,14 +63,14 @@ describe('accounting ledger foundation', () => {
         { accountCode: 'R-SALES', debit: 0, credit: 10000 },
       ],
     })
-    expect(() =>
+    await expect(
       accounting.createJournal(ownerA, {
         ...journalInput,
         lines: journalInput.lines.map((line) => ({ ...line, debit: line.debit / 2 })),
       }),
-    ).toThrow(expect.objectContaining({ code: 'UNBALANCED_ENTRY' }))
+    ).rejects.toThrow(expect.objectContaining({ code: 'UNBALANCED_ENTRY' }))
 
-    const tenantBAccounts = accounting.listAccounts(ownerB)
+    const tenantBAccounts = await accounting.listAccounts(ownerB)
     expect(tenantBAccounts.map((account) => account.code)).toEqual(
       expect.arrayContaining(['A-CASH', 'R-SALES']),
     )
@@ -81,20 +81,20 @@ describe('accounting ledger foundation', () => {
     ).toBe(tenantBAccounts.length)
   })
 
-  it('requires explicit permissions and calculates a period trial balance', () => {
-    expect(() => accounting.listAccounts(viewerA)).toThrow(
+  it('requires explicit permissions and calculates a period trial balance', async () => {
+    await expect(accounting.listAccounts(viewerA)).rejects.toThrow(
       expect.objectContaining({ code: 'FORBIDDEN' }),
     )
-    expect(accounting.listAccounts(managerA)).toHaveLength(13)
-    expect(accounting.listAccounts(adminA)).toHaveLength(13)
-    expect(() => accounting.createJournal(managerA, journalInput)).toThrow(
+    expect(await accounting.listAccounts(managerA)).toHaveLength(13)
+    expect(await accounting.listAccounts(adminA)).toHaveLength(13)
+    await expect(accounting.createJournal(managerA, journalInput)).rejects.toThrow(
       expect.objectContaining({ code: 'FORBIDDEN' }),
     )
-    expect(() => accounting.createJournal(adminA, journalInput)).toThrow(
+    await expect(accounting.createJournal(adminA, journalInput)).rejects.toThrow(
       expect.objectContaining({ code: 'FORBIDDEN' }),
     )
-    accounting.createJournal(ownerA, journalInput)
-    const result = accounting.trialBalance(ownerA, { from: '2026-01-01', to: '2026-01-31' })
+    await accounting.createJournal(ownerA, journalInput)
+    const result = await accounting.trialBalance(ownerA, { from: '2026-01-01', to: '2026-01-31' })
     expect(result.totals).toMatchObject({ periodDebit: 10000, periodCredit: 10000 })
     expect(result.accounts).toEqual(
       expect.arrayContaining([
@@ -102,14 +102,14 @@ describe('accounting ledger foundation', () => {
         expect.objectContaining({ code: 'R-SALES', closingDebit: 0, closingCredit: 10000 }),
       ]),
     )
-    accounting.listAccounts(ownerB)
-    expect(() => accounting.listJournals(ownerB, { accountCode: 'A-CASH' })).not.toThrow()
-    expect(accounting.listJournals(ownerB).entries).toHaveLength(0)
+    await accounting.listAccounts(ownerB)
+    await expect(accounting.listJournals(ownerB, { accountCode: 'A-CASH' })).resolves.toBeDefined()
+    expect((await accounting.listJournals(ownerB)).entries).toHaveLength(0)
   })
 
-  it('reverses entries with opposite lines and protects posted data from mutation', () => {
-    const original = accounting.createJournal(ownerA, journalInput)
-    const reversed = accounting.reverseJournal(ownerA, original.id, {
+  it('reverses entries with opposite lines and protects posted data from mutation', async () => {
+    const original = await accounting.createJournal(ownerA, journalInput)
+    const reversed = await accounting.reverseJournal(ownerA, original.id, {
       entryDate: '2026-01-12',
       reason: 'Ghi nhầm chứng từ',
     })
@@ -118,12 +118,12 @@ describe('accounting ledger foundation', () => {
       { accountCode: 'A-CASH', debit: 0, credit: 10000 },
       { accountCode: 'R-SALES', debit: 10000, credit: 0 },
     ])
-    expect(() =>
+    await expect(
       accounting.reverseJournal(ownerA, original.id, {
         entryDate: '2026-01-13',
         reason: 'Đảo lần nữa',
       }),
-    ).toThrow(expect.objectContaining({ code: 'ALREADY_REVERSED' }))
+    ).rejects.toThrow(expect.objectContaining({ code: 'ALREADY_REVERSED' }))
     expect(() =>
       db.prepare('UPDATE accounting_journals SET memo=? WHERE id=?').run('changed', original.id),
     ).toThrow(/immutable/i)

@@ -27,42 +27,46 @@ export async function handleRoute({ request, url, actor, db, readJson, send, fai
   const teamJobs = getTeamJobsService(db)
 
   if (url.pathname === '/api/v1/team/scope' && method === 'GET') {
-    send(200, { scope: teamJobs.getMyScope(actor) })
+    send(200, { scope: await teamJobs.getMyScope(actor) })
     return true
   }
   if (url.pathname === '/api/v1/team/assignments' && method === 'GET') {
-    send(200, teamJobs.listTeamAssignments(actor))
+    send(200, await teamJobs.listTeamAssignments(actor))
     return true
   }
   if (url.pathname === '/api/v1/team/assignments' && method === 'POST') {
-    send(200, teamJobs.assignMemberToLeader(actor, await readJson()))
+    send(200, await teamJobs.assignMemberToLeader(actor, await readJson()))
     return true
   }
   const assignmentMatch = url.pathname.match(/^\/api\/v1\/team\/assignments\/([^/]+)$/)
   if (assignmentMatch && method === 'DELETE') {
-    send(200, teamJobs.unassignMember(actor, decodeId(assignmentMatch[1], fail)))
+    send(200, await teamJobs.unassignMember(actor, decodeId(assignmentMatch[1], fail)))
     return true
   }
   if (url.pathname === '/api/v1/team/scopes' && method === 'GET') {
-    send(200, teamJobs.listProductScopes(actor))
+    send(200, await teamJobs.listProductScopes(actor))
     return true
   }
   const userScopesMatch = url.pathname.match(/^\/api\/v1\/team\/users\/([^/]+)\/scopes$/)
   if (userScopesMatch && method === 'GET') {
-    send(200, teamJobs.listProductScopes(actor, decodeId(userScopesMatch[1], fail)))
+    send(200, await teamJobs.listProductScopes(actor, decodeId(userScopesMatch[1], fail)))
     return true
   }
   if (userScopesMatch && method === 'PUT') {
     send(
       200,
-      teamJobs.setUserProductScopes(actor, decodeId(userScopesMatch[1], fail), await readJson()),
+      await teamJobs.setUserProductScopes(
+        actor,
+        decodeId(userScopesMatch[1], fail),
+        await readJson(),
+      ),
     )
     return true
   }
   if (url.pathname === '/api/v1/jobs' && method === 'GET') {
     send(
       200,
-      teamJobs.listJobs(actor, {
+      await teamJobs.listJobs(actor, {
         status: url.searchParams.get('status') || null,
         category: url.searchParams.get('category') || null,
       }),
@@ -70,12 +74,15 @@ export async function handleRoute({ request, url, actor, db, readJson, send, fai
     return true
   }
   if (url.pathname === '/api/v1/jobs' && method === 'POST') {
-    send(201, teamJobs.createJob(actor, await readJson()))
+    send(201, await teamJobs.createJob(actor, await readJson()))
     return true
   }
   const jobStatusMatch = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/status$/)
   if (jobStatusMatch && method === 'PATCH') {
-    send(200, teamJobs.updateJobStatus(actor, decodeId(jobStatusMatch[1], fail), await readJson()))
+    send(
+      200,
+      await teamJobs.updateJobStatus(actor, decodeId(jobStatusMatch[1], fail), await readJson()),
+    )
     return true
   }
   return false

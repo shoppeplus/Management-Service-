@@ -53,16 +53,16 @@ afterEach(() => {
 describe('channel distribution message connectors', () => {
   it('auto-assigns TikTok Shop inbound conversations in rotation', async () => {
     const { db, owner, lead, business, distribution } = fixture()
-    business.importTikTokShopMessages(owner, 'shop-a', [])
+    await business.importTikTokShopMessages(owner, 'shop-a', [])
     const tiktokConnection = db
       .prepare("SELECT id FROM channel_connections WHERE tenant_id=? AND channel='tiktok'")
       .get('tenant-a')
-    distribution.updateConnectionSettings(owner, tiktokConnection.id, {
+    await distribution.updateConnectionSettings(owner, tiktokConnection.id, {
       categories: [],
       leaderIds: ['lead-a'],
     })
-    distribution.distribute(lead, tiktokConnection.id, { saleIds: ['sale-a', 'sale-b'] })
-    business.importTikTokShopMessages(owner, 'shop-a', [
+    await distribution.distribute(lead, tiktokConnection.id, { saleIds: ['sale-a', 'sale-b'] })
+    await business.importTikTokShopMessages(owner, 'shop-a', [
       {
         conversationId: 'buyer-conversation-a',
         buyerId: 'buyer-a',

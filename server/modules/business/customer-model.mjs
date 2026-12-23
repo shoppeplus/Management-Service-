@@ -7,13 +7,13 @@ import {
 import { fail, object, allowed, text, emailAddress, normalizePhone } from './helpers.mjs'
 
 export function createCustomerModel({ get, stamp }) {
-  const customerById = (actor, id) => {
-    const row = get('SELECT * FROM customers WHERE tenant_id=? AND id=?', actor.tenantId, id)
+  const customerById = async (actor, id) => {
+    const row = await get('SELECT * FROM customers WHERE tenant_id=? AND id=?', actor.tenantId, id)
     if (!row) fail(404, 'NOT_FOUND', 'Không tìm thấy khách hàng.')
     return row
   }
-  const tenantClassificationSettings = (tenantId) => {
-    const tenant = get('SELECT config_json FROM tenants WHERE id=?', tenantId)
+  const tenantClassificationSettings = async (tenantId) => {
+    const tenant = await get('SELECT config_json FROM tenants WHERE id=?', tenantId)
     if (!tenant) fail(404, 'TENANT_NOT_FOUND', 'Không tìm thấy doanh nghiệp.')
     let config
     try {
@@ -47,26 +47,31 @@ export function createCustomerModel({ get, stamp }) {
       potentialUpdatedAt: profile.potential_updated_at,
     }
   }
-  const customerView = (
-    row,
-    profile = get(
-      'SELECT first_inbound_at,potential_status,potential_updated_by,potential_updated_at FROM customer_profiles WHERE tenant_id=? AND customer_id=?',
-      row.tenant_id,
-      row.id,
-    ),
-    newCustomerWindowDays = tenantClassificationSettings(row.tenant_id).newCustomerWindowDays,
-    nowIso = stamp(),
-  ) => ({
-    id: row.id,
-    name: row.name,
-    phone: row.phone,
-    email: row.email,
-    company: row.company,
-    membership: row.membership,
-    location: row.location,
-    avatarColor: row.avatar_color,
-    ...customerClassificationView(profile, newCustomerWindowDays, nowIso),
-  })
+  const customerView = async (row, profileInput, windowDaysInput, nowIso = stamp()) => {
+    const profile =
+      profileInput !== undefined
+        ? profileInput
+        : await get(
+            'SELECT first_inbound_at,potential_status,potential_updated_by,potential_updated_at FROM customer_profiles WHERE tenant_id=? AND customer_id=?',
+            row.tenant_id,
+            row.id,
+          )
+    const newCustomerWindowDays =
+      windowDaysInput !== undefined
+        ? windowDaysInput
+        : (await tenantClassificationSettings(row.tenant_id)).newCustomerWindowDays
+    return {
+      id: row.id,
+      name: row.name,
+      phone: row.phone,
+      email: row.email,
+      company: row.company,
+      membership: row.membership,
+      location: row.location,
+      avatarColor: row.avatar_color,
+      ...customerClassificationView(profile, newCustomerWindowDays, nowIso),
+    }
+  }
   const customerInput = (input) => {
     allowed(input, ['name', 'phone', 'email', 'company', 'membership', 'location'])
     const name = text(input.name, 'Họ tên', 2, 200)
@@ -89,25 +94,25 @@ export function createCustomerModel({ get, stamp }) {
       phoneNormalized: normalizePhone(phone),
     }
   }
-  const assertCustomerUnique = (tenantId, input, exceptId = '') => {
+  const assertCustomerUnique = async (tenantId, input, exceptId = '') => {
     if (
       input.email &&
-      get(
+      (await get(
         'SELECT id FROM customers WHERE tenant_id=? AND LOWER(email)=LOWER(?) AND id<>?',
         tenantId,
         input.email,
         exceptId,
-      )
+      ))
     )
       fail(409, 'EMAIL_IN_USE', 'Khách hàng có email này đã tồn tại.')
     if (
       input.phoneNormalized &&
-      get(
+      (await get(
         'SELECT id FROM customers WHERE tenant_id=? AND phone_normalized=? AND id<>?',
         tenantId,
         input.phoneNormalized,
         exceptId,
-      )
+      ))
     )
       fail(409, 'PHONE_IN_USE', 'Khách hàng có số điện thoại này đã tồn tại.')
   }

@@ -1,25 +1,23 @@
 import { createHash } from 'node:crypto'
-import { transaction } from '../../database.mjs'
-import { pickNextAssigneeForConnection } from '../../lib/channel-distribution.mjs'
-import { recordFirstInbound } from '../../lib/customer-classification.mjs'
+import { hasAdminCapabilityAsync } from '../../access-control.mjs'
+import { pickNextAssigneeForConnectionAsync } from '../../lib/channel-distribution.mjs'
+import { recordFirstInboundAsync } from '../../lib/customer-classification.mjs'
 import { fail, text, allowed, slaHours } from './helpers.mjs'
 
 export function createTiktokImport({
   requirePermission,
   get,
   stamp,
-  run,
   newId,
-  insertInboxMessage,
-  audit,
-  db,
+  asyncDb,
+  runTransaction,
 }) {
-  const importTikTokShopMessages = (actor, shopId, payload) => {
-    if (!['owner', 'admin'].includes(actor?.role))
+  const importTikTokShopMessages = async (actor, shopId, payload) => {
+    if (!(await hasAdminCapabilityAsync(asyncDb, actor, 'integrations.manage')))
       fail(403, 'FORBIDDEN', 'Chỉ owner/admin có thể đồng bộ tin nhắn TikTok Shop.')
-    requirePermission(actor, 'inbox.read')
+    await requirePermission(actor, 'inbox.read')
     const cleanShopId = text(shopId, 'TikTok Shop ID', 1, 128)
-    const shop = get(
+    const shop = await get(
       'SELECT account_name FROM tiktokshop_accounts WHERE tenant_id=? AND shop_id=?',
       actor.tenantId,
       cleanShopId,
@@ -37,12 +35,12 @@ export function createTiktokImport({
     let importedConversations = 0
     let skippedConversations = 0
 
-    transaction(db, () => {
-      run(
+    await runTransaction(async (tx) => {
+      await tx.run(
         `INSERT INTO channel_connections(
           id,tenant_id,channel,account_name,status,last_synced_at,detail,created_at,updated_at
         ) VALUES(?,?,'tiktok',?,'connected',?,'TikTok Shop Customer Service',?,?)
-        ON CONFLICT(id) DO UPDATE SET
+        ON CONFLICT(tenant_id,id) DO UPDATE SET
           account_name=excluded.account_name,status='connected',
           last_synced_at=excluded.last_synced_at,detail=excluded.detail,updated_at=excluded.updated_at
         WHERE channel_connections.tenant_id=excluded.tenant_id`,
@@ -87,7 +85,7 @@ export function createTiktokImport({
           .update(`${actor.tenantId}:${cleanShopId}:${buyerId}`)
           .digest('hex')
           .slice(0, 32)}`
-        run(
+        await tx.run(
           `INSERT INTO customers(
             id,tenant_id,name,phone,phone_normalized,email,company,membership,location,
             avatar_color,created_at,updated_at
@@ -99,7 +97,7 @@ export function createTiktokImport({
           syncAt,
           syncAt,
         )
-        run(
+        await tx.run(
           `INSERT INTO customer_profiles(
             tenant_id,customer_id,status,source,created_at,updated_at
           ) VALUES(?,?,'lead','tiktokshop',?,?)
@@ -109,7 +107,7 @@ export function createTiktokImport({
           syncAt,
           syncAt,
         )
-        let conversation = get(
+        let conversation = await tx.get(
           `SELECT id,shop_id,assignee_id FROM conversations
            WHERE tenant_id=? AND channel='tiktok' AND external_id=?`,
           actor.tenantId,
@@ -125,9 +123,14 @@ export function createTiktokImport({
           const dueAt = new Date(Date.parse(latestMessage.sentAt) + slaHours.normal * 3600000)
           const assigneeId =
             firstCustomerMessage.role === 'buyer'
-              ? pickNextAssigneeForConnection(db, actor.tenantId, connectionId, syncAt)
+              ? await pickNextAssigneeForConnectionAsync(
+                  tx.db,
+                  actor.tenantId,
+                  connectionId,
+                  syncAt,
+                )
               : null
-          run(
+          await tx.run(
             `INSERT INTO conversations(
               id,tenant_id,customer_id,channel,connection_id,external_id,shop_id,status,priority,
               assignee_id,subject,unread,last_message_at,due_at,created_at,updated_at
@@ -155,7 +158,7 @@ export function createTiktokImport({
 
         let newIncoming = 0
         for (const message of normalizedMessages) {
-          const inserted = insertInboxMessage({
+          const inserted = await tx.insertInboxMessage({
             id: newId(),
             tenantId: actor.tenantId,
             conversationId: conversation.id,
@@ -171,13 +174,18 @@ export function createTiktokImport({
           importedMessages += 1
           if (message.role === 'buyer') {
             newIncoming += 1
-            recordFirstInbound(db, actor.tenantId, customerId, message.sentAt, syncAt)
+            await recordFirstInboundAsync(tx.db, actor.tenantId, customerId, message.sentAt, syncAt)
           }
         }
         if (newIncoming && !conversation.assignee_id) {
-          const assigneeId = pickNextAssigneeForConnection(db, actor.tenantId, connectionId, syncAt)
+          const assigneeId = await pickNextAssigneeForConnectionAsync(
+            tx.db,
+            actor.tenantId,
+            connectionId,
+            syncAt,
+          )
           if (assigneeId) {
-            run(
+            await tx.run(
               `UPDATE conversations SET assignee_id=?,updated_at=?
                WHERE tenant_id=? AND id=? AND assignee_id IS NULL`,
               assigneeId,
@@ -188,7 +196,7 @@ export function createTiktokImport({
             conversation.assignee_id = assigneeId
           }
         }
-        run(
+        await tx.run(
           `UPDATE conversations SET unread=unread+?,
            last_message_at=CASE WHEN last_message_at<? THEN ? ELSE last_message_at END,
            updated_at=? WHERE tenant_id=? AND id=?`,
@@ -201,13 +209,13 @@ export function createTiktokImport({
         )
       }
       if (importedMessages)
-        audit(actor, 'tiktokshop.inbox.synced', connectionId, {
+        await tx.audit(actor, 'tiktokshop.inbox.synced', connectionId, {
           shopId: cleanShopId,
           importedConversations,
           importedMessages,
           skippedConversations,
         })
-    })
+    }, actor.tenantId)
     return { importedConversations, importedMessages, skippedConversations }
   }
   return { importTikTokShopMessages }

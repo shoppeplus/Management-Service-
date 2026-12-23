@@ -7,10 +7,10 @@ const fail = (code, message, status = 409) => {
 const action = (inventory, actor, name, input) =>
   inventory.executeImportWorkflowInTransaction(actor, name, input)
 
-function createProducts(inventory, actor, batch, rows, repository) {
+async function createProducts(inventory, actor, batch, rows, repository) {
   const created = new Map()
   for (const row of rows) {
-    const product = action(inventory, actor, 'sku.create', {
+    const product = await action(inventory, actor, 'sku.create', {
       sku: row.sku,
       name: row.name,
       category: row.category,
@@ -29,7 +29,7 @@ function createProducts(inventory, actor, batch, rows, repository) {
     })
     created.set(row.sku, product.id)
     if (row.marketplaceSkus?.length)
-      repository.linkMarketplaceSkus(
+      await repository.linkMarketplaceSkus(
         row.marketplaceSkus,
         product.id,
         actor.userId,
@@ -39,10 +39,10 @@ function createProducts(inventory, actor, batch, rows, repository) {
   return created
 }
 
-function postDocuments(inventory, actor, warehouseId, batchId, type, lines) {
+async function postDocuments(inventory, actor, warehouseId, batchId, type, lines) {
   const documentIds = []
   for (let offset = 0; offset < lines.length; offset += 200) {
-    const document = action(inventory, actor, 'document.create', {
+    const document = await action(inventory, actor, 'document.create', {
       type,
       warehouseId,
       reference: `BATCH-${batchId}`,
@@ -52,16 +52,16 @@ function postDocuments(inventory, actor, warehouseId, batchId, type, lines) {
           : `Nhập tồn đầu kỳ theo lô Excel BATCH-${batchId}`,
       lines: lines.slice(offset, offset + 200),
     })
-    action(inventory, actor, 'document.approve', { id: document.id })
-    action(inventory, actor, 'document.post', { id: document.id })
+    await action(inventory, actor, 'document.approve', { id: document.id })
+    await action(inventory, actor, 'document.post', { id: document.id })
     documentIds.push(document.id)
   }
   return documentIds
 }
 
-function openingStock(inventory, actor, batch, rows, repository) {
-  const created = createProducts(inventory, actor, batch, rows, repository)
-  const locationId = repository.defaultLocation(batch.warehouse_id)
+async function openingStock(inventory, actor, batch, rows, repository) {
+  const created = await createProducts(inventory, actor, batch, rows, repository)
+  const locationId = await repository.defaultLocation(batch.warehouse_id)
   if (!locationId) fail('LOCATION_NOT_FOUND', 'Kho không có vị trí mặc định để nhập tồn.')
   const lines = rows
     .filter((row) => row.quantity > 0)
@@ -72,15 +72,15 @@ function openingStock(inventory, actor, batch, rows, repository) {
       locationId,
     }))
   const documentIds = lines.length
-    ? postDocuments(inventory, actor, batch.warehouse_id, batch.id, 'receipt', lines)
+    ? await postDocuments(inventory, actor, batch.warehouse_id, batch.id, 'receipt', lines)
     : []
   return { createdProducts: created.size, adjustedSkus: 0, documentIds }
 }
 
-function updateCatalog(inventory, actor, rows, repository) {
+async function updateCatalog(inventory, actor, rows, repository) {
   let updatedProducts = 0
   for (const row of rows) {
-    const current = repository.sku(row.sku)
+    const current = await repository.sku(row.sku)
     if (!current) fail('SKU_NOT_FOUND', `SKU ${row.sku} không còn tồn tại.`, 409)
     const input = {
       id: current.id,
@@ -100,21 +100,21 @@ function updateCatalog(inventory, actor, rows, repository) {
       description: row.description ?? null,
     }
     if (row.cost != null) input.cost = row.cost
-    action(inventory, actor, 'sku.update', input)
+    await action(inventory, actor, 'sku.update', input)
     updatedProducts++
   }
   return { createdProducts: 0, updatedProducts, adjustedSkus: 0, documentIds: [] }
 }
 
-function reconcileStock(inventory, actor, batch, rows, repository) {
-  const locationId = repository.defaultLocation(batch.warehouse_id)
+async function reconcileStock(inventory, actor, batch, rows, repository) {
+  const locationId = await repository.defaultLocation(batch.warehouse_id)
   if (!locationId) fail('LOCATION_NOT_FOUND', 'Kho không có vị trí mặc định để cân bằng tồn.')
   const adjustments = []
   const reconciliation = []
   for (const row of rows) {
-    const sku = repository.sku(row.sku)
+    const sku = await repository.sku(row.sku)
     if (!sku) fail('SKU_NOT_FOUND', `SKU ${row.sku} không còn tồn tại.`, 409)
-    const currentQuantity = repository.balances(batch.warehouse_id, sku.id)
+    const currentQuantity = await repository.balances(batch.warehouse_id, sku.id)
     const delta = row.quantity - currentQuantity
     reconciliation.push({ sku: row.sku, currentQuantity, targetQuantity: row.quantity, delta })
     if (!delta) continue
@@ -134,7 +134,7 @@ function reconcileStock(inventory, actor, batch, rows, repository) {
       continue
     }
     let remaining = -delta
-    for (const balance of repository.stockLocations(batch.warehouse_id, sku.id)) {
+    for (const balance of await repository.stockLocations(batch.warehouse_id, sku.id)) {
       const available = balance.onHand - balance.reserved - balance.damaged - balance.warranty
       const quantity = Math.min(remaining, Math.max(0, available))
       if (!quantity) continue
@@ -155,7 +155,7 @@ function reconcileStock(inventory, actor, batch, rows, repository) {
       )
   }
   const documentIds = adjustments.length
-    ? postDocuments(inventory, actor, batch.warehouse_id, batch.id, 'adjustment', adjustments)
+    ? await postDocuments(inventory, actor, batch.warehouse_id, batch.id, 'adjustment', adjustments)
     : []
   return {
     createdProducts: 0,
@@ -165,7 +165,7 @@ function reconcileStock(inventory, actor, batch, rows, repository) {
   }
 }
 
-export function applyImportBatch(inventory, actor, batch, rows, repository) {
+export async function applyImportBatch(inventory, actor, batch, rows, repository) {
   if (batch.import_mode === 'opening_stock')
     return openingStock(inventory, actor, batch, rows, repository)
   if (batch.import_mode === 'update_catalog')

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { transaction } from '../../database.mjs'
 
 export const STARTER_CHART = [
   ['A-CASH', 'Cash on hand', 'asset', 'debit'],
@@ -22,8 +21,8 @@ export function createAccountingRepository(db, { stamp }) {
   const all = (sql, ...values) => db.prepare(sql).all(...values)
   const run = (sql, ...values) => db.prepare(sql).run(...values)
 
-  const getJournal = (tenantId, id) => {
-    const journal = get(
+  const getJournal = async (tenantId, id) => {
+    const journal = await get(
       `SELECT id,number,entry_date AS entryDate,memo,source_type AS sourceType,
         source_reference AS sourceReference,currency_code AS currencyCode,
         reversal_of_id AS reversalOfId,created_by AS createdBy,created_at AS createdAt
@@ -32,7 +31,7 @@ export function createAccountingRepository(db, { stamp }) {
       id,
     )
     if (!journal) return null
-    journal.lines = all(
+    journal.lines = await all(
       `SELECT l.line_number AS lineNumber,a.code AS accountCode,a.name AS accountName,
         l.description,l.debit_amount AS debit,l.credit_amount AS credit,
         l.counterparty_type AS counterpartyType,
@@ -51,34 +50,34 @@ export function createAccountingRepository(db, { stamp }) {
     getActiveUser(tenantId, userId) {
       return get('SELECT role FROM users WHERE tenant_id=? AND id=? AND active=1', tenantId, userId)
     },
-    ensureChart(tenantId) {
+    async ensureChart(tenantId) {
       const current = stamp()
-      transaction(db, () => {
+      const seed = async (executor) => {
         for (const [code, name, category, normalBalance] of STARTER_CHART) {
-          run(
-            `INSERT INTO accounting_accounts(
+          await executor
+            .prepare(
+              `INSERT INTO accounting_accounts(
               id,tenant_id,code,name,category,normal_balance,description,is_system,active,
               created_at,updated_at
             ) VALUES(?,?,?,?,?,?,'Generic starter chart; confirm mapping with an accountant.',1,1,?,?)
             ON CONFLICT(tenant_id,code) DO NOTHING`,
-            randomUUID(),
-            tenantId,
-            code,
-            name,
-            category,
-            normalBalance,
-            current,
-            current,
-          )
+            )
+            .run(randomUUID(), tenantId, code, name, category, normalBalance, current, current)
         }
-      })
+      }
+      if (db.isTransaction) {
+        await seed(db)
+      } else {
+        await db.tenantWriter(tenantId).transaction(seed)
+      }
     },
-    listAccounts(tenantId) {
-      return all(
+    async listAccounts(tenantId) {
+      const rows = await all(
         `SELECT code,name,category,normal_balance AS normalBalance,description,is_system AS isSystem
          FROM accounting_accounts WHERE tenant_id=? AND active=1 ORDER BY code`,
         tenantId,
-      ).map((row) => ({ ...row, isSystem: Boolean(row.isSystem) }))
+      )
+      return rows.map((row) => ({ ...row, isSystem: Boolean(row.isSystem) }))
     },
     findActiveAccountByCode(tenantId, code) {
       return get(
@@ -98,11 +97,11 @@ export function createAccountingRepository(db, { stamp }) {
       )
     },
     getJournal,
-    insertJournal(actor, values) {
+    async insertJournal(actor, values) {
       const id = randomUUID()
       const createdAt = stamp()
       const number = `JE-${values.entryDate.replaceAll('-', '')}-${id.slice(0, 8).toUpperCase()}`
-      run(
+      await run(
         `INSERT INTO accounting_journals(
           id,tenant_id,number,entry_date,memo,source_type,source_reference,currency_code,
           reversal_of_id,created_by,created_at
@@ -120,7 +119,7 @@ export function createAccountingRepository(db, { stamp }) {
         createdAt,
       )
       for (const line of values.lines) {
-        run(
+        await run(
           `INSERT INTO accounting_journal_lines(
             id,tenant_id,journal_id,line_number,account_id,description,debit_amount,credit_amount,
             counterparty_type,counterparty_reference,tax_code,tax_rate_basis_points,tax_amount
@@ -140,7 +139,7 @@ export function createAccountingRepository(db, { stamp }) {
           line.taxAmount,
         )
       }
-      run(
+      await run(
         `INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at)
          VALUES(?,?,?,?,?,?,?)`,
         randomUUID(),
@@ -175,7 +174,7 @@ export function createAccountingRepository(db, { stamp }) {
         offset,
       ]
       return all(
-        `SELECT DISTINCT j.id,j.entry_date AS entryDate
+        `SELECT DISTINCT j.id,j.number,j.entry_date AS entryDate
          FROM accounting_journals j ${accountJoin}
          WHERE j.tenant_id=? AND (? IS NULL OR j.entry_date>=?) AND (? IS NULL OR j.entry_date<=?)
            ${accountFilter}

@@ -39,3 +39,22 @@ export function recordFirstInbound(db, tenantId, customerId, sentAt, updatedAt) 
   if (result.changes !== 1)
     throw new Error('Cannot record first inbound message without a customer profile.')
 }
+
+export async function recordFirstInboundAsync(asyncDb, tenantId, customerId, sentAt, updatedAt) {
+  const result = await asyncDb
+    .prepare(
+      `UPDATE customer_profiles
+       SET first_inbound_at=CASE
+             WHEN first_inbound_at IS NULL OR first_inbound_at>? THEN ?
+             ELSE first_inbound_at
+           END,
+           updated_at=CASE
+             WHEN first_inbound_at IS NULL OR first_inbound_at>? THEN ?
+             ELSE updated_at
+           END
+       WHERE tenant_id=? AND customer_id=?`,
+    )
+    .run(sentAt, sentAt, sentAt, updatedAt, tenantId, customerId)
+  if (result.changes !== 1)
+    throw new Error('Cannot record first inbound message without a customer profile.')
+}

@@ -24,11 +24,11 @@ export function createSalesFulfillmentCommands(context) {
     return byLine
   }
 
-  function fulfill(actor, input) {
-    const current = order(actor, clean(input?.id, 'ID đơn bán', 1, 200))
+  async function fulfill(actor, input) {
+    const current = await order(actor, clean(input?.id, 'ID đơn bán', 1, 200))
     if (current.status !== 'confirmed')
       fail('INVALID_TRANSITION', 'Chỉ đơn đã xác nhận và còn giữ đủ hàng mới được xuất kho.', 409)
-    const lines = all(
+    const lines = await all(
       `SELECT l.*,s.serial_tracked,s.fulfillment_mode FROM sales_order_lines l JOIN inventory_skus s
         ON s.tenant_id=l.tenant_id AND s.id=l.sku_id
         WHERE l.tenant_id=? AND l.sales_order_id=? ORDER BY l.id`,
@@ -41,7 +41,7 @@ export function createSalesFulfillmentCommands(context) {
 
     for (const line of lines) {
       if (line.fulfillment_mode !== 'preorder' || line.shortage_quantity < 1) continue
-      const currentBalance = get(
+      const currentBalance = await get(
         `SELECT on_hand,reserved,damaged,warranty FROM balances
           WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=?`,
         current.tenant_id,
@@ -62,7 +62,7 @@ export function createSalesFulfillmentCommands(context) {
           `${line.name_snapshot}: còn thiếu ${line.shortage_quantity - available} để xuất đơn.`,
           409,
         )
-      const reservation = executeInventory(actor, 'reservation.create', {
+      const reservation = await executeInventory(actor, 'reservation.create', {
         warehouseId: current.warehouse_id,
         locationId: line.location_id,
         skuId: line.sku_id,
@@ -71,14 +71,14 @@ export function createSalesFulfillmentCommands(context) {
       })
       if (!reservation || typeof reservation.id !== 'string')
         throw new Error('Inventory reservation did not return its identifier')
-      run(
+      await run(
         'INSERT INTO sales_order_line_reservations(tenant_id,sales_order_line_id,reservation_id,created_at) VALUES(?,?,?,?)',
         current.tenant_id,
         line.id,
         reservation.id,
         context.stamp(),
       )
-      run(
+      await run(
         'UPDATE sales_order_lines SET shortage_quantity=0 WHERE tenant_id=? AND id=?',
         current.tenant_id,
         line.id,
@@ -86,7 +86,7 @@ export function createSalesFulfillmentCommands(context) {
       line.shortage_quantity = 0
     }
 
-    const reservations = all(
+    const reservations = await all(
       `SELECT l.sales_order_line_id,r.*,s.serial_tracked,s.sku
         FROM sales_order_line_reservations l
         JOIN reservations r ON r.tenant_id=l.tenant_id AND r.id=l.reservation_id
@@ -161,7 +161,7 @@ export function createSalesFulfillmentCommands(context) {
     }
     const documentLines = [...documentLinesBySku.values()]
 
-    const created = executeInventory(actor, 'document.create', {
+    const created = await executeInventory(actor, 'document.create', {
       type: 'issue',
       warehouseId: current.warehouse_id,
       reference: current.number,
@@ -171,7 +171,7 @@ export function createSalesFulfillmentCommands(context) {
     if (!created || typeof created.id !== 'string')
       throw new Error('Inventory issue did not return its identifier')
     for (const item of documentLines) {
-      const documentLine = get(
+      const documentLine = await get(
         'SELECT * FROM stock_document_lines WHERE tenant_id=? AND document_id=? AND sku_id=? AND location_id=?',
         current.tenant_id,
         created.id,
@@ -181,10 +181,10 @@ export function createSalesFulfillmentCommands(context) {
       if (!documentLine || documentLine.quantity !== item.quantity)
         fail('INVENTORY_DOCUMENT_MISMATCH', 'Phiếu xuất không khớp đầy đủ với đơn bán.', 409)
     }
-    executeInventory(actor, 'document.approve', { id: created.id })
-    executeInventory(actor, 'document.post', { id: created.id })
+    await executeInventory(actor, 'document.approve', { id: created.id })
+    await executeInventory(actor, 'document.post', { id: created.id })
     const fulfilledAt = context.stamp()
-    run(
+    await run(
       "UPDATE sales_orders SET status='fulfilled',fulfillment_document_id=?,fulfilled_at=?,updated_at=? WHERE tenant_id=? AND id=? AND status='confirmed'",
       created.id,
       fulfilledAt,

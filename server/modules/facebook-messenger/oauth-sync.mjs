@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { transaction } from '../../database.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
+import { createFacebookMessengerRepository } from './repository.mjs'
 import {
   cleanId,
   cleanOpenerOrigin,
@@ -21,6 +22,7 @@ export function createFacebookOAuthSync({
   fetchImpl,
   now,
 }) {
+  const asyncDb = createAsyncDatabase(db)
   const configuration = () => {
     let callback
     try {
@@ -48,7 +50,7 @@ export function createFacebookOAuthSync({
     return callback
   }
 
-  const saveState = (actor, callback, openerOrigin) => {
+  const saveState = async (actor, callback, openerOrigin) => {
     const state = randomBytes(32).toString('base64url')
     const stateHash = createHash('sha256').update(state).digest('hex')
     const encrypted = vault.encrypt(`${actor.tenantId}:facebook-oauth:${stateHash}`, {
@@ -58,9 +60,10 @@ export function createFacebookOAuthSync({
       openerOrigin,
     })
     const createdAt = now()
-    transaction(db, () => {
-      repository.deleteExpiredStates(createdAt.toISOString())
-      repository.insertState(
+    await asyncDb.transaction(async (tx) => {
+      const txRepo = createFacebookMessengerRepository(tx)
+      await txRepo.deleteExpiredStates(createdAt.toISOString())
+      await txRepo.insertState(
         stateHash,
         actor.tenantId,
         actor.userId,
@@ -74,13 +77,14 @@ export function createFacebookOAuthSync({
     return state
   }
 
-  const consumeState = (actor, state) => {
+  const consumeState = async (actor, state) => {
     if (typeof state !== 'string' || !/^[A-Za-z0-9_-]{40,60}$/.test(state))
       fail(400, 'FACEBOOK_OAUTH_STATE_INVALID', 'Yêu cầu OAuth không hợp lệ hoặc đã hết hạn.')
     const stateHash = createHash('sha256').update(state).digest('hex')
-    const row = transaction(db, () => {
-      const found = repository.findState(stateHash)
-      if (found) repository.deleteState(stateHash)
+    const row = await asyncDb.transaction(async (tx) => {
+      const txRepo = createFacebookMessengerRepository(tx)
+      const found = await txRepo.findState(stateHash)
+      if (found) await txRepo.deleteState(stateHash)
       return found
     })
     if (
@@ -111,15 +115,16 @@ export function createFacebookOAuthSync({
     return input
   }
 
-  const consumeCallbackState = (state) => {
+  const consumeCallbackState = async (state) => {
     if (typeof state !== 'string' || !/^[A-Za-z0-9_-]{40,60}$/.test(state))
       fail(400, 'FACEBOOK_OAUTH_STATE_INVALID', 'Yêu cầu OAuth không hợp lệ hoặc đã hết hạn.')
     const stateHash = createHash('sha256').update(state).digest('hex')
-    const consumed = transaction(db, () => {
-      const row = repository.findState(stateHash)
-      if (row) repository.deleteState(stateHash)
+    const consumed = await asyncDb.transaction(async (tx) => {
+      const txRepo = createFacebookMessengerRepository(tx)
+      const row = await txRepo.findState(stateHash)
+      if (row) await txRepo.deleteState(stateHash)
       if (!row || row.expires_at <= now().toISOString()) return null
-      const actor = repository.findActiveOAuthActor(row.user_id, row.tenant_id)
+      const actor = await txRepo.findActiveOAuthActor(row.user_id, row.tenant_id)
       return actor ? { row, actor } : null
     })
     if (!consumed)
@@ -177,6 +182,7 @@ export function createFacebookOAuthSync({
           'FACEBOOK_NO_PAGES',
           'Tài khoản này chưa có Facebook Page được cấp quyền quản lý hoặc Messenger.',
         )
+      await graphApi.assertPageOwnership(actor.tenantId, validPages)
       const authorizedPages = await Promise.all(
         validPages.map(async (page) => {
           let webhookSubscribed = false
@@ -188,7 +194,7 @@ export function createFacebookOAuthSync({
           return { ...page, webhookSubscribed }
         }),
       )
-      graphApi.savePages(actor.tenantId, authorizedPages)
+      await graphApi.savePages(actor.tenantId, authorizedPages)
       return {
         pages: authorizedPages.map((page) => ({
           pageId: String(page.id),
@@ -212,11 +218,11 @@ export function createFacebookOAuthSync({
         return false
       }
     },
-    beginOAuth(actor, requestedOpenerOrigin) {
-      requireFacebookAdmin(actor)
+    async beginOAuth(actor, requestedOpenerOrigin) {
+      await requireFacebookAdmin(asyncDb, actor)
       const callback = configuration()
       const openerOrigin = cleanOpenerOrigin(requestedOpenerOrigin)
-      const state = saveState(actor, callback, openerOrigin)
+      const state = await saveState(actor, callback, openerOrigin)
       const url = new URL(`https://www.facebook.com/${graphVersion}/dialog/oauth`)
       url.search = new URLSearchParams({
         client_id: appId,
@@ -228,19 +234,19 @@ export function createFacebookOAuthSync({
       return { authorizationUrl: url.href, callbackOrigin: callback.origin, openerOrigin }
     },
     async completeOAuth(actor, input) {
-      requireFacebookAdmin(actor)
+      await requireFacebookAdmin(asyncDb, actor)
       const validatedInput = validateOAuthInput(input)
-      const credentials = consumeState(actor, validatedInput.state)
+      const credentials = await consumeState(actor, validatedInput.state)
       return completeOAuthWithCredentials(actor, validatedInput, credentials)
     },
     async completeOAuthCallback(input) {
       const validatedInput = validateOAuthInput(input)
-      const { actor, credentials } = consumeCallbackState(validatedInput.state)
+      const { actor, credentials } = await consumeCallbackState(validatedInput.state)
       return completeOAuthWithCredentials(actor, validatedInput, credentials)
     },
-    listPages(actor) {
-      requireFacebookAdmin(actor)
-      return repository.listPages(actor.tenantId).map((row) => ({
+    async listPages(actor) {
+      await requireFacebookAdmin(asyncDb, actor)
+      return (await repository.listPages(actor.tenantId)).map((row) => ({
         pageId: row.page_id,
         accountName: row.account_name,
         webhookSubscribed: Boolean(row.webhook_subscribed),
@@ -249,8 +255,8 @@ export function createFacebookOAuthSync({
       }))
     },
     async syncPage(actor, pageId) {
-      requireFacebookAdmin(actor)
-      const { credentials, row } = graphApi.pageToken(actor, pageId)
+      await requireFacebookAdmin(asyncDb, actor)
+      const { credentials, row } = await graphApi.pageToken(actor, pageId)
       const page = cleanId(pageId, 'Facebook Page ID')
       const threads = []
       let after
@@ -331,7 +337,7 @@ export function createFacebookOAuthSync({
         .update(`${actor.tenantId}:${page}`)
         .digest('hex')
         .slice(0, 32)}`
-      repository.updateLastSync({
+      await repository.updateLastSync({
         timestamp: syncAt,
         detail: 'Facebook Page Messenger · đồng bộ lịch sử',
         tenantId: actor.tenantId,

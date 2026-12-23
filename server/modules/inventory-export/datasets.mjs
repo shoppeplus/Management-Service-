@@ -85,7 +85,24 @@ const makeBalanceRows = (snapshot, filters, skus) => {
   return rows.map((row) => {
     const sku = skuById.get(row.skuId)
     return {
-      ...row,
+      warehouseId: row.warehouseId,
+      locationId: row.locationId,
+      skuId: row.skuId,
+      onHand: row.onHand,
+      reserved: row.reserved,
+      available: row.available,
+      damaged: row.damaged,
+      warranty: row.warranty,
+      averageCost: row.averageCost,
+      inventoryValue: row.inventoryValue,
+      stale: row.stale,
+      updatedAt: row.updatedAt,
+      nearestWarrantyEndsAt: row.nearestWarrantyEndsAt,
+      lastMovementAt: row.lastMovementAt,
+      lastReceiptAt: row.lastReceiptAt,
+      lastIssueAt: row.lastIssueAt,
+      daysSinceLastMovement: row.daysSinceLastMovement,
+      daysSinceReceiptOrIssue: row.daysSinceReceiptOrIssue,
       sku: sku?.sku ?? '',
       name: sku?.name ?? '',
       category: sku?.category ?? '',
@@ -114,6 +131,11 @@ const makeSkuRows = (filters, skus, totals) =>
         cost: sku.cost,
         reorderPoint: sku.reorderPoint,
         maxStock: sku.maxStock,
+        leadTimeDays: sku.leadTimeDays ?? 0,
+        serialTracked: Boolean(sku.serialTracked),
+        warrantyMonths: sku.warrantyMonths ?? 0,
+        imageUrl: sku.imageUrl ?? '',
+        description: sku.description ?? '',
         active: sku.active,
         onHand: total?.onHand ?? 0,
         reserved: total?.reserved ?? 0,
@@ -154,7 +176,7 @@ const makeDocumentRows = (snapshot, filters, skuIds) =>
           }
         }),
     )
-const makeLedgerRows = (db, snapshot, filters, skuIds) => {
+const makeLedgerRows = async (asyncDb, snapshot, filters, skuIds) => {
   const values = [snapshot.tenant.id, JSON.stringify([...skuIds])]
   const where = ['l.tenant_id=?', 'l.sku_id IN (SELECT value FROM json_each(?))']
   if (filters.warehouseId) {
@@ -170,47 +192,52 @@ const makeLedgerRows = (db, snapshot, filters, skuIds) => {
     values.push(dayEnd(filters.toDate))
   }
   const predicate = where.join(' AND ')
-  const totalRows = db
-    .prepare(`SELECT COUNT(*) AS count FROM ledger l WHERE ${predicate}`)
-    .get(...values).count
-  const rows = db
-    .prepare(
-      `SELECT l.sequence,l.created_at AS createdAt,l.kind,l.quantity,
-        l.on_hand_after AS onHandAfter,l.value_change AS valueChange,
-        l.value_after AS valueAfter,l.document_id AS documentId,
-        w.name AS warehouse,loc.code AS location,s.sku,s.name,s.category
-      FROM ledger l
-      JOIN inventory_skus s ON s.tenant_id=l.tenant_id AND s.id=l.sku_id
-      LEFT JOIN warehouses w ON w.tenant_id=l.tenant_id AND w.id=l.warehouse_id
-      LEFT JOIN locations loc ON loc.tenant_id=l.tenant_id AND loc.id=l.location_id
-      WHERE ${predicate}
-      ORDER BY l.sequence DESC LIMIT ?`,
-    )
-    .all(...values, MAX_ROWS)
-  return { rows, totalRows }
+  const [countRow, rows] = await Promise.all([
+    asyncDb.prepare(`SELECT COUNT(*) AS count FROM ledger l WHERE ${predicate}`).get(...values),
+    asyncDb
+      .prepare(
+        `SELECT l.sequence,l.created_at AS createdAt,l.kind,l.quantity,
+          l.reservation_id AS reservationId,l.reserved_delta AS reservedDelta,l.reserved_after AS reservedAfter,
+          l.on_hand_after AS onHandAfter,l.value_change AS valueChange,
+          l.value_after AS valueAfter,l.document_id AS documentId,
+          w.name AS warehouse,loc.code AS location,s.sku,s.name,s.category
+        FROM ledger l
+        JOIN inventory_skus s ON s.tenant_id=l.tenant_id AND s.id=l.sku_id
+        LEFT JOIN warehouses w ON w.tenant_id=l.tenant_id AND w.id=l.warehouse_id
+        LEFT JOIN locations loc ON loc.tenant_id=l.tenant_id AND loc.id=l.location_id
+        WHERE ${predicate}
+        ORDER BY l.sequence DESC LIMIT ?`,
+      )
+      .all(...values, MAX_ROWS),
+  ])
+  return { rows, totalRows: Number(countRow?.count ?? 0) }
 }
-const makePurchaseOrderRows = (db, snapshot, filters, skuIds) => {
-  const orders = db
-    .prepare(
-      `SELECT id,number,warehouse_id AS warehouseId,supplier_id AS supplierId,status,
-        reference,created_at AS createdAt
-      FROM purchase_orders WHERE tenant_id=? ORDER BY created_at DESC,id DESC`,
-    )
-    .all(snapshot.tenant.id)
-    .filter(
-      (order) =>
-        (!filters.warehouseId || order.warehouseId === filters.warehouseId) &&
-        inDateRange(order.createdAt, filters),
-    )
+const makePurchaseOrderRows = async (asyncDb, snapshot, filters, skuIds) => {
+  const [allOrders, allLines] = await Promise.all([
+    asyncDb
+      .prepare(
+        `SELECT id,number,warehouse_id AS warehouseId,supplier_id AS supplierId,status,
+          reference,created_at AS createdAt
+        FROM purchase_orders WHERE tenant_id=? ORDER BY created_at DESC,id DESC`,
+      )
+      .all(snapshot.tenant.id),
+    asyncDb
+      .prepare(
+        `SELECT purchase_order_id AS purchaseOrderId,sku_id AS skuId,quantity,
+          unit_cost AS unitCost,received_quantity AS receivedQuantity
+        FROM purchase_order_lines WHERE tenant_id=?`,
+      )
+      .all(snapshot.tenant.id),
+  ])
+  const orders = allOrders.filter(
+    (order) =>
+      (!filters.warehouseId || order.warehouseId === filters.warehouseId) &&
+      inDateRange(order.createdAt, filters),
+  )
   const orderIds = new Set(orders.map((order) => order.id))
-  const lines = db
-    .prepare(
-      `SELECT purchase_order_id AS purchaseOrderId,sku_id AS skuId,quantity,
-        unit_cost AS unitCost,received_quantity AS receivedQuantity
-      FROM purchase_order_lines WHERE tenant_id=?`,
-    )
-    .all(snapshot.tenant.id)
-    .filter((line) => orderIds.has(line.purchaseOrderId) && skuIds.has(line.skuId))
+  const lines = allLines.filter(
+    (line) => orderIds.has(line.purchaseOrderId) && skuIds.has(line.skuId),
+  )
   const suppliers = new Map(snapshot.suppliers.map((supplier) => [supplier.id, supplier.name]))
   return orders.flatMap((order) =>
     lines
@@ -302,27 +329,28 @@ const makeSerialWarrantyRows = (snapshot, filters, skuIds) => {
     .filter((row) => inDateRange(row.createdAt, filters))
 }
 
-export function buildExportDatasets(db, snapshot, filters, matchingSkus, requested) {
+export async function buildExportDatasets(asyncDb, snapshot, filters, matchingSkus, requested) {
   const totals = aggregateBalances(
     snapshot.balances.filter(
       (row) => !filters.warehouseId || row.warehouseId === filters.warehouseId,
     ),
   )
   const skuIds = new Set(matchingSkus.map((sku) => sku.id))
-  const allRows = {}
-  for (const dataset of requested) {
-    if (dataset === 'stock_balances')
-      allRows[dataset] = makeBalanceRows(snapshot, filters, matchingSkus)
-    else if (dataset === 'sku_catalog')
-      allRows[dataset] = makeSkuRows(filters, matchingSkus, totals)
-    else if (dataset === 'stock_documents')
-      allRows[dataset] = makeDocumentRows(snapshot, filters, skuIds)
-    else if (dataset === 'ledger') allRows[dataset] = makeLedgerRows(db, snapshot, filters, skuIds)
-    else if (dataset === 'purchase_orders')
-      allRows[dataset] = makePurchaseOrderRows(db, snapshot, filters, skuIds)
-    else if (dataset === 'counts_and_reservations')
-      allRows[dataset] = makeCountReservationRows(snapshot, filters, skuIds)
-    else allRows[dataset] = makeSerialWarrantyRows(snapshot, filters, skuIds)
-  }
-  return allRows
+  const entries = await Promise.all(
+    requested.map(async (dataset) => {
+      if (dataset === 'stock_balances')
+        return [dataset, makeBalanceRows(snapshot, filters, matchingSkus)]
+      if (dataset === 'sku_catalog') return [dataset, makeSkuRows(filters, matchingSkus, totals)]
+      if (dataset === 'stock_documents')
+        return [dataset, makeDocumentRows(snapshot, filters, skuIds)]
+      if (dataset === 'ledger')
+        return [dataset, await makeLedgerRows(asyncDb, snapshot, filters, skuIds)]
+      if (dataset === 'purchase_orders')
+        return [dataset, await makePurchaseOrderRows(asyncDb, snapshot, filters, skuIds)]
+      if (dataset === 'counts_and_reservations')
+        return [dataset, makeCountReservationRows(snapshot, filters, skuIds)]
+      return [dataset, makeSerialWarrantyRows(snapshot, filters, skuIds)]
+    }),
+  )
+  return Object.fromEntries(entries)
 }

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { DomainError, transaction } from '../../database.mjs'
+import { DomainError } from '../../database.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
 import {
   isBusyOrSerializationError,
   isForeignKeyConstraintError,
@@ -8,8 +9,8 @@ import {
 import { createSales } from '../sales/service.mjs'
 import { updatePresentation } from '../../product-presentation.mjs'
 import { importCatalog } from '../catalog-import/service.mjs'
-import { ALL_PERMISSIONS } from '../../access-control.mjs'
-import { parseInventoryCommand } from './schema.mjs'
+import { ALL_PERMISSIONS, canReviewImport, importActionDeniedAsync } from '../../access-control.mjs'
+import { parseInventoryCommand, parseInventoryEnvelope, validateCommandInput } from './schema.mjs'
 import { createInventoryHelpers } from './helpers.mjs'
 import { createInventoryMasterData } from './master-data.mjs'
 import { createInventoryPurchaseRestock } from './purchase-restock.mjs'
@@ -48,31 +49,29 @@ const hash = (value) =>
     .digest('hex')
 
 export function createInventory(db) {
-  const helpers = createInventoryHelpers(db, DEFAULT_INVENTORY_CONFIG)
-  const { fail, authorize, audit, get, run, text, now, object } = helpers
-  function execute(actor, action, input) {
+  const asyncDb = createAsyncDatabase(db)
+  const helpers = createInventoryHelpers(asyncDb, DEFAULT_INVENTORY_CONFIG)
+  const { fail, authorize, audit, get, run, text, now } = helpers
+  async function execute(actor, action, input) {
     if (sales.supports(action)) return sales.execute(actor, action, input)
     for (const module of modules) {
-      const result = module.execute(actor, action, input)
+      const result = await module.execute(actor, action, input)
       if (result !== null) return result
     }
     fail('UNKNOWN_ACTION', 'Thao tác không được hỗ trợ.', 404)
   }
-  const executeInTransaction = (actor, action, input) => {
-    const authorized = authorize(actor, action)
+  const executeInTransaction = async (actor, action, input) => {
+    const authorized = await authorize(actor, action)
     if (!ALL_PERMISSIONS.includes(action))
       fail('UNKNOWN_ACTION', 'Thao tác không được hỗ trợ.', 404)
-    if (!object(input)) fail('INVALID_INPUT', 'Thông tin yêu cầu phải là object JSON.')
-    const result = execute(authorized, action, input)
-    audit(authorized, action, result.id, input)
+    const payload = parseInventoryCommand({ action, input })
+    const result = await execute(authorized, action, payload.input)
+    await audit(authorized, action, result.id, payload.input)
     return result
   }
-  const executeImportWorkflowInTransaction = (actor, action, input) => {
-    const authorized = authorize(actor, null)
-    const canReview =
-      ['owner', 'admin'].includes(authorized.role) ||
-      (authorized.permissions.includes('document.approve') &&
-        authorized.permissions.includes('document.post'))
+  const executeImportWorkflowInTransaction = async (actor, action, input) => {
+    const authorized = await authorize(actor, null)
+    const canReview = canReviewImport(authorized.permissions)
     const allowedActions = new Set([
       'sku.create',
       'sku.update',
@@ -80,21 +79,24 @@ export function createInventory(db) {
       'document.approve',
       'document.post',
     ])
-    if (!canReview || !allowedActions.has(action))
+    if (
+      !canReview ||
+      !allowedActions.has(action) ||
+      (await importActionDeniedAsync(asyncDb, authorized, action))
+    )
       fail('FORBIDDEN', 'Không đủ quyền duyệt lô nhập kho.', 403)
     const workflowActor = {
       ...authorized,
       permissions: [...new Set([...authorized.permissions, action])],
       openingStockImport: true,
     }
-    const result = execute(workflowActor, action, input)
-    audit(authorized, action, result.id, input)
+    const result = await execute(workflowActor, action, input)
+    await audit(authorized, action, result.id, input)
     return result
   }
-  const sales = createSales(db, { executeInventory: executeInTransaction })
+  const sales = createSales(asyncDb, { executeInventory: executeInTransaction })
 
   const masterData = createInventoryMasterData(helpers, {
-    db,
     execute,
     importCatalog,
     updatePresentation,
@@ -120,23 +122,28 @@ export function createInventory(db) {
     countsWarrantyQuality,
   ]
   const snapshot = createInventorySnapshot({
-    db,
     helpers,
     sales,
     purchaseLinePending: purchaseRestock.purchaseLinePending,
   })
-  const snapshotData = snapshot.snapshotData
   return {
     executeInTransaction,
     executeImportWorkflowInTransaction,
-    snapshot(actor, filters = {}) {
-      return snapshot.snapshot(actor, filters)
+    snapshot(actor, filters = {}, options) {
+      return snapshot.snapshot(actor, filters, options)
     },
-    command(actor, action, input, idempotencyKey) {
+    async command(actor, action, input, idempotencyKey, options) {
       try {
-        return transaction(db, () => {
-          const authorized = authorize(actor, action)
-          const payload = parseInventoryCommand({ action, input })
+        const payload = parseInventoryEnvelope({ action, input })
+        const useSeparateSnapshot = typeof db?.tenantWriter === 'function'
+        const txRunner = useSeparateSnapshot ? asyncDb.tenantWriter(actor?.tenantId) : asyncDb
+        const response = await txRunner.transaction(async () => {
+          const authorized = await authorize(actor, payload.action)
+          const finish = async (result) =>
+            useSeparateSnapshot
+              ? { result }
+              : { ...(await snapshot.snapshotData(authorized, {}, options)), result }
+          validateCommandInput(payload)
           if (!ALL_PERMISSIONS.includes(payload.action))
             fail('UNKNOWN_ACTION', 'Thao tác không được hỗ trợ.', 404)
           const key = text(idempotencyKey, 'Idempotency-Key', 8, 200)
@@ -145,7 +152,7 @@ export function createInventory(db) {
             input: payload.input,
             userId: authorized.userId,
           })
-          const existing = get(
+          const existing = await get(
             'SELECT * FROM idempotency_keys WHERE tenant_id=? AND key=?',
             authorized.tenantId,
             key,
@@ -153,15 +160,11 @@ export function createInventory(db) {
           if (existing) {
             if (existing.request_hash !== requestHash)
               fail('IDEMPOTENCY_CONFLICT', 'Mã thao tác đã được dùng với yêu cầu khác.', 409)
-            return {
-              ...snapshotData(authorized),
-              result: JSON.parse(existing.response_json).result,
-            }
+            return finish(JSON.parse(existing.response_json).result)
           }
-          const result = execute(authorized, payload.action, payload.input)
-          audit(authorized, payload.action, result.id, payload.input)
-          const response = { ...snapshotData(authorized), result }
-          run(
+          const result = await execute(authorized, payload.action, payload.input)
+          await audit(authorized, payload.action, result.id, payload.input)
+          await run(
             'INSERT INTO idempotency_keys(tenant_id,key,request_hash,response_json,created_at) VALUES (?,?,?,?,?)',
             authorized.tenantId,
             key,
@@ -169,8 +172,19 @@ export function createInventory(db) {
             JSON.stringify({ result }),
             now(),
           )
-          return response
+          return finish(result)
         })
+        if (!useSeparateSnapshot) return response
+        // The write and its retry key are durable. Recheck access on a fresh read snapshot.
+        try {
+          return { ...(await snapshot.snapshot(actor, {}, options)), ...response }
+        } catch {
+          fail(
+            'SNAPSHOT_UNAVAILABLE',
+            'Đã ghi nhận thao tác nhưng chưa tải được dữ liệu kho. Hãy thử lại với cùng mã thao tác.',
+            503,
+          )
+        }
       } catch (error) {
         if (error instanceof DomainError) throw error
         if (isUniqueConstraintError(error))

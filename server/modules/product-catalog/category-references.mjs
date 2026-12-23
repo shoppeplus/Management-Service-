@@ -1,16 +1,15 @@
 import { categoryAliases, normalizeCategory } from '../../lib/category-scope.mjs'
 
-// Older SKUs and scope grants store labels. Keep them attached to the same node after an edit.
-export function updateCategoryReferences(db, tenantId, previous, next, nodes) {
+export async function updateCategoryReferencesAsync(asyncDb, tenantId, previous, next, nodes) {
   const removed = new Set(categoryAliases(previous))
   for (const alias of categoryAliases(next)) removed.delete(alias)
   const moved = previous.parentId !== next.parentId
   if (!removed.size && !moved) return
   const priorAliases = new Set(categoryAliases(previous))
-  const products = db
+  const products = await asyncDb
     .prepare('SELECT id,category,sub_category FROM inventory_skus WHERE tenant_id = ?')
     .all(tenantId)
-  const update = db.prepare(
+  const update = asyncDb.prepare(
     'UPDATE inventory_skus SET category=?, sub_category=? WHERE tenant_id = ? AND id=?',
   )
   for (const row of products) {
@@ -23,7 +22,7 @@ export function updateCategoryReferences(db, tenantId, previous, next, nodes) {
       childName = next.parentId ? next.name : ''
     }
     if (parentName !== row.category || childName !== row.sub_category)
-      update.run(parentName, childName, tenantId, row.id)
+      await update.run(parentName, childName, tenantId, row.id)
   }
 
   if (!removed.size) return
@@ -32,25 +31,24 @@ export function updateCategoryReferences(db, tenantId, previous, next, nodes) {
     ['channel_connection_categories', 'connection_id'],
     ['tiktokshop_account_categories', 'shop_id'],
   ]) {
-    const grants = db
+    const grants = await asyncDb
       .prepare(`SELECT ${ownerKey} AS owner,category FROM ${table} WHERE tenant_id = ?`)
       .all(tenantId)
     for (const grant of grants) {
       if (!removed.has(normalizeCategory(grant.category))) continue
-      // IDs are stable and fit the length limit on channel scope labels.
-      const sameGrant = db
+      const sameGrant = await asyncDb
         .prepare(`SELECT 1 FROM ${table} WHERE tenant_id = ? AND ${ownerKey}=? AND category=?`)
         .get(tenantId, grant.owner, next.id)
       if (sameGrant)
-        db.prepare(`DELETE FROM ${table} WHERE tenant_id = ? AND ${ownerKey}=? AND category=?`).run(
-          tenantId,
-          grant.owner,
-          grant.category,
-        )
+        await asyncDb
+          .prepare(`DELETE FROM ${table} WHERE tenant_id = ? AND ${ownerKey}=? AND category=?`)
+          .run(tenantId, grant.owner, grant.category)
       else
-        db.prepare(
-          `UPDATE ${table} SET category=? WHERE tenant_id = ? AND ${ownerKey}=? AND category=?`,
-        ).run(next.id, tenantId, grant.owner, grant.category)
+        await asyncDb
+          .prepare(
+            `UPDATE ${table} SET category=? WHERE tenant_id = ? AND ${ownerKey}=? AND category=?`,
+          )
+          .run(next.id, tenantId, grant.owner, grant.category)
     }
   }
 }

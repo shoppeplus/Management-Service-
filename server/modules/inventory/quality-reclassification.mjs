@@ -2,7 +2,7 @@ export function createInventoryQualityReclassification(helpers) {
   const { fail, now, id, text, integer, keys, warehouse, sku, location, balance, get, run } =
     helpers
 
-  return function reclassifyQuality(actor, input) {
+  return async function reclassifyQuality(actor, input) {
     const tenantId = actor.tenantId
     keys(input, [
       'warehouseId',
@@ -14,15 +14,15 @@ export function createInventoryQualityReclassification(helpers) {
       'reason',
       'serialNumbers',
     ])
-    warehouse(actor, input.warehouseId)
-    const product = sku(actor, input.skuId)
-    const position = location(actor, input.warehouseId, input.locationId)
+    await warehouse(actor, input.warehouseId)
+    const product = await sku(actor, input.skuId)
+    const position = await location(actor, input.warehouseId, input.locationId)
     const quantity = integer(input.quantity, 'Số lượng phân loại', 1)
     text(input.reason, 'Lý do phân loại', 5, 2000)
     const buckets = ['available', 'damaged', 'warranty']
     if (!buckets.includes(input.from) || !buckets.includes(input.to) || input.from === input.to)
       fail('INVALID_INPUT', 'Cần chọn hai nhóm tồn khác nhau.')
-    const current = balance(actor, input.warehouseId, position.id, input.skuId)
+    const current = await balance(actor, input.warehouseId, position.id, input.skuId)
     const available = current.on_hand - current.reserved - current.damaged - current.warranty
     if ((input.from === 'available' ? available : current[input.from]) < quantity)
       fail('INSUFFICIENT_STOCK', 'Số lượng nhóm tồn nguồn không đủ.', 409)
@@ -34,7 +34,7 @@ export function createInventoryQualityReclassification(helpers) {
     )
       fail('SERIAL_REQUIRED', 'Danh sách serial phải khớp số thiết bị theo cấu hình SKU.')
     for (const serialNumber of serialNumbers) {
-      const serial = get(
+      const serial = await get(
         'SELECT * FROM serials WHERE tenant_id=? AND sku_id=? AND serial_number=? AND warehouse_id=? AND location_id=?',
         tenantId,
         product.id,
@@ -46,18 +46,18 @@ export function createInventoryQualityReclassification(helpers) {
         fail('SERIAL_UNAVAILABLE', `Serial ${serialNumber} không thuộc nhóm tồn nguồn.`, 409)
       if (
         input.from === 'warranty' &&
-        get(
+        (await get(
           "SELECT 1 FROM warranties WHERE tenant_id=? AND serial_id=? AND status != 'returned'",
           tenantId,
           serial.id,
-        )
+        ))
       )
         fail(
           'WARRANTY_OPEN',
           'Phiếu bảo hành phải hoàn tất trước khi đưa thiết bị ra khỏi nhóm bảo hành.',
           409,
         )
-      run(
+      await run(
         'UPDATE serials SET quality_status=?,updated_at=? WHERE tenant_id=? AND id=?',
         input.to,
         now(),
@@ -73,7 +73,7 @@ export function createInventoryQualityReclassification(helpers) {
       current.warranty +
       (input.to === 'warranty' ? quantity : 0) -
       (input.from === 'warranty' ? quantity : 0)
-    run(
+    await run(
       'UPDATE balances SET damaged=?,warranty=?,updated_at=? WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=?',
       damaged,
       warranty,
@@ -84,7 +84,7 @@ export function createInventoryQualityReclassification(helpers) {
       product.id,
     )
     const entityId = id()
-    run(
+    await run(
       'INSERT INTO ledger(id,tenant_id,warehouse_id,location_id,sku_id,kind,quantity,value_change,on_hand_after,value_after,actor_id,created_at,quality_from,quality_to,quality_quantity) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       entityId,
       tenantId,

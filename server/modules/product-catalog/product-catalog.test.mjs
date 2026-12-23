@@ -68,8 +68,8 @@ async function api(method, path, as = owner, body) {
   return result
 }
 const command = (action, input, as = owner) => inventory.command(as, action, input, randomUUID())
-const sku = (sku, fields = {}, as = owner) =>
-  command('sku.create', { sku, name: sku, ...fields }, as).result.id
+const sku = async (sku, fields = {}, as = owner) =>
+  (await command('sku.create', { sku, name: sku, ...fields }, as)).result.id
 const grant = (as, category) =>
   db
     .prepare(
@@ -80,8 +80,9 @@ const reject = (promise, status) => expect(promise).rejects.toMatchObject({ stat
 const setBundle = (id, components, as = owner) =>
   api('PUT', products + '/' + id + '/bundle', as, { components })
 const part = (componentSkuId, quantity) => ({ componentSkuId, quantity })
-const stock = (id, count, reserved = 0, damaged = 0, warranty = 0) => {
-  const warehouse = command('warehouse.create', { name: 'Kho', code: randomUUID() }).result.id
+const stock = async (id, count, reserved = 0, damaged = 0, warranty = 0) => {
+  const warehouse = (await command('warehouse.create', { name: 'Kho', code: randomUUID() })).result
+    .id
   const location = db
     .prepare('SELECT id FROM locations WHERE tenant_id = ? AND warehouse_id=?')
     .get(owner.tenantId, warehouse).id
@@ -151,7 +152,7 @@ it.each([manager, staff])(
     expect(tree[0].children.map((row) => row.id)).toEqual([child.id])
     await reject(api('PATCH', categories + '/' + child.id, as, { active: false }), 403)
     await reject(api('POST', categories, as, { code: 'X', name: 'X' }), 403)
-    sku('GREEN', { category: 'Trà' })
+    await sku('GREEN', { category: 'Trà' })
     await reject(api('PATCH', categories + '/cat-food', owner, { active: false }), 409)
     await reject(api('PATCH', categories + '/' + child.id, owner, { active: false }), 409)
     expect((await api('GET', categories, as)).categories[0].children[0].active).toBe(true)
@@ -159,14 +160,14 @@ it.each([manager, staff])(
 )
 
 it('computes bundle capacity from four stock layers, validates replacement atomically and prevents nested bundles', async () => {
-  const a = sku('A'),
-    b = sku('B'),
-    kit = sku('KIT', { fulfillmentMode: 'bundle' }),
-    another = sku('KIT2', { fulfillmentMode: 'bundle' })
-  expect(() => sku('INVALID', { fulfillmentMode: 'unknown' })).toThrow()
-  stock(a, 22, 4, 2, 1)
-  stock(a, 2)
-  stock(b, 7)
+  const a = await sku('A'),
+    b = await sku('B'),
+    kit = await sku('KIT', { fulfillmentMode: 'bundle' }),
+    another = await sku('KIT2', { fulfillmentMode: 'bundle' })
+  await expect(sku('INVALID', { fulfillmentMode: 'unknown' })).rejects.toThrow()
+  await stock(a, 22, 4, 2, 1)
+  await stock(a, 2)
+  await stock(b, 7)
   const recipe = [part(a, 3), part(b, 2)]
   expect((await setBundle(kit, recipe)).components).toEqual(recipe)
   for (const components of [
@@ -178,10 +179,10 @@ it('computes bundle capacity from four stock layers, validates replacement atomi
   ])
     await reject(setBundle(kit, components), 422)
   await reject(setBundle(a, recipe), 422)
-  await reject(setBundle(kit, [part(sku('FOREIGN', {}, other), 1)]), 404)
+  await reject(setBundle(kit, [part(await sku('FOREIGN', {}, other), 1)]), 404)
   await reject(setBundle(kit, recipe, staff), 403)
-  expect(() => command('sku.update', { id: a, fulfillmentMode: 'bundle' })).toThrow()
-  expect(() => command('sku.update', { id: kit, fulfillmentMode: 'gift' })).toThrow()
+  await expect(command('sku.update', { id: a, fulfillmentMode: 'bundle' })).rejects.toThrow()
+  await expect(command('sku.update', { id: kit, fulfillmentMode: 'gift' })).rejects.toThrow()
   const rows = (await api('GET', products)).products
   expect(rows.find((row) => row.id === a)).toMatchObject({
     onHand: 24,
@@ -196,11 +197,13 @@ it('computes bundle capacity from four stock layers, validates replacement atomi
   })
   await setBundle(kit, [])
   expect((await api('GET', products)).products.find((row) => row.id === kit).available).toBe(0)
-  const updated = command('sku.update', {
-    id: kit,
-    fulfillmentMode: 'preorder',
-    subCategory: 'Limited',
-  }).skus.find((row) => row.id === kit)
+  const updated = (
+    await command('sku.update', {
+      id: kit,
+      fulfillmentMode: 'preorder',
+      subCategory: 'Limited',
+    })
+  ).skus.find((row) => row.id === kit)
   expect(updated).toMatchObject({ fulfillmentMode: 'preorder', subCategory: 'Limited' })
 })
 
@@ -208,14 +211,19 @@ it('applies the same dynamic scope and cost policy to catalog, snapshot and comm
   await api('POST', categories, owner, { parentId: 'cat-food', code: 'TEA', name: 'Trà' })
   grant(staff, 'TEA')
   grant(manager, 'Food')
-  const tea = sku('TEA', { category: 'Thực phẩm', subCategory: 'Trà', cost: 12345, price: 50000 })
-  const legacy = sku('LEGACY', { category: 'Trà', cost: 12345 })
-  const otherSku = sku('PHONE', { category: 'Điện tử', cost: 12345 })
-  stock(tea, 2)
-  stock(otherSku, 4)
+  const tea = await sku('TEA', {
+    category: 'Thực phẩm',
+    subCategory: 'Trà',
+    cost: 12345,
+    price: 50000,
+  })
+  const legacy = await sku('LEGACY', { category: 'Trà', cost: 12345 })
+  const otherSku = await sku('PHONE', { category: 'Điện tử', cost: 12345 })
+  await stock(tea, 2)
+  await stock(otherSku, 4)
   for (const as of [staff, manager]) {
     const catalog = (await api('GET', products, as)).products
-    const snapshot = inventory.snapshot(as)
+    const snapshot = await inventory.snapshot(as)
     expect(catalog.map((row) => row.id).sort()).toEqual([tea, legacy].sort())
     expect(snapshot.skus.map((row) => row.id).sort()).toEqual([tea, legacy].sort())
     expect(snapshot.balances.map((row) => row.skuId)).toEqual([tea])
@@ -226,22 +234,22 @@ it('applies the same dynamic scope and cost policy to catalog, snapshot and comm
         /"(?:cost|unitCost|averageCost|inventoryValue|totalInventoryValue|staleInventoryValue)"|:12345[,}]/,
       )
   }
-  expect(() => command('sku.update', { id: otherSku, category: 'Food' }, manager)).toThrow()
-  expect(JSON.stringify(inventory.snapshot(staff))).not.toContain('PHONE')
-  const reply = command('sku.update', { id: tea, name: 'Trà mới' }, manager)
+  await expect(command('sku.update', { id: otherSku, category: 'Food' }, manager)).rejects.toThrow()
+  expect(JSON.stringify(await inventory.snapshot(staff))).not.toContain('PHONE')
+  const reply = await command('sku.update', { id: tea, name: 'Trà mới' }, manager)
   expect(JSON.stringify(reply)).not.toMatch(/"cost"|"inventoryValue"|:12345[,}]/)
   for (const role of ['receiver', 'issuer', 'approver', 'counter']) {
-    expect(inventory.snapshot(actor(role)).skus).toHaveLength(3)
+    expect((await inventory.snapshot(actor(role))).skus).toHaveLength(3)
     expect((await api('GET', products, actor(role))).products).toHaveLength(3)
   }
   for (const role of ['owner', 'admin', 'accountant']) {
-    expect(inventory.snapshot(actor(role)).balances[0]).toHaveProperty('inventoryValue')
+    expect((await inventory.snapshot(actor(role))).balances[0]).toHaveProperty('inventoryValue')
     expect((await api('GET', products, actor(role))).products[0]).toHaveProperty('cost')
   }
   db.prepare(
     'INSERT INTO user_permission_overrides(tenant_id,user_id,permission,granted,updated_by,updated_at) VALUES (?,?,?,?,?,?)',
   ).run(owner.tenantId, staff.userId, 'config.update', 1, owner.userId, '2026-01-01')
-  expect(inventory.snapshot(staff).skus[0]).toHaveProperty('cost', 12345)
+  expect((await inventory.snapshot(staff)).skus[0]).toHaveProperty('cost', 12345)
   expect((await api('GET', products, staff)).products).toHaveLength(2)
 })
 
@@ -253,7 +261,7 @@ it('preserves SKU and child-only grants through a rename and a move', async () =
   })
   grant(staff, 'Thảo mộc')
   grant(manager, 'Food')
-  const herb = sku('HERB', { category: 'Food', subCategory: 'Thảo mộc' })
+  const herb = await sku('HERB', { category: 'Food', subCategory: 'Thảo mộc' })
   await api('PATCH', categories + '/' + child.id, owner, {
     parentId: 'cat-cosmetics',
     name: 'Tinh chất',
@@ -263,16 +271,16 @@ it('preserves SKU and child-only grants through a rename and a move', async () =
   ])
   expect((await api('GET', products, manager)).products).toEqual([])
   await reject(api('PATCH', categories + '/cat-cosmetics', owner, { active: false }), 409)
-  command('sku.update', { id: herb, active: false })
+  await command('sku.update', { id: herb, active: false })
   await api('PATCH', categories + '/cat-cosmetics', owner, { active: false })
-  expect(() => command('sku.update', { id: herb, active: true })).toThrow()
+  await expect(command('sku.update', { id: herb, active: true })).rejects.toThrow()
   expect((await api('GET', categories, staff)).categories).toEqual([])
 })
 
 it('merges manual and synchronized TikTok mappings, deduplicates shops and scopes both reads', async () => {
   grant(staff, 'Food')
-  const linked = sku('LINKED', { category: 'Food', price: 15000 })
-  const hidden = sku('HIDDEN', { category: 'Food' })
+  const linked = await sku('LINKED', { category: 'Food', price: 15000 })
+  const hidden = await sku('HIDDEN', { category: 'Food' })
   for (const shop of ['shop-a', 'shop-b']) {
     db.prepare('INSERT INTO tiktokshop_shop_registry VALUES (?,?,?,?,?)').run(
       'one',
@@ -314,7 +322,7 @@ it('merges manual and synchronized TikTok mappings, deduplicates shops and scope
   expect((await api('GET', products, staff)).products).toMatchObject([
     { id: linked, tiktokShops: ['shop-a'] },
   ])
-  expect(inventory.snapshot(staff).skus.map((row) => row.id)).toEqual([linked])
+  expect((await inventory.snapshot(staff)).skus.map((row) => row.id)).toEqual([linked])
   const path = products + '/' + linked + '/shops/shop-a'
   await reject(api('PUT', path, staff, { linked: false }), 403)
   await reject(api('PUT', path, other, { linked: false }), 404)
@@ -334,7 +342,7 @@ it('merges manual and synchronized TikTok mappings, deduplicates shops and scope
   ])
 })
 it('saves SKU, public presentation and recipe atomically', async () => {
-  const component = sku('PART')
+  const component = await sku('PART')
   const input = {
     fulfillmentMode: 'bundle',
     productId: 'group',
@@ -342,8 +350,8 @@ it('saves SKU, public presentation and recipe atomically', async () => {
     metadata: { privateNote: 'hidden' },
     components: [part(component, 2)],
   }
-  const bundle = sku('KIT', input)
-  expect(() => sku('FAILED', { ...input, components: [part(bundle, 1)] })).toThrow()
+  const bundle = await sku('KIT', input)
+  await expect(sku('FAILED', { ...input, components: [part(bundle, 1)] })).rejects.toThrow()
   const rows = (await api('GET', products)).products
   expect(rows.find((row) => row.id === bundle)).toMatchObject({
     productId: 'group',
@@ -352,7 +360,7 @@ it('saves SKU, public presentation and recipe atomically', async () => {
   })
   expect(rows.some((row) => row.sku === 'FAILED')).toBe(false)
   expect(JSON.stringify(rows)).not.toContain('privateNote')
-  command('sku.update', { id: bundle, fulfillmentMode: 'stocked', components: [] })
+  await command('sku.update', { id: bundle, fulfillmentMode: 'stocked', components: [] })
   expect((await api('GET', products)).products.find((row) => row.id === bundle).components).toEqual(
     [],
   )

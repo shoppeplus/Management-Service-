@@ -23,28 +23,28 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
   } = helpers
   const reclassifyQuality = createInventoryQualityReclassification(helpers)
   return {
-    execute(actor, action, input) {
+    async execute(actor, action, input) {
       const tenantId = actor.tenantId
       if (action === 'count.create') {
         keys(input, ['warehouseId', 'name'])
-        warehouse(actor, input.warehouseId)
+        await warehouse(actor, input.warehouseId)
         const entityId = id()
-        run(
+        await run(
           'INSERT INTO stock_counts(id,tenant_id,warehouse_id,name,ledger_sequence,created_by,created_at) VALUES (?,?,?,?,?,?,?)',
           entityId,
           tenantId,
           input.warehouseId,
           text(input.name, 'Tên kiểm kê', 1, 200),
-          ledgerSequence(actor, input.warehouseId),
+          await ledgerSequence(actor, input.warehouseId),
           actor.userId,
           now(),
         )
-        for (const row of all(
+        for (const row of await all(
           'SELECT * FROM balances WHERE tenant_id=? AND warehouse_id=?',
           tenantId,
           input.warehouseId,
         ))
-          run(
+          await run(
             'INSERT INTO stock_count_lines(id,tenant_id,count_id,sku_id,location_id,expected_quantity) VALUES (?,?,?,?,?,?)',
             id(),
             tenantId,
@@ -57,7 +57,7 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
       }
       if (action === 'count.record') {
         keys(input, ['id', 'lines'])
-        const count = requireRecord('stock_counts', tenantId, input.id, 'Phiếu kiểm kê')
+        const count = await requireRecord('stock_counts', tenantId, input.id, 'Phiếu kiểm kê')
         if (count.status !== 'draft')
           fail('INVALID_TRANSITION', 'Kiểm kê đã duyệt không được sửa.', 409)
         if (!Array.isArray(input.lines) || input.lines.length > 1000 || !input.lines.length)
@@ -65,8 +65,8 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
         const seen = new Set()
         for (const line of input.lines) {
           keys(line, ['skuId', 'locationId', 'countedQuantity', 'unitCost'])
-          sku(actor, line.skuId)
-          const position = location(actor, count.warehouse_id, line.locationId)
+          await sku(actor, line.skuId)
+          const position = await location(actor, count.warehouse_id, line.locationId)
           const quantity = integer(line.countedQuantity, 'Số kiểm thực tế')
           const unitCost = own(line, 'unitCost')
             ? integer(line.unitCost, 'Giá vốn chênh lệch kiểm kê')
@@ -74,7 +74,7 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
           const key = `${line.skuId}:${position.id}`
           if (seen.has(key)) fail('DUPLICATE_LINE', 'Dòng kiểm kê bị trùng.')
           seen.add(key)
-          const existing = get(
+          const existing = await get(
             'SELECT * FROM stock_count_lines WHERE tenant_id=? AND count_id=? AND sku_id=? AND location_id=?',
             tenantId,
             count.id,
@@ -82,7 +82,7 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
             position.id,
           )
           if (existing)
-            run(
+            await run(
               'UPDATE stock_count_lines SET counted_quantity=?,unit_cost=? WHERE tenant_id=? AND id=?',
               quantity,
               unitCost,
@@ -90,7 +90,7 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
               existing.id,
             )
           else
-            run(
+            await run(
               'INSERT INTO stock_count_lines(id,tenant_id,count_id,sku_id,location_id,expected_quantity,counted_quantity,unit_cost) VALUES (?,?,?,?,?,?,?,?)',
               id(),
               tenantId,
@@ -106,16 +106,16 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
       }
       if (action === 'count.approve') {
         keys(input, ['id'])
-        const count = requireRecord('stock_counts', tenantId, input.id, 'Phiếu kiểm kê')
-        warehouse(actor, count.warehouse_id)
+        const count = await requireRecord('stock_counts', tenantId, input.id, 'Phiếu kiểm kê')
+        await warehouse(actor, count.warehouse_id)
         if (count.status !== 'draft') fail('INVALID_TRANSITION', 'Kiểm kê đã được duyệt.', 409)
-        if (ledgerSequence(actor, count.warehouse_id) !== count.ledger_sequence)
+        if ((await ledgerSequence(actor, count.warehouse_id)) !== count.ledger_sequence)
           fail(
             'COUNT_STALE',
             'Kho đã có giao dịch sau khi mở kiểm kê. Hãy tạo phiên kiểm kê mới.',
             409,
           )
-        const lines = all(
+        const lines = await all(
           'SELECT * FROM stock_count_lines WHERE tenant_id=? AND count_id=?',
           tenantId,
           count.id,
@@ -126,13 +126,13 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
         for (const line of lines) {
           const difference = line.counted_quantity - line.expected_quantity
           if (!difference) continue
-          const product = sku(actor, line.sku_id)
+          const product = await sku(actor, line.sku_id)
           if (product.serial_tracked)
             fail(
               'SERIAL_COUNT_REQUIRED',
               'Chênh lệch hàng có serial cần phiếu nhập/xuất nêu rõ serial; không điều chỉnh tự suy đoán.',
             )
-          const current = balance(actor, count.warehouse_id, line.location_id, line.sku_id)
+          const current = await balance(actor, count.warehouse_id, line.location_id, line.sku_id)
           if (difference > 0 && !current.on_hand && line.unit_cost === null)
             fail(
               'COUNT_COST_REQUIRED',
@@ -141,7 +141,7 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
           const unitCost =
             line.unit_cost ??
             (current.on_hand ? Math.round(current.inventory_value / current.on_hand) : 0)
-          const movementResult = movement(actor, {
+          const movementResult = await movement(actor, {
             warehouseId: count.warehouse_id,
             locationId: line.location_id,
             skuId: line.sku_id,
@@ -151,7 +151,7 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
             incomingValue: difference > 0 ? multiply(difference, unitCost) : undefined,
             createdAt: postedAt,
           })
-          stockLots(actor, {
+          await stockLots(actor, {
             ledgerId: movementResult.ledgerId,
             product,
             line: null,
@@ -161,7 +161,7 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
             locationId: line.location_id,
           })
         }
-        run(
+        await run(
           "UPDATE stock_counts SET status='approved',approved_by=?,approved_at=? WHERE tenant_id=? AND id=?",
           actor.userId,
           postedAt,
@@ -174,7 +174,7 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
       if (action === 'warranty.create') {
         keys(input, ['serialId', 'salesOrderLineId', 'quantity', 'customerName', 'issue'])
         const serial = input.serialId
-          ? requireRecord('serials', tenantId, input.serialId, 'Serial')
+          ? await requireRecord('serials', tenantId, input.serialId, 'Serial')
           : null
         if (serial?.status === 'in_transit')
           fail('SERIAL_UNAVAILABLE', 'Thiết bị đang chuyển kho; chưa thể tiếp nhận bảo hành.', 409)
@@ -186,15 +186,15 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
           )
         if (
           serial &&
-          get(
+          (await get(
             "SELECT 1 FROM warranties WHERE tenant_id=? AND serial_id=? AND status != 'returned'",
             tenantId,
             serial.id,
-          )
+          ))
         )
           fail('WARRANTY_OPEN', 'Serial đang có phiếu bảo hành chưa trả khách.', 409)
         const issue = serial
-          ? get(
+          ? await get(
               `SELECT p.*,d.created_at AS issue_at FROM serial_issues p
                JOIN stock_documents d ON d.tenant_id=p.tenant_id AND d.id=p.document_id
                WHERE p.tenant_id=? AND p.serial_id=? AND d.status='posted'
@@ -217,11 +217,16 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
         )
           fail('WARRANTY_PROVENANCE_MISMATCH', 'Dòng đơn không khớp serial đã xuất.', 409)
         const salesLine = salesOrderLineId
-          ? requireRecord('sales_order_lines', tenantId, salesOrderLineId, 'Dòng đơn bán')
+          ? await requireRecord('sales_order_lines', tenantId, salesOrderLineId, 'Dòng đơn bán')
           : null
         if (salesLine) {
-          const order = requireRecord('sales_orders', tenantId, salesLine.sales_order_id, 'Đơn bán')
-          const product = requireRecord('inventory_skus', tenantId, salesLine.sku_id, 'SKU')
+          const order = await requireRecord(
+            'sales_orders',
+            tenantId,
+            salesLine.sales_order_id,
+            'Đơn bán',
+          )
+          const product = await requireRecord('inventory_skus', tenantId, salesLine.sku_id, 'SKU')
           if (order.status !== 'fulfilled')
             fail(
               'WARRANTY_ORDER_NOT_FULFILLED',
@@ -264,7 +269,7 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
             createdAt: stamp,
           },
         ]
-        run(
+        await run(
           `INSERT INTO warranties(
             id,tenant_id,serial_id,sales_order_line_id,quantity,customer_name,issue,history_json,
             created_at,updated_at,received_from_customer_at,warranty_valid_at_intake,
@@ -290,7 +295,7 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
       }
       if (action === 'warranty.transition') {
         keys(input, ['id', 'status', 'note'])
-        const row = requireRecord('warranties', tenantId, input.id, 'Phiếu bảo hành')
+        const row = await requireRecord('warranties', tenantId, input.id, 'Phiếu bảo hành')
         const transitions = {
           received: ['repairing', 'rejected', 'returned'],
           repairing: ['completed', 'rejected'],
@@ -303,7 +308,7 @@ export function createInventoryCountsWarrantyQuality(helpers, stockLots) {
         const note = text(input.note ?? '', 'Nội dung xử lý', 1, 2000)
         const history = JSON.parse(row.history_json)
         history.push({ status: input.status, note, actorId: actor.userId, createdAt: now() })
-        run(
+        await run(
           "UPDATE warranties SET status=?,history_json=?,updated_at=?,resolution=CASE WHEN ? IN ('completed','rejected') THEN ? ELSE resolution END WHERE tenant_id=? AND id=?",
           input.status,
           JSON.stringify(history),

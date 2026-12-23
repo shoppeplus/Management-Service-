@@ -7,11 +7,19 @@ import {
 } from './schema.mjs'
 
 const routePrefix = '/api/v1/channel-distribution'
+const serviceCache = new WeakMap()
+const getService = (db) => {
+  let service = serviceCache.get(db)
+  if (!service) {
+    service = createChannelDistributionService(db)
+    serviceCache.set(db, service)
+  }
+  return service
+}
 
 export async function handleRoute({ request, url, actor, db, send, pathId, readJson }) {
-  const distribution = createChannelDistributionService(db)
   if (url.pathname === routePrefix && request.method === 'GET') {
-    send(200, distribution.list(actor))
+    send(200, await getService(db).list(actor))
     return true
   }
 
@@ -21,7 +29,7 @@ export async function handleRoute({ request, url, actor, db, send, pathId, readJ
   if (connectionMatch && request.method === 'PATCH') {
     const connectionId = parseConnectionId(pathId(connectionMatch[1]))
     const input = parseChannelDistributionPayload(adminConnectionSettingsSchema, await readJson())
-    send(200, distribution.updateConnectionSettings(actor, connectionId, input))
+    send(200, await getService(db).updateConnectionSettings(actor, connectionId, input))
     return true
   }
 
@@ -31,10 +39,11 @@ export async function handleRoute({ request, url, actor, db, send, pathId, readJ
   if (actionMatch && request.method === 'POST') {
     const connectionId = parseConnectionId(pathId(actionMatch[1]))
     const input = parseChannelDistributionPayload(distributionSchema, await readJson())
+    const distribution = getService(db)
     const result =
       actionMatch[2] === 'preview'
-        ? distribution.preview(actor, connectionId, input)
-        : distribution.distribute(actor, connectionId, input)
+        ? await distribution.preview(actor, connectionId, input)
+        : await distribution.distribute(actor, connectionId, input)
     send(200, result)
     return true
   }

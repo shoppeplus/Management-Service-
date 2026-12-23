@@ -3,7 +3,7 @@ import { openDatabase } from '../../database.mjs'
 import { createIntegrationsRepository } from './repository.mjs'
 
 describe('TikTok Shop order import repository', () => {
-  it('scopes warehouse lookups to the tenant and safely returns missing records', () => {
+  it('scopes warehouse lookups to the tenant and safely returns missing records', async () => {
     const db = openDatabase()
     try {
       db.prepare('INSERT INTO tenants(id,name,created_at) VALUES(?,?,?)').run(
@@ -26,16 +26,18 @@ describe('TikTok Shop order import repository', () => {
 
       const repository = createIntegrationsRepository(db)
 
-      expect(repository.findActiveWarehouse('tenant-a', 'warehouse-b')).toBeNull()
-      expect(repository.findActiveWarehouse('tenant-b', 'warehouse-b')).toEqual({
+      expect(await repository.findActiveWarehouse('tenant-a', 'warehouse-b')).toBeNull()
+      expect(await repository.findActiveWarehouse('tenant-b', 'warehouse-b')).toEqual({
         id: 'warehouse-b',
       })
-      expect(repository.findImportedTikTokShopOrder('tenant-a', 'shop-a', 'order-a')).toBeNull()
       expect(
-        repository.findTikTokShopSkuMapping('tenant-a', 'shop-a', 'product-a', 'sku-a'),
+        await repository.findImportedTikTokShopOrder('tenant-a', 'shop-a', 'order-a'),
       ).toBeNull()
-      expect(repository.findSalesOrderByRequest('tenant-a', 'request-a')).toBeNull()
-      expect(repository.findCustomerByPhone('tenant-a', '84912345678')).toBeNull()
+      expect(
+        await repository.findTikTokShopSkuMapping('tenant-a', 'shop-a', 'product-a', 'sku-a'),
+      ).toBeNull()
+      expect(await repository.findSalesOrderByRequest('tenant-a', 'request-a')).toBeNull()
+      expect(await repository.findCustomerByPhone('tenant-a', '84912345678')).toBeNull()
     } finally {
       db.close()
     }

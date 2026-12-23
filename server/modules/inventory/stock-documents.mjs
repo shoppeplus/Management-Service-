@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../access-control.mjs'
 import { createInventoryStockDocumentPosting } from './stock-document-posting.mjs'
 
 export function createInventoryStockDocuments(helpers, dependencies) {
@@ -21,7 +22,7 @@ export function createInventoryStockDocuments(helpers, dependencies) {
     configuration,
     run,
   } = helpers
-  return function executeInventoryStockDocuments(actor, action, input) {
+  return async function executeInventoryStockDocuments(actor, action, input) {
     const tenantId = actor.tenantId
     if (action === 'document.create') {
       keys(input, [
@@ -41,16 +42,21 @@ export function createInventoryStockDocuments(helpers, dependencies) {
         fail('FORBIDDEN', 'Nhân viên nhập kho chỉ lập phiếu nhập/chuyển kho.', 403)
       if (actor.role === 'issuer' && !['issue', 'transfer'].includes(input.type))
         fail('FORBIDDEN', 'Nhân viên xuất kho chỉ lập phiếu xuất/chuyển kho.', 403)
-      warehouse(actor, input.warehouseId)
+      await warehouse(actor, input.warehouseId)
       if (input.type === 'transfer') {
-        if (!configuration(tenantId).multiWarehouseEnabled)
+        if (!(await configuration(tenantId)).multiWarehouseEnabled)
           fail('MULTI_WAREHOUSE_DISABLED', 'Chuyển kho chưa được bật trong cấu hình.', 409)
-        warehouse(actor, input.targetWarehouseId)
+        await warehouse(actor, input.targetWarehouseId)
         if (input.targetWarehouseId === input.warehouseId)
           fail('INVALID_INPUT', 'Kho đích phải khác kho nguồn.')
       } else if (input.targetWarehouseId) fail('INVALID_INPUT', 'Chỉ phiếu chuyển kho có kho đích.')
       if (input.supplierId) {
-        const supplier = requireRecord('suppliers', tenantId, input.supplierId, 'Nhà cung cấp')
+        const supplier = await requireRecord(
+          'suppliers',
+          tenantId,
+          input.supplierId,
+          'Nhà cung cấp',
+        )
         if (!supplier.active) fail('SUPPLIER_INACTIVE', 'Nhà cung cấp đã ngừng hoạt động.')
       }
       const returning = own(input, 'returnToStock') ? bool(input.returnToStock, 'Nhập hàng trả') : 0
@@ -66,7 +72,7 @@ export function createInventoryStockDocuments(helpers, dependencies) {
         input.type === 'receipt' &&
         !returning &&
         !actor.openingStockImport &&
-        !['owner', 'admin'].includes(actor.role)
+        !isAdminRole(actor.role)
       )
         fail(
           'PURCHASE_ORDER_REQUIRED',
@@ -74,7 +80,7 @@ export function createInventoryStockDocuments(helpers, dependencies) {
           403,
         )
       if (returning) {
-        const source = requireRecord(
+        const source = await requireRecord(
           'stock_documents',
           tenantId,
           input.sourceDocumentId,
@@ -95,7 +101,7 @@ export function createInventoryStockDocuments(helpers, dependencies) {
         fail('INVALID_INPUT', 'Phiếu cần từ 1 đến 200 dòng hàng.')
       const entityId = id()
       const number = `${{ receipt: 'PN', issue: 'PX', transfer: 'CK', adjustment: 'DC' }[input.type]}-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${entityId.slice(0, 8).toUpperCase()}`
-      run(
+      await run(
         'INSERT INTO stock_documents(id,tenant_id,number,type,warehouse_id,target_warehouse_id,supplier_id,reference,reason,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
         entityId,
         tenantId,
@@ -110,13 +116,13 @@ export function createInventoryStockDocuments(helpers, dependencies) {
         now(),
       )
       if (returning)
-        run(
+        await run(
           'UPDATE stock_documents SET return_to_stock=1 WHERE tenant_id=? AND id=?',
           tenantId,
           entityId,
         )
       if (returning)
-        run(
+        await run(
           'INSERT INTO stock_document_returns(tenant_id,document_id,source_document_id) VALUES (?,?,?)',
           tenantId,
           entityId,
@@ -137,11 +143,11 @@ export function createInventoryStockDocuments(helpers, dependencies) {
           'reservationAllocations',
           'supplierWarrantyEndsAt',
         ])
-        const product = sku(actor, line.skuId)
-        const source = location(actor, input.warehouseId, line.locationId)
+        const product = await sku(actor, line.skuId)
+        const source = await location(actor, input.warehouseId, line.locationId)
         const target =
           input.type === 'transfer'
-            ? location(actor, input.targetWarehouseId, line.targetLocationId)
+            ? await location(actor, input.targetWarehouseId, line.targetLocationId)
             : null
         const quantity = integer(
           line.quantity,
@@ -187,10 +193,11 @@ export function createInventoryStockDocuments(helpers, dependencies) {
             new Set(selected).size !== selected.length
           )
             fail('INVALID_INPUT', 'Danh sách giữ hàng không hợp lệ.')
-          allocations = selected.map((reservationId) => {
-            const held = requireRecord('reservations', tenantId, reservationId, 'Giữ hàng')
-            return { reservationId, quantity: held.quantity_remaining }
-          })
+          allocations = []
+          for (const reservationId of selected) {
+            const held = await requireRecord('reservations', tenantId, reservationId, 'Giữ hàng')
+            allocations.push({ reservationId, quantity: held.quantity_remaining })
+          }
         }
         if (!Array.isArray(allocations) || allocations.length > 100)
           fail('INVALID_INPUT', 'Danh sách phân bổ giữ hàng không hợp lệ.')
@@ -198,7 +205,12 @@ export function createInventoryStockDocuments(helpers, dependencies) {
         let allocationQuantity = 0
         for (const allocation of allocations) {
           keys(allocation, ['reservationId', 'quantity'])
-          const held = requireRecord('reservations', tenantId, allocation.reservationId, 'Giữ hàng')
+          const held = await requireRecord(
+            'reservations',
+            tenantId,
+            allocation.reservationId,
+            'Giữ hàng',
+          )
           const reservedQuantity = integer(allocation.quantity, 'Lượng giữ tiêu thụ', 1)
           if (
             allocationIds.has(held.id) ||
@@ -220,7 +232,7 @@ export function createInventoryStockDocuments(helpers, dependencies) {
         if (allocationQuantity > 0 && allocationQuantity > quantity)
           fail('INVALID_RESERVATION_ALLOCATION', 'Tổng lượng giữ tiêu thụ vượt số lượng xuất.')
         const lineId = id()
-        run(
+        await run(
           'INSERT INTO stock_document_lines(id,tenant_id,document_id,sku_id,location_id,target_location_id,quantity,unit_cost,serial_numbers_json,supplier_warranty_ends_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
           lineId,
           tenantId,
@@ -234,7 +246,7 @@ export function createInventoryStockDocuments(helpers, dependencies) {
           dateTime(line.supplierWarrantyEndsAt, 'Hạn bảo hành nhà cung cấp'),
         )
         for (const allocation of allocations)
-          run(
+          await run(
             'INSERT INTO reservation_allocations(tenant_id,document_line_id,reservation_id,quantity) VALUES (?,?,?,?)',
             tenantId,
             lineId,

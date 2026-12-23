@@ -1,5 +1,7 @@
-import { transaction } from '../../database.mjs'
-import { cleanClientKey, cleanSecret, fail, hasControls, isRecord } from './integration-helpers.mjs'
+import { hasAdminCapabilityAsync } from '../../access-control.mjs'
+import { parseAuthorization } from './credential-schema.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
+import { cleanClientKey, cleanSecret, fail, hasControls } from './integration-helpers.mjs'
 import { parseProviderName } from './schema.mjs'
 
 export function createOAuthFlows({
@@ -13,6 +15,7 @@ export function createOAuthFlows({
   vault,
   providerChecker,
 }) {
+  const asyncDb = createAsyncDatabase(db)
   const { requireAdmin } = access
   const {
     readStored,
@@ -73,24 +76,18 @@ export function createOAuthFlows({
 
   return {
     isTikTokShopOAuthReady,
-    beginOAuth(actor, provider, input) {
-      requireAdmin(actor)
+    async beginOAuth(actor, provider, payload) {
+      await requireAdmin(actor)
       if (provider === 'tiktok' && !tiktokBusinessEnabled)
         fail(404, 'INTEGRATION_DISABLED', 'Tích hợp TikTok Business đang tạm ngưng.')
       const validatedProvider = parseProviderName(providerChecker.providerName(provider))
       if (!['tiktok', 'tiktokshop'].includes(validatedProvider))
         fail(404, 'INTEGRATION_NOT_FOUND', 'Nhà cung cấp không được hỗ trợ.')
-      if (!isRecord(input)) fail(400, 'INVALID_FIELDS', 'Thông tin OAuth không hợp lệ.')
+      const input = parseAuthorization(validatedProvider, payload)
       const redirectUri = redirectUriFor(provider)
       let credentials
       let authorizationUrl
       if (provider === 'tiktok') {
-        if (
-          Object.keys(input).some(
-            (field) => !['clientKey', 'clientSecret', 'scope', 'portalMode'].includes(field),
-          )
-        )
-          fail(400, 'INVALID_FIELDS', 'TikTok OAuth có trường không được hỗ trợ.')
         const portalMode = input.portalMode === 'business_api' ? 'business_api' : 'login_kit'
         const scope =
           typeof input.scope === 'string' && input.scope.trim()
@@ -126,9 +123,7 @@ export function createOAuthFlows({
           }).toString()
         }
       } else {
-        if (Object.keys(input).some((field) => !['appKey', 'appSecret'].includes(field)))
-          fail(400, 'INVALID_FIELDS', 'TikTok Shop OAuth chỉ nhận App Key và App Secret.')
-        const existingCredentials = readStored(actor, 'tiktokshop')
+        const existingCredentials = await readStored(actor, 'tiktokshop')
         const appKey = input.appKey || existingCredentials?.appKey || defaults.tiktokshop?.appKey
         const appSecret =
           input.appSecret || existingCredentials?.appSecret || defaults.tiktokshop?.appSecret
@@ -150,7 +145,7 @@ export function createOAuthFlows({
           state: '',
         }).toString()
       }
-      const state = saveOAuthState(actor, provider, credentials)
+      const state = await saveOAuthState(actor, provider, credentials)
       authorizationUrl.searchParams.set('state', state)
       return {
         authorizationUrl: authorizationUrl.href,
@@ -166,11 +161,19 @@ export function createOAuthFlows({
       for (const name of ['state', 'code', 'error'])
         if (params.getAll(name).length > 1)
           fail(400, 'OAUTH_CALLBACK_INVALID', 'Phản hồi OAuth có tham số lặp.')
-      const { row, credentials } = consumeOAuthState(provider, params.get('state'))
-      const initiator = db
+      const { row, credentials } = await consumeOAuthState(provider, params.get('state'))
+      const initiator = await asyncDb
         .prepare('SELECT role,active FROM users WHERE id=? AND tenant_id=?')
         .get(row.user_id, row.tenant_id)
-      if (!initiator || initiator.active !== 1 || !['owner', 'admin'].includes(initiator.role))
+      if (
+        !initiator ||
+        initiator.active !== 1 ||
+        !(await hasAdminCapabilityAsync(
+          asyncDb,
+          { tenantId: row.tenant_id, userId: row.user_id, role: initiator.role },
+          'integrations.manage',
+        ))
+      )
         fail(403, 'FORBIDDEN', 'Người bắt đầu kết nối không còn quyền quản lý tích hợp.')
       if (params.get('error'))
         fail(400, 'OAUTH_DENIED', 'Bạn đã hủy hoặc TikTok từ chối yêu cầu kết nối.')
@@ -330,10 +333,10 @@ export function createOAuthFlows({
         accountName = shop.accountName
         authorizedShops = shop.shops
       }
-      transaction(db, () => {
-        storeOAuthCredentials(row.tenant_id, provider, savedCredentials, accountName)
+      await asyncDb.transaction(async (tx) => {
+        await storeOAuthCredentials(row.tenant_id, provider, savedCredentials, accountName, tx)
         if (provider === 'tiktokshop')
-          storeTikTokShopAccounts(row.tenant_id, savedCredentials, authorizedShops)
+          await storeTikTokShopAccounts(row.tenant_id, savedCredentials, authorizedShops, tx)
       })
       return {
         provider,

@@ -51,7 +51,7 @@ describe('marketplace inventory calculations', () => {
 fixtureTest(
   'staging a marketplace bootstrap posts opening stock and links the remote SKU',
   async (t) => {
-    const { db, inventory, actor, warehouse } = fixture(t)
+    const { db, inventory, actor, warehouse } = await fixture(t)
     const { createMarketplaceInventory } = await import('./service.mjs')
     const marketplace = createMarketplaceInventory(db, inventory)
     const timestamp = new Date().toISOString()
@@ -76,9 +76,9 @@ fixtureTest(
     ) VALUES(?,?,?,?,?,?)`,
     ).run(actor.tenantId, 'shop-a', 'product-a', 'external-a', 5, timestamp)
 
-    const preview = marketplace.bootstrapPreview(actor, { mergeRule: 'sum' })
+    const preview = await marketplace.bootstrapPreview(actor, { mergeRule: 'sum' })
     expect(preview.products[0]).toMatchObject({ sku: 'REMOTE-1', quantity: 5 })
-    const batch = marketplace.bootstrapStage(actor, {
+    const batch = await marketplace.bootstrapStage(actor, {
       warehouseId: warehouse,
       mergeRule: 'sum',
       products: [
@@ -94,7 +94,11 @@ fixtureTest(
     })
     expect(batch.status).toBe('pending_review')
     const { createInventoryStaging } = await import('../inventory-staging/service.mjs')
-    createInventoryStaging(db, inventory).approveBatch(actor, batch.id, 'marketplace-bootstrap-1')
+    await createInventoryStaging(db, inventory).approveBatch(
+      actor,
+      batch.id,
+      'marketplace-bootstrap-1',
+    )
 
     const mapped = db
       .prepare(
@@ -123,8 +127,8 @@ fixtureTest(
 )
 
 fixtureTest('reconciliation applies safety buffer and flags remote overselling', async (t) => {
-  const { db, inventory, actor, warehouse, sku, receipt } = fixture(t)
-  inventory.command(
+  const { db, inventory, actor, warehouse, sku, receipt } = await fixture(t)
+  await inventory.command(
     actor,
     'sku.update',
     { id: sku, category: 'Điện tử', subCategory: 'Camera & An ninh' },
@@ -153,21 +157,24 @@ fixtureTest('reconciliation applies safety buffer and flags remote overselling',
       tenant_id,shop_id,product_id,external_sku_id,remote_quantity,synced_at
     ) VALUES(?,?,?,?,?,?)`,
   ).run(actor.tenantId, 'shop-a', 'product-a', 'external-a', 10, timestamp)
-  receipt(15)
-  marketplace.updatePolicy(actor, 'shop-a', {
+  await receipt(15)
+  await marketplace.updatePolicy(actor, 'shop-a', {
     syncMode: 'warehouse_master',
     defaultWarehouseId: warehouse,
     safetyBuffer: 3,
     allocationPercent: 80,
   })
 
-  expect(marketplace.reconciliation(actor).variants[0]).toMatchObject({
+  expect((await marketplace.reconciliation(actor)).variants[0]).toMatchObject({
     internalAvailable: 15,
     remoteQuantity: 10,
     publishableStock: 9,
     driftStatus: 'OVERSOLD_RISK',
   })
-  const batch = marketplace.stageReconciliation(actor, { shopId: 'shop-a', warehouseId: warehouse })
+  const batch = await marketplace.stageReconciliation(actor, {
+    shopId: 'shop-a',
+    warehouseId: warehouse,
+  })
   expect(batch.status).toBe('pending_review')
   expect(
     db
@@ -175,7 +182,11 @@ fixtureTest('reconciliation applies safety buffer and flags remote overselling',
       .get(actor.tenantId, sku).onHand,
   ).toBe(15)
   const { createInventoryStaging } = await import('../inventory-staging/service.mjs')
-  createInventoryStaging(db, inventory).approveBatch(actor, batch.id, 'marketplace-reconcile-1')
+  await createInventoryStaging(db, inventory).approveBatch(
+    actor,
+    batch.id,
+    'marketplace-reconcile-1',
+  )
   expect(
     db
       .prepare('SELECT SUM(on_hand) AS onHand FROM balances WHERE tenant_id=? AND sku_id=?')

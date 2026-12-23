@@ -34,7 +34,7 @@ const filtersSchema = z
 export const exportQuerySchema = z
   .strictObject({
     datasets: z.array(z.enum(datasetKeys)).min(1).max(datasetKeys.length),
-    filters: filtersSchema.optional().default({}),
+    filters: filtersSchema.prefault({}),
     previewOnly: z.boolean().optional().default(false),
   })
   .refine((input) => new Set(input.datasets).size === input.datasets.length, {

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
-import { openDatabase } from './database.mjs'
+import { openDatabaseAsync } from './database.mjs'
 import { createFacebookMessenger } from './modules/facebook-messenger/service.mjs'
 import { createFacebookWebhookHandler } from './modules/facebook-messenger/webhook-handler.mjs'
 
@@ -15,7 +15,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535)
 if (!verifyToken || !appSecret)
   throw new Error('Cần cấu hình FACEBOOK_WEBHOOK_VERIFY_TOKEN và FACEBOOK_APP_SECRET.')
 
-const db = openDatabase(dbPath)
+const db = await openDatabaseAsync(dbPath)
 const facebook = createFacebookMessenger(db, { appSecret })
 const server = createServer(createFacebookWebhookHandler({ db, facebook, appSecret, verifyToken }))
 server.on('clientError', (_error, socket) => {
@@ -29,8 +29,8 @@ server.listen(port, host, () => {
 })
 
 const stop = () => {
-  server.close(() => {
-    db.close()
+  server.close(async () => {
+    await db.close()
     process.exit(0)
   })
 }

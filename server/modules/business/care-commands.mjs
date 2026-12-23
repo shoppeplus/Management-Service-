@@ -1,4 +1,3 @@
-import { transaction } from '../../database.mjs'
 import { allowed, text, fail, slaHours, ticketTransitions } from './helpers.mjs'
 
 export function createCareCommands({
@@ -6,18 +5,16 @@ export function createCareCommands({
   get,
   newId,
   stamp,
-  run,
-  audit,
   customerById,
   requireOrder,
   requireTicketScope,
   agentExists,
   now,
-  db,
+  runTransaction,
   operationsSnapshot,
 }) {
-  const createTicket = (actor, input) => {
-    requirePermission(actor, 'care.manage')
+  const createTicket = async (actor, input) => {
+    await requirePermission(actor, 'care.manage')
     allowed(input, [
       'customerId',
       'orderId',
@@ -29,7 +26,7 @@ export function createCareCommands({
       'assigneeId',
     ])
     const customerId = text(input.customerId, 'ID khách hàng', 1, 200)
-    customerById(actor, customerId)
+    await customerById(actor, customerId)
     const orderId =
       input.orderId === undefined || input.orderId === null || input.orderId === ''
         ? null
@@ -37,17 +34,17 @@ export function createCareCommands({
     const conversationId = input.conversationId ?? null
     if (
       orderId &&
-      requireOrder(actor, text(orderId, 'ID đơn hàng', 1, 200)).customer_id !== customerId
+      (await requireOrder(actor, text(orderId, 'ID đơn hàng', 1, 200))).customer_id !== customerId
     )
       fail(422, 'INVALID_INPUT', 'Đơn hàng không thuộc khách hàng được chọn.')
     if (
       conversationId &&
-      !get(
+      !(await get(
         'SELECT id FROM conversations WHERE tenant_id=? AND id=? AND customer_id=?',
         actor.tenantId,
         text(conversationId, 'ID hội thoại', 1, 200),
         customerId,
-      )
+      ))
     )
       fail(422, 'INVALID_INPUT', 'Hội thoại không thuộc khách hàng được chọn.')
     if (!['delivery', 'return', 'payment', 'product', 'other'].includes(input.category))
@@ -57,19 +54,18 @@ export function createCareCommands({
     const assigneeId = input.assigneeId ?? null
     if (assigneeId !== null && typeof assigneeId !== 'string')
       fail(422, 'INVALID_INPUT', 'Nhân viên được giao không hợp lệ.')
-    if (!agentExists(actor.tenantId, assigneeId))
+    if (!(await agentExists(actor.tenantId, assigneeId)))
       fail(422, 'INVALID_INPUT', 'Nhân viên không hoạt động hoặc không thuộc doanh nghiệp.')
-    const number =
-      (get(
-        'SELECT MAX(CAST(substr(number,4) AS INTEGER)) AS max FROM tickets WHERE tenant_id=?',
-        actor.tenantId,
-      ).max ?? 1000) + 1
     const id = newId()
-    const ticketNumber = `CS-${number}`
     const createdAt = stamp()
     const dueAt = new Date(now().getTime() + slaHours[input.priority] * 3600000).toISOString()
-    transaction(db, () => {
-      run(
+    await runTransaction(async (tx) => {
+      const maxRow = await tx.get(
+        'SELECT MAX(CAST(substr(number,4) AS INTEGER)) AS max FROM tickets WHERE tenant_id=?',
+        actor.tenantId,
+      )
+      const ticketNumber = `CS-${(maxRow.max ?? 1000) + 1}`
+      await tx.run(
         `INSERT INTO tickets(
           id,tenant_id,number,customer_id,sales_order_id,conversation_id,subject,description,
           category,status,priority,assignee_id,due_at,created_at,updated_at
@@ -89,20 +85,20 @@ export function createCareCommands({
         createdAt,
         createdAt,
       )
-      audit(actor, 'ticket.created', id, { description: `Tiếp nhận ${ticketNumber}.` })
-    })
+      await tx.audit(actor, 'ticket.created', id, { description: `Tiếp nhận ${ticketNumber}.` })
+    }, actor.tenantId)
     return operationsSnapshot(actor)
   }
-  const updateTicket = (actor, ticketId, patch) => {
-    requirePermission(actor, 'care.manage')
+  const updateTicket = async (actor, ticketId, patch) => {
+    await requirePermission(actor, 'care.manage')
     allowed(patch, ['status', 'priority', 'assigneeId', 'resolution', 'dueAt'])
-    const current = get(
+    const current = await get(
       'SELECT * FROM tickets WHERE tenant_id=? AND id=?',
       actor.tenantId,
       ticketId,
     )
     if (!current) fail(404, 'NOT_FOUND', 'Không tìm thấy yêu cầu chăm sóc.')
-    requireTicketScope(actor, current)
+    await requireTicketScope(actor, current)
     const nextStatus = patch.status ?? current.status
     if (
       patch.status !== undefined &&
@@ -113,7 +109,7 @@ export function createCareCommands({
     const priority = patch.priority ?? current.priority
     if (!Object.hasOwn(slaHours, priority)) fail(422, 'INVALID_INPUT', 'Mức ưu tiên không hợp lệ.')
     const assigneeId = patch.assigneeId === undefined ? current.assignee_id : patch.assigneeId
-    if (!agentExists(actor.tenantId, assigneeId))
+    if (!(await agentExists(actor.tenantId, assigneeId)))
       fail(422, 'INVALID_INPUT', 'Nhân viên không hoạt động hoặc không thuộc doanh nghiệp.')
     const resolution =
       patch.resolution === undefined
@@ -127,8 +123,8 @@ export function createCareCommands({
         : Number.isFinite(Date.parse(patch.dueAt))
           ? new Date(patch.dueAt).toISOString()
           : fail(422, 'INVALID_INPUT', 'Hạn xử lý không hợp lệ.')
-    transaction(db, () => {
-      run(
+    await runTransaction(async (tx) => {
+      await tx.run(
         'UPDATE tickets SET status=?,priority=?,assignee_id=?,resolution=?,due_at=?,updated_at=?,resolved_at=? WHERE tenant_id=? AND id=?',
         nextStatus,
         priority,
@@ -140,20 +136,26 @@ export function createCareCommands({
         actor.tenantId,
         ticketId,
       )
-      audit(actor, 'ticket.updated', ticketId, { description: 'Cập nhật yêu cầu chăm sóc.' })
-    })
+      await tx.audit(actor, 'ticket.updated', ticketId, {
+        description: 'Cập nhật yêu cầu chăm sóc.',
+      })
+    }, actor.tenantId)
     return operationsSnapshot(actor)
   }
-  const addTicketComment = (actor, ticketId, input) => {
-    requirePermission(actor, 'care.manage')
+  const addTicketComment = async (actor, ticketId, input) => {
+    await requirePermission(actor, 'care.manage')
     allowed(input, ['text'])
-    const ticket = get('SELECT * FROM tickets WHERE tenant_id=? AND id=?', actor.tenantId, ticketId)
+    const ticket = await get(
+      'SELECT * FROM tickets WHERE tenant_id=? AND id=?',
+      actor.tenantId,
+      ticketId,
+    )
     if (!ticket) fail(404, 'NOT_FOUND', 'Không tìm thấy yêu cầu chăm sóc.')
-    requireTicketScope(actor, ticket)
+    await requireTicketScope(actor, ticket)
     const id = newId()
     const timestamp = stamp()
-    transaction(db, () => {
-      run(
+    await runTransaction(async (tx) => {
+      await tx.run(
         'INSERT INTO ticket_comments(id,tenant_id,ticket_id,author_id,text,created_at) VALUES(?,?,?,?,?,?)',
         id,
         actor.tenantId,
@@ -162,14 +164,16 @@ export function createCareCommands({
         text(input.text, 'Ghi chú', 1, 5000),
         timestamp,
       )
-      run(
+      await tx.run(
         'UPDATE tickets SET updated_at=? WHERE tenant_id=? AND id=?',
         timestamp,
         actor.tenantId,
         ticketId,
       )
-      audit(actor, 'ticket.comment.created', id, { description: 'Thêm ghi chú nội bộ.' })
-    })
+      await tx.audit(actor, 'ticket.comment.created', id, {
+        description: 'Thêm ghi chú nội bộ.',
+      })
+    }, actor.tenantId)
     return operationsSnapshot(actor)
   }
   return { createTicket, updateTicket, addTicketComment }

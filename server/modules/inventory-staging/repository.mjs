@@ -1,8 +1,10 @@
 import { DomainError } from '../../database.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
 
 export function createInventoryStagingRepository(db, tenantId) {
-  const get = (sql, ...values) => db.prepare(sql).get(tenantId, ...values)
-  const all = (sql, ...values) => db.prepare(sql).all(tenantId, ...values)
+  const asyncDb = createAsyncDatabase(db)
+  const get = (sql, ...values) => asyncDb.prepare(sql).get(tenantId, ...values)
+  const all = (sql, ...values) => asyncDb.prepare(sql).all(tenantId, ...values)
   return {
     warehouse(id) {
       return get('SELECT * FROM warehouses WHERE tenant_id=? AND id=? AND active=1', id)
@@ -18,14 +20,13 @@ export function createInventoryStagingRepository(db, tenantId) {
     skuById(id) {
       return get('SELECT * FROM inventory_skus WHERE tenant_id=? AND id=?', id)
     },
-    balances(warehouseId, skuId) {
-      return (
-        get(
-          'SELECT COALESCE(SUM(on_hand),0) AS onHand FROM balances WHERE tenant_id=? AND warehouse_id=? AND sku_id=?',
-          warehouseId,
-          skuId,
-        )?.onHand ?? 0
+    async balances(warehouseId, skuId) {
+      const row = await get(
+        'SELECT COALESCE(SUM(on_hand),0) AS onHand FROM balances WHERE tenant_id=? AND warehouse_id=? AND sku_id=?',
+        warehouseId,
+        skuId,
       )
+      return row?.onHand ?? 0
     },
     stockLocations(warehouseId, skuId) {
       return all(
@@ -36,46 +37,51 @@ export function createInventoryStagingRepository(db, tenantId) {
         skuId,
       )
     },
-    defaultLocation(warehouseId) {
-      return get(
+    async defaultLocation(warehouseId) {
+      const row = await get(
         'SELECT id FROM locations WHERE tenant_id=? AND warehouse_id=? ORDER BY is_default DESC,id LIMIT 1',
         warehouseId,
-      )?.id
-    },
-    insertBatch(batch) {
-      db.prepare(
-        `INSERT INTO inventory_import_batches
-        (id,tenant_id,warehouse_id,file_name,import_mode,status,total_rows,valid_rows,warning_rows,note,
-        created_by,created_at) VALUES (?,?,?,?,?,'pending_review',?,?,?,?,?,?)`,
-      ).run(
-        batch.id,
-        tenantId,
-        batch.warehouseId,
-        batch.fileName,
-        batch.importMode,
-        batch.totalRows,
-        batch.validRows,
-        batch.warningRows,
-        batch.note,
-        batch.createdBy,
-        batch.createdAt,
       )
+      return row?.id
     },
-    insertRow(row) {
-      db.prepare(
-        `INSERT INTO inventory_import_batch_rows
-        (id,tenant_id,batch_id,row_number,sku,payload_json,severity,warnings_json)
-        VALUES (?,?,?,?,?,?,?,?)`,
-      ).run(
-        row.id,
-        tenantId,
-        row.batchId,
-        row.rowNumber,
-        row.sku,
-        JSON.stringify(row.payload),
-        row.severity,
-        JSON.stringify(row.warnings),
-      )
+    async insertBatch(batch) {
+      await asyncDb
+        .prepare(
+          `INSERT INTO inventory_import_batches
+          (id,tenant_id,warehouse_id,file_name,import_mode,status,total_rows,valid_rows,warning_rows,note,
+          created_by,created_at) VALUES (?,?,?,?,?,'pending_review',?,?,?,?,?,?)`,
+        )
+        .run(
+          batch.id,
+          tenantId,
+          batch.warehouseId,
+          batch.fileName,
+          batch.importMode,
+          batch.totalRows,
+          batch.validRows,
+          batch.warningRows,
+          batch.note,
+          batch.createdBy,
+          batch.createdAt,
+        )
+    },
+    async insertRow(row) {
+      await asyncDb
+        .prepare(
+          `INSERT INTO inventory_import_batch_rows
+          (id,tenant_id,batch_id,row_number,sku,payload_json,severity,warnings_json)
+          VALUES (?,?,?,?,?,?,?,?)`,
+        )
+        .run(
+          row.id,
+          tenantId,
+          row.batchId,
+          row.rowNumber,
+          row.sku,
+          JSON.stringify(row.payload),
+          row.severity,
+          JSON.stringify(row.warnings),
+        )
     },
     list() {
       return all(
@@ -93,25 +99,27 @@ export function createInventoryStagingRepository(db, tenantId) {
         id,
       )
     },
-    updateReview(id, status, reviewerId, reviewedAt, summary, reason = '') {
-      db.prepare(
-        `UPDATE inventory_import_batches SET status=?,reviewed_by=?,reviewed_at=?,
-        result_summary_json=?,rejection_reason=? WHERE tenant_id=? AND id=? AND status='pending_review'`,
-      ).run(status, reviewerId, reviewedAt, JSON.stringify(summary), reason, tenantId, id)
+    async updateReview(id, status, reviewerId, reviewedAt, summary, reason = '') {
+      await asyncDb
+        .prepare(
+          `UPDATE inventory_import_batches SET status=?,reviewed_by=?,reviewed_at=?,
+          result_summary_json=?,rejection_reason=? WHERE tenant_id=? AND id=? AND status='pending_review'`,
+        )
+        .run(status, reviewerId, reviewedAt, JSON.stringify(summary), reason, tenantId, id)
     },
-    linkMarketplaceSkus(references, skuId, userId, createdAt) {
-      const update = db.prepare(
+    async linkMarketplaceSkus(references, skuId, userId, createdAt) {
+      const update = asyncDb.prepare(
         `UPDATE tiktokshop_catalog_skus SET internal_sku_id=?
          WHERE tenant_id=? AND shop_id=? AND product_id=? AND external_sku_id=?
            AND internal_sku_id IS NULL`,
       )
-      const assign = db.prepare(
+      const assign = asyncDb.prepare(
         `INSERT INTO tiktokshop_product_assignments(
           tenant_id,shop_id,sku_id,assigned_by,created_at
         ) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,shop_id,sku_id) DO NOTHING`,
       )
       for (const reference of references) {
-        const result = update.run(
+        const result = await update.run(
           skuId,
           tenantId,
           reference.shopId,
@@ -124,7 +132,7 @@ export function createInventoryStagingRepository(db, tenantId) {
             'TIKTOK_SHOP_SKU_ALREADY_MAPPED',
             'SKU TikTok Shop đã được liên kết trong một thao tác khác.',
           )
-        assign.run(tenantId, reference.shopId, skuId, userId, createdAt)
+        await assign.run(tenantId, reference.shopId, skuId, userId, createdAt)
       }
     },
   }

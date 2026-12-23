@@ -13,6 +13,10 @@ export const adminConnectionSettingsSchema = z
       .array(z.string().trim().min(1).max(120))
       .max(50)
       .refine(uniqueStrings, 'Danh mục không được lặp lại.'),
+    confirmedRemoval: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     leaderIds: z.array(id).max(100).refine(uniqueStrings, 'Lead không được lặp lại.'),
   })
   .strict()

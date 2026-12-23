@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
-import { transaction } from '../../database.mjs'
+import { recordExpiryAsync } from '../notifications/service.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
 import {
   cleanClientKey,
   fail,
@@ -8,67 +9,70 @@ import {
   safeAccountName,
 } from './integration-helpers.mjs'
 
-export function createCryptoVault(
-  db,
-  { encryptionKey, defaults, now, requireAdmin, shopCategories },
-) {
-  const key = keyFromBase64(encryptionKey)
-  const getRow = db.prepare(
+const SQL = {
+  getRow:
     'SELECT ciphertext,nonce,auth_tag,account_name FROM integration_credentials WHERE tenant_id=? AND provider=?',
-  )
-  const upsert = db.prepare(
-    `INSERT INTO integration_credentials(tenant_id,provider,ciphertext,nonce,auth_tag,account_name,created_at,updated_at)
+  upsertRow: `INSERT INTO integration_credentials(tenant_id,provider,ciphertext,nonce,auth_tag,account_name,created_at,updated_at)
      VALUES(?,?,?,?,?,?,?,?)
      ON CONFLICT(tenant_id,provider) DO UPDATE SET
        ciphertext=excluded.ciphertext,nonce=excluded.nonce,auth_tag=excluded.auth_tag,
-       account_name=excluded.account_name,
-       updated_at=excluded.updated_at`,
-  )
-  const removeRow = db.prepare(
-    'DELETE FROM integration_credentials WHERE tenant_id=? AND provider=?',
-  )
-  const getTikTokShopAccount = db.prepare(
-    'SELECT * FROM tiktokshop_accounts WHERE tenant_id=? AND shop_id=?',
-  )
-  const listTikTokShopAccountRows = db.prepare(
+       account_name=excluded.account_name,updated_at=excluded.updated_at`,
+  removeRow: 'DELETE FROM integration_credentials WHERE tenant_id=? AND provider=?',
+  getShop: 'SELECT * FROM tiktokshop_accounts WHERE tenant_id=? AND shop_id=?',
+  findOtherTenantShop:
+    'SELECT tenant_id FROM tiktokshop_accounts WHERE shop_id=? AND tenant_id<>? LIMIT 1',
+  listShops:
     'SELECT shop_id,account_name FROM tiktokshop_accounts WHERE tenant_id=? ORDER BY account_name,shop_id',
-  )
-  const upsertTikTokShopAccount = db.prepare(
-    `INSERT INTO tiktokshop_accounts(
+  upsertShop: `INSERT INTO tiktokshop_accounts(
       tenant_id,shop_id,ciphertext,nonce,auth_tag,account_name,created_at,updated_at
     ) VALUES(?,?,?,?,?,?,?,?)
     ON CONFLICT(tenant_id,shop_id) DO UPDATE SET
       ciphertext=excluded.ciphertext,nonce=excluded.nonce,auth_tag=excluded.auth_tag,
       account_name=excluded.account_name,updated_at=excluded.updated_at`,
-  )
-  const upsertTikTokShopRegistry = db.prepare(
-    `INSERT INTO tiktokshop_shop_registry(
+  upsertRegistry: `INSERT INTO tiktokshop_shop_registry(
       tenant_id,shop_id,shop_name,first_connected_at,last_connected_at
     ) VALUES(?,?,?,?,?)
     ON CONFLICT(tenant_id,shop_id) DO UPDATE SET
       shop_name=excluded.shop_name,last_connected_at=excluded.last_connected_at`,
-  )
-  const deleteTikTokShopAccount = db.prepare(
-    'DELETE FROM tiktokshop_accounts WHERE tenant_id=? AND shop_id=?',
-  )
-  const insertOAuthState = db.prepare(
-    `INSERT INTO tiktok_oauth_states(
+  insertOAuthState: `INSERT INTO tiktok_oauth_states(
       state_hash,tenant_id,user_id,provider,ciphertext,nonce,auth_tag,expires_at,created_at
     ) VALUES(?,?,?,?,?,?,?,?,?)`,
-  )
-  const getOAuthState = db.prepare(
-    'SELECT * FROM tiktok_oauth_states WHERE state_hash=? AND provider=?',
-  )
-  const removeOAuthState = db.prepare('DELETE FROM tiktok_oauth_states WHERE state_hash=?')
+  getOAuthState: 'SELECT * FROM tiktok_oauth_states WHERE state_hash=? AND provider=?',
+  removeOAuthState: 'DELETE FROM tiktok_oauth_states WHERE state_hash=?',
+}
 
-  const readStored = (actor, provider) => {
-    const row = getRow.get(actor.tenantId, provider)
-    if (!row) return null
+export function createCryptoVault(
+  db,
+  { encryptionKey, defaults, now, requireAdmin, shopCategories },
+) {
+  const asyncDb = createAsyncDatabase(db)
+  const key = keyFromBase64(encryptionKey)
+  const getRow = asyncDb.prepare(SQL.getRow)
+  const upsert = asyncDb.prepare(SQL.upsertRow)
+  const removeRow = asyncDb.prepare(SQL.removeRow)
+  const getTikTokShopAccount = asyncDb.prepare(SQL.getShop)
+  const listTikTokShopAccountRows = asyncDb.prepare(SQL.listShops)
+  const upsertTikTokShopAccount = asyncDb.prepare(SQL.upsertShop)
+  const upsertTikTokShopRegistry = asyncDb.prepare(SQL.upsertRegistry)
+  const insertOAuthState = asyncDb.prepare(SQL.insertOAuthState)
+  const getOAuthState = asyncDb.prepare(SQL.getOAuthState)
+  const removeOAuthState = asyncDb.prepare(SQL.removeOAuthState)
+
+  // Call inside the disconnect transaction. The shop registry and sales history stay intact.
+  const unlinkShops = async (tenantId, shopId, executor = asyncDb) => {
+    const filter = shopId === null ? 'tenant_id=?' : 'tenant_id=? AND shop_id=?'
+    const keys = shopId === null ? [tenantId] : [tenantId, shopId]
+    await executor.prepare('DELETE FROM tiktokshop_user_assignments WHERE ' + filter).run(...keys)
+    await executor.prepare('DELETE FROM tiktokshop_account_categories WHERE ' + filter).run(...keys)
+    await executor.prepare('DELETE FROM tiktokshop_accounts WHERE ' + filter).run(...keys)
+  }
+
+  const decryptJson = (row, aad, errorCode, errorMessage) => {
     if (!key)
       fail(503, 'INTEGRATION_STORAGE_NOT_CONFIGURED', 'Máy chủ chưa cấu hình khóa mã hóa tích hợp.')
     try {
       const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(row.nonce, 'base64'))
-      decipher.setAAD(Buffer.from(`${actor.tenantId}:${provider}`))
+      decipher.setAAD(Buffer.from(aad))
       decipher.setAuthTag(Buffer.from(row.auth_tag, 'base64'))
       const plaintext = Buffer.concat([
         decipher.update(Buffer.from(row.ciphertext, 'base64')),
@@ -78,11 +82,22 @@ export function createCryptoVault(
       if (!isRecord(credentials)) throw new Error('Invalid credentials payload')
       return credentials
     } catch {
-      fail(500, 'INTEGRATION_CREDENTIALS_UNREADABLE', 'Không thể giải mã cấu hình tích hợp đã lưu.')
+      fail(500, errorCode, errorMessage)
     }
   }
-  const credentialsFor = (actor, provider) =>
-    readStored(actor, provider) ?? defaults[provider] ?? {}
+
+  const readStored = async (actor, provider, executor = asyncDb) => {
+    const row = await executor.prepare(SQL.getRow).get(actor.tenantId, provider)
+    if (!row) return null
+    return decryptJson(
+      row,
+      `${actor.tenantId}:${provider}`,
+      'INTEGRATION_CREDENTIALS_UNREADABLE',
+      'Không thể giải mã cấu hình tích hợp đã lưu.',
+    )
+  }
+  const credentialsFor = async (actor, provider) =>
+    (await readStored(actor, provider)) ?? defaults[provider] ?? {}
 
   const encryptWithAad = (aad, value) => {
     if (!key)
@@ -105,31 +120,28 @@ export function createCryptoVault(
   const encrypt = (tenantId, provider, credentials) =>
     encryptWithAad(`${tenantId}:${provider}`, credentials)
 
-  const readTikTokShopAccountCredentials = (row) => {
-    if (!key)
-      fail(503, 'INTEGRATION_STORAGE_NOT_CONFIGURED', 'Máy chủ chưa cấu hình khóa mã hóa tích hợp.')
-    try {
-      const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(row.nonce, 'base64'))
-      decipher.setAAD(Buffer.from(`${row.tenant_id}:tiktokshop:${row.shop_id}`))
-      decipher.setAuthTag(Buffer.from(row.auth_tag, 'base64'))
-      const plaintext = Buffer.concat([
-        decipher.update(Buffer.from(row.ciphertext, 'base64')),
-        decipher.final(),
-      ]).toString('utf8')
-      const credentials = JSON.parse(plaintext)
-      if (!isRecord(credentials)) throw new Error('Invalid TikTok Shop credentials')
-      return credentials
-    } catch {
-      fail(
-        500,
-        'INTEGRATION_CREDENTIALS_UNREADABLE',
-        'Không thể giải mã cấu hình TikTok Shop đã lưu.',
-      )
-    }
-  }
+  const readTikTokShopAccountCredentials = (row) =>
+    decryptJson(
+      row,
+      `${row.tenant_id}:tiktokshop:${row.shop_id}`,
+      'INTEGRATION_CREDENTIALS_UNREADABLE',
+      'Không thể giải mã cấu hình TikTok Shop đã lưu.',
+    )
 
-  const storeTikTokShopAccounts = (tenantId, credentials, accounts) => {
+  const storeTikTokShopAccounts = async (tenantId, credentials, accounts, executor = asyncDb) => {
+    const findOther = executor.prepare(SQL.findOtherTenantShop)
+    for (const account of accounts) {
+      if (await findOther.get(account.shopId, tenantId)) {
+        fail(
+          409,
+          'TIKTOK_SHOP_CONFLICT',
+          'TikTok Shop đã được liên kết với doanh nghiệp khác. Cần đối soát quyền sở hữu.',
+        )
+      }
+    }
     const timestamp = now().toISOString()
+    const upsertReg = executor.prepare(SQL.upsertRegistry)
+    const upsertAcc = executor.prepare(SQL.upsertShop)
     for (const account of accounts) {
       const accountCredentials = {
         ...credentials,
@@ -140,14 +152,8 @@ export function createCryptoVault(
         `${tenantId}:tiktokshop:${account.shopId}`,
         accountCredentials,
       )
-      upsertTikTokShopRegistry.run(
-        tenantId,
-        account.shopId,
-        account.accountName,
-        timestamp,
-        timestamp,
-      )
-      upsertTikTokShopAccount.run(
+      await upsertReg.run(tenantId, account.shopId, account.accountName, timestamp, timestamp)
+      await upsertAcc.run(
         tenantId,
         account.shopId,
         encrypted.ciphertext,
@@ -157,13 +163,20 @@ export function createCryptoVault(
         timestamp,
         timestamp,
       )
+      await recordExpiryAsync(
+        executor,
+        tenantId,
+        'tiktok',
+        account.shopId,
+        credentials.accessTokenExpiresAt,
+      )
     }
   }
 
-  const migrateLegacyTikTokShopAccount = (actor) => {
-    const legacyRow = getRow.get(actor.tenantId, 'tiktokshop')
+  const migrateLegacyTikTokShopAccount = async (actor) => {
+    const legacyRow = await getRow.get(actor.tenantId, 'tiktokshop')
     if (!legacyRow) return
-    const legacyCredentials = readStored(actor, 'tiktokshop')
+    const legacyCredentials = await readStored(actor, 'tiktokshop')
     const shopId =
       legacyCredentials?.shopId ||
       (typeof legacyCredentials?.shopCipher === 'string' && legacyCredentials.shopCipher
@@ -173,40 +186,34 @@ export function createCryptoVault(
             .slice(0, 32)}`
         : '')
     if (!shopId) return
-    if (getTikTokShopAccount.get(actor.tenantId, shopId)) return
+    if (await getTikTokShopAccount.get(actor.tenantId, shopId)) return
     const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
     const shopCipher = cleanClientKey(legacyCredentials.shopCipher, 'TikTok Shop cipher')
-    transaction(db, () =>
-      storeTikTokShopAccounts(actor.tenantId, legacyCredentials, [
-        {
-          shopId: cleanShopId,
-          shopCipher,
-          accountName: safeAccountName(legacyRow.account_name, `TikTok Shop ${cleanShopId}`),
-        },
-      ]),
+    await asyncDb.transaction(async (tx) => {
+      await storeTikTokShopAccounts(
+        actor.tenantId,
+        legacyCredentials,
+        [
+          {
+            shopId: cleanShopId,
+            shopCipher,
+            accountName: safeAccountName(legacyRow.account_name, `TikTok Shop ${cleanShopId}`),
+          },
+        ],
+        tx,
+      )
+    })
+  }
+
+  const readOAuthCredentials = (row) =>
+    decryptJson(
+      row,
+      `${row.tenant_id}:oauth:${row.provider}:${row.state_hash}`,
+      'OAUTH_STATE_UNREADABLE',
+      'Không thể xác minh yêu cầu OAuth đã bắt đầu.',
     )
-  }
 
-  const readOAuthCredentials = (row) => {
-    if (!key)
-      fail(503, 'INTEGRATION_STORAGE_NOT_CONFIGURED', 'Máy chủ chưa cấu hình khóa mã hóa tích hợp.')
-    try {
-      const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(row.nonce, 'base64'))
-      decipher.setAAD(Buffer.from(`${row.tenant_id}:oauth:${row.provider}:${row.state_hash}`))
-      decipher.setAuthTag(Buffer.from(row.auth_tag, 'base64'))
-      const plaintext = Buffer.concat([
-        decipher.update(Buffer.from(row.ciphertext, 'base64')),
-        decipher.final(),
-      ]).toString('utf8')
-      const credentials = JSON.parse(plaintext)
-      if (!isRecord(credentials)) throw new Error('Invalid OAuth credentials')
-      return credentials
-    } catch {
-      fail(500, 'OAUTH_STATE_UNREADABLE', 'Không thể xác minh yêu cầu OAuth đã bắt đầu.')
-    }
-  }
-
-  const saveOAuthState = (actor, provider, credentials) => {
+  const saveOAuthState = async (actor, provider, credentials) => {
     const state = randomBytes(32).toString('base64url')
     const stateHash = createHash('sha256').update(state).digest('hex')
     const encrypted = encryptWithAad(
@@ -214,8 +221,10 @@ export function createCryptoVault(
       credentials,
     )
     const createdAt = now()
-    db.prepare('DELETE FROM tiktok_oauth_states WHERE expires_at<=?').run(createdAt.toISOString())
-    insertOAuthState.run(
+    await asyncDb
+      .prepare('DELETE FROM tiktok_oauth_states WHERE expires_at<=?')
+      .run(createdAt.toISOString())
+    await insertOAuthState.run(
       stateHash,
       actor.tenantId,
       actor.userId,
@@ -229,13 +238,13 @@ export function createCryptoVault(
     return state
   }
 
-  const consumeOAuthState = (provider, state) => {
+  const consumeOAuthState = async (provider, state) => {
     if (typeof state !== 'string' || !/^[A-Za-z0-9_-]{40,60}$/.test(state))
       fail(400, 'OAUTH_STATE_INVALID', 'Yêu cầu OAuth không hợp lệ hoặc đã hết hạn.')
     const stateHash = createHash('sha256').update(state).digest('hex')
-    const row = transaction(db, () => {
-      const found = getOAuthState.get(stateHash, provider)
-      if (found) removeOAuthState.run(stateHash)
+    const row = await asyncDb.transaction(async (tx) => {
+      const found = await tx.prepare(SQL.getOAuthState).get(stateHash, provider)
+      if (found) await tx.prepare(SQL.removeOAuthState).run(stateHash)
       return found
     })
     if (!row || row.expires_at <= now().toISOString())
@@ -252,69 +261,81 @@ export function createCryptoVault(
     }
   }
 
-  const storeOAuthCredentials = (tenantId, provider, credentials, accountName) => {
+  const storeOAuthCredentials = async (
+    tenantId,
+    provider,
+    credentials,
+    accountName,
+    executor = asyncDb,
+  ) => {
     const encrypted = encrypt(tenantId, provider, credentials)
     const timestamp = now().toISOString()
-    upsert.run(
-      tenantId,
-      provider,
-      encrypted.ciphertext,
-      encrypted.nonce,
-      encrypted.authTag,
-      accountName,
-      timestamp,
-      timestamp,
+    await executor
+      .prepare(SQL.upsertRow)
+      .run(
+        tenantId,
+        provider,
+        encrypted.ciphertext,
+        encrypted.nonce,
+        encrypted.authTag,
+        accountName,
+        timestamp,
+        timestamp,
+      )
+  }
+
+  const formatAccounts = async (tenantId) => {
+    const rows = await listTikTokShopAccountRows.all(tenantId)
+    return Promise.all(
+      rows.map(async (row) => ({
+        shopId: row.shop_id,
+        accountName: row.account_name,
+        connected: true,
+        categories: await shopCategories(tenantId, row.shop_id),
+      })),
     )
   }
 
   const shopAccountOperations = {
-    listTikTokShopAccounts(actor) {
-      requireAdmin(actor)
-      migrateLegacyTikTokShopAccount(actor)
-      return listTikTokShopAccountRows.all(actor.tenantId).map((row) => ({
-        shopId: row.shop_id,
-        accountName: row.account_name,
-        connected: true,
-        categories: shopCategories(actor.tenantId, row.shop_id),
-      }))
+    async listTikTokShopAccounts(actor) {
+      await requireAdmin(actor)
+      await migrateLegacyTikTokShopAccount(actor)
+      return formatAccounts(actor.tenantId)
     },
-    removeTikTokShopAccount(actor, shopId) {
-      requireAdmin(actor)
+    async removeTikTokShopAccount(actor, shopId) {
+      await requireAdmin(actor)
       const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
-      const row = getTikTokShopAccount.get(actor.tenantId, cleanShopId)
-      if (!row) fail(404, 'TIKTOK_SHOP_NOT_FOUND', 'Không tìm thấy TikTok Shop đã kết nối.')
-      const removedCredentials = readTikTokShopAccountCredentials(row)
-      transaction(db, () => {
-        deleteTikTokShopAccount.run(actor.tenantId, cleanShopId)
-        const defaultCredentials = readStored(actor, 'tiktokshop')
+      await asyncDb.transaction(async (tx) => {
+        const row = await tx.prepare(SQL.getShop).get(actor.tenantId, cleanShopId)
+        if (!row) fail(404, 'TIKTOK_SHOP_NOT_FOUND', 'Không tìm thấy TikTok Shop đã kết nối.')
+        const removedCredentials = readTikTokShopAccountCredentials(row)
+        await unlinkShops(actor.tenantId, cleanShopId, tx)
+        const defaultCredentials = await readStored(actor, 'tiktokshop', tx)
         if (defaultCredentials?.shopCipher === removedCredentials.shopCipher) {
-          const next = db
+          const next = await tx
             .prepare(
               'SELECT * FROM tiktokshop_accounts WHERE tenant_id=? ORDER BY account_name,shop_id LIMIT 1',
             )
             .get(actor.tenantId)
           if (next) {
-            storeOAuthCredentials(
+            await storeOAuthCredentials(
               actor.tenantId,
               'tiktokshop',
               readTikTokShopAccountCredentials(next),
               next.account_name,
+              tx,
             )
           } else {
-            removeRow.run(actor.tenantId, 'tiktokshop')
+            await tx.prepare(SQL.removeRow).run(actor.tenantId, 'tiktokshop')
           }
         }
       })
-      return listTikTokShopAccountRows.all(actor.tenantId).map((account) => ({
-        shopId: account.shop_id,
-        accountName: account.account_name,
-        connected: true,
-        categories: shopCategories(actor.tenantId, account.shop_id),
-      }))
+      return formatAccounts(actor.tenantId)
     },
   }
   return {
     key,
+    sql: SQL,
     getRow,
     upsert,
     removeRow,
@@ -322,7 +343,7 @@ export function createCryptoVault(
     listTikTokShopAccountRows,
     upsertTikTokShopAccount,
     upsertTikTokShopRegistry,
-    deleteTikTokShopAccount,
+    unlinkShops,
     insertOAuthState,
     getOAuthState,
     removeOAuthState,

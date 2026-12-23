@@ -1,9 +1,15 @@
 import { DomainError } from '../../database.mjs'
-import { categoryAliases, normalizeCategory, tenantCategories } from '../../lib/category-scope.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
+import {
+  categoryAliases,
+  normalizeCategory,
+  tenantCategoriesAsync,
+} from '../../lib/category-scope.mjs'
 import { defaultCategories } from '../../lib/default-product-categories.mjs'
 
-export function checkSkuCategory(db, tenantId, sku) {
-  const rows = tenantCategories(db, tenantId)
+export async function checkSkuCategory(db, tenantId, sku) {
+  const asyncDb = createAsyncDatabase(db)
+  const rows = await tenantCategoriesAsync(asyncDb, tenantId)
   const categories = rows.length ? rows : defaultCategories
   const lookup = (value) =>
     categories.find((row) => categoryAliases(row).includes(normalizeCategory(value)))
@@ -18,11 +24,12 @@ export function checkSkuCategory(db, tenantId, sku) {
     throw new DomainError(422, 'INVALID_CATEGORY', 'Danh mục con không thuộc ngành hàng đã chọn.')
 }
 
-export function checkFulfillmentChange(db, tenantId, sku, mode) {
+export async function checkFulfillmentChange(db, tenantId, sku, mode) {
   if (mode === sku.fulfillment_mode) return
   if (sku.fulfillment_mode !== 'bundle' && mode !== 'bundle') return
+  const asyncDb = createAsyncDatabase(db)
   const column = mode === 'bundle' ? 'component_sku_id' : 'bundle_sku_id'
-  const linked = db
+  const linked = await asyncDb
     .prepare(`SELECT 1 FROM sku_bundle_components WHERE tenant_id = ? AND ${column} = ? LIMIT 1`)
     .get(tenantId, sku.id)
   if (linked)

@@ -72,11 +72,11 @@ function createImportFixture({ failOrder } = {}) {
 }
 
 describe('TikTok Shop order import', () => {
-  it('creates idempotent internal drafts and reports unmapped and inactive orders', () => {
+  it('creates idempotent internal drafts and reports unmapped and inactive orders', async () => {
     const { repository, business } = createImportFixture()
     const input = { repository, business, actor, synced, warehouseId: 'warehouse-a' }
 
-    const first = importTikTokShopOrders(input)
+    const first = await importTikTokShopOrders(input)
     expect(first).toMatchObject({
       importedCount: 1,
       alreadyImportedCount: 0,
@@ -97,18 +97,18 @@ describe('TikTok Shop order import', () => {
       }),
     )
 
-    const second = importTikTokShopOrders(input)
+    const second = await importTikTokShopOrders(input)
     expect(second.alreadyImportedCount).toBe(1)
     expect(second.importedCount).toBe(0)
     expect(business.createOrder).toHaveBeenCalledTimes(1)
   })
 
-  it('does not convert server failures into skipped-order results', () => {
+  it('does not convert server failures into skipped-order results', async () => {
     const { repository, business } = createImportFixture({
       failOrder: Object.assign(new Error('database unavailable'), { status: 500 }),
     })
 
-    expect(() =>
+    await expect(
       importTikTokShopOrders({
         repository,
         business,
@@ -116,14 +116,14 @@ describe('TikTok Shop order import', () => {
         synced: { ...synced, orders: [synced.orders[0]] },
         warehouseId: 'warehouse-a',
       }),
-    ).toThrow('database unavailable')
+    ).rejects.toThrow('database unavailable')
   })
 
-  it('rejects a warehouse outside the active tenant warehouses', () => {
+  it('rejects a warehouse outside the active tenant warehouses', async () => {
     const { repository, business } = createImportFixture()
     repository.findActiveWarehouse.mockReturnValue(null)
 
-    expect(() =>
+    await expect(
       importTikTokShopOrders({
         repository,
         business,
@@ -131,7 +131,7 @@ describe('TikTok Shop order import', () => {
         synced,
         warehouseId: 'foreign-warehouse',
       }),
-    ).toThrow('Kho đã chọn không tồn tại hoặc đã ngừng.')
+    ).rejects.toThrow('Kho đã chọn không tồn tại hoặc đã ngừng.')
     expect(business.createOrder).not.toHaveBeenCalled()
   })
 })

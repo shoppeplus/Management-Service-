@@ -1,27 +1,26 @@
-import { transaction } from '../../database.mjs'
 import { avatarColors, allowed } from './helpers.mjs'
 
 export function createCustomerCommands({
   requirePermission,
   newId,
   stamp,
-  run,
-  audit,
-  get,
   customerInput,
   assertCustomerUnique,
   customerView,
   customerById,
-  db,
+  runTransaction,
 }) {
-  const createCustomer = (actor, input) => {
-    requirePermission(actor, 'customers.manage')
+  const createCustomer = async (actor, input) => {
+    await requirePermission(actor, 'customers.manage')
     const values = customerInput(input)
-    assertCustomerUnique(actor.tenantId, values)
+    await assertCustomerUnique(actor.tenantId, values)
     const id = newId()
     const createdAt = stamp()
-    transaction(db, () => {
-      run(
+    await runTransaction(async (tx) => {
+      const count = (
+        await tx.get('SELECT COUNT(*) AS count FROM customers WHERE tenant_id=?', actor.tenantId)
+      ).count
+      await tx.run(
         `INSERT INTO customers(
           id,tenant_id,name,phone,phone_normalized,email,company,membership,location,
           avatar_color,created_at,updated_at
@@ -35,26 +34,24 @@ export function createCustomerCommands({
         values.company,
         values.membership,
         values.location,
-        avatarColors[customersCount(actor.tenantId) % avatarColors.length],
+        avatarColors[count % avatarColors.length],
         createdAt,
         createdAt,
       )
-      run(
+      await tx.run(
         "INSERT INTO customer_profiles(tenant_id,customer_id,status,source,created_at,updated_at) VALUES(?,?,'lead','manual',?,?)",
         actor.tenantId,
         id,
         createdAt,
         createdAt,
       )
-      audit(actor, 'customer.created', id, { description: 'Tạo hồ sơ khách hàng.' })
-    })
-    return customerView(customerById(actor, id))
+      await tx.audit(actor, 'customer.created', id, { description: 'Tạo hồ sơ khách hàng.' })
+    }, actor.tenantId)
+    return customerView(await customerById(actor, id))
   }
-  const customersCount = (tenantId) =>
-    get('SELECT COUNT(*) AS count FROM customers WHERE tenant_id=?', tenantId).count
-  const updateCustomer = (actor, id, patch) => {
-    requirePermission(actor, 'customers.manage')
-    const current = customerById(actor, id)
+  const updateCustomer = async (actor, id, patch) => {
+    await requirePermission(actor, 'customers.manage')
+    const current = await customerById(actor, id)
     allowed(patch, ['name', 'phone', 'email', 'company', 'membership', 'location'])
     const values = customerInput({
       name: patch.name ?? current.name,
@@ -64,9 +61,9 @@ export function createCustomerCommands({
       membership: patch.membership ?? current.membership,
       location: patch.location ?? current.location,
     })
-    assertCustomerUnique(actor.tenantId, values, id)
-    transaction(db, () => {
-      run(
+    await assertCustomerUnique(actor.tenantId, values, id)
+    await runTransaction(async (tx) => {
+      await tx.run(
         `UPDATE customers SET name=?,phone=?,phone_normalized=?,email=?,company=?,
           membership=?,location=?,updated_at=? WHERE tenant_id=? AND id=?`,
         values.name,
@@ -80,9 +77,11 @@ export function createCustomerCommands({
         actor.tenantId,
         id,
       )
-      audit(actor, 'customer.updated', id, { description: 'Cập nhật thông tin khách hàng.' })
-    })
-    return customerView(customerById(actor, id))
+      await tx.audit(actor, 'customer.updated', id, {
+        description: 'Cập nhật thông tin khách hàng.',
+      })
+    }, actor.tenantId)
+    return customerView(await customerById(actor, id))
   }
   return { createCustomer, updateCustomer }
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { transaction } from '../../database.mjs'
-import { matchesProductScope, tenantProductCategories } from '../../lib/category-scope.mjs'
+import { isAdminRole } from '../../access-control.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
+import { matchesProductScope, tenantProductCategoriesAsync } from '../../lib/category-scope.mjs'
 import {
   cleanClientKey,
   fail,
@@ -9,7 +10,11 @@ import {
   normalizeCategory,
 } from './integration-helpers.mjs'
 
+const AUDIT_SQL = `INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at)
+  VALUES(?,?,?,?,?,?,?)`
+
 export function createTikTokShopAssignments({ db, now, access, vault, getTikTokShopCatalog }) {
+  const asyncDb = createAsyncDatabase(db)
   const {
     requireAdmin,
     requireShopAssignmentAccess,
@@ -19,11 +24,24 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
     requireAssignableUser,
   } = access
   const { listTikTokShopAccountRows, migrateLegacyTikTokShopAccount } = vault
+  const recordAudit = (tx, actor, action, entityId, details, timestamp) =>
+    tx
+      .prepare(AUDIT_SQL)
+      .run(
+        randomUUID(),
+        actor.tenantId,
+        actor.userId,
+        action,
+        entityId,
+        JSON.stringify(details),
+        timestamp,
+      )
+
   const assignmentOperations = {
-    setTikTokShopProducts(actor, shopId, input) {
-      requireAdmin(actor)
+    async setTikTokShopProducts(actor, shopId, input) {
+      await requireAdmin(actor)
       const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
-      requireShopExists(actor.tenantId, cleanShopId)
+      await requireShopExists(actor.tenantId, cleanShopId)
       if (
         !isRecord(input) ||
         Object.keys(input).some((key) => key !== 'productIds') ||
@@ -35,7 +53,7 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
       if (new Set(productIds).size !== productIds.length)
         fail(422, 'DUPLICATE_PRODUCT', 'Danh sách sản phẩm TikTok Shop không được lặp.')
       const products = productIds.length
-        ? db
+        ? await asyncDb
             .prepare(
               `SELECT id,category,sub_category FROM inventory_skus
                WHERE tenant_id=? AND active=1 AND price_known=1
@@ -45,10 +63,10 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
         : []
       if (products.length !== productIds.length)
         fail(422, 'INVALID_PRODUCT', 'Sản phẩm không tồn tại, chưa có giá hoặc đã ngừng hoạt động.')
-      const categories = tenantProductCategories(
-        db,
+      const categories = await tenantProductCategoriesAsync(
+        asyncDb,
         actor.tenantId,
-        shopCategories(actor.tenantId, cleanShopId),
+        await shopCategories(actor.tenantId, cleanShopId),
       )
       if (products.some((product) => !matchesProductScope(product, categories)))
         fail(
@@ -57,36 +75,32 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
           'Sản phẩm phải thuộc một danh mục đã gắn cho TikTok Shop.',
         )
       const timestamp = now().toISOString()
-      transaction(db, () => {
-        db.prepare(
-          'DELETE FROM tiktokshop_product_assignments WHERE tenant_id=? AND shop_id=?',
-        ).run(actor.tenantId, cleanShopId)
-        const insert = db.prepare(
+      await asyncDb.transaction(async (tx) => {
+        await tx
+          .prepare('DELETE FROM tiktokshop_product_assignments WHERE tenant_id=? AND shop_id=?')
+          .run(actor.tenantId, cleanShopId)
+        const insert = tx.prepare(
           `INSERT INTO tiktokshop_product_assignments(
             tenant_id,shop_id,sku_id,assigned_by,created_at
           ) VALUES(?,?,?,?,?)`,
         )
         for (const productId of productIds)
-          insert.run(actor.tenantId, cleanShopId, productId, actor.userId, timestamp)
-        db.prepare(
-          `INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at)
-          VALUES(?,?,?,?,?,?,?)`,
-        ).run(
-          randomUUID(),
-          actor.tenantId,
-          actor.userId,
+          await insert.run(actor.tenantId, cleanShopId, productId, actor.userId, timestamp)
+        await recordAudit(
+          tx,
+          actor,
           'tiktokshop.products.update',
           cleanShopId,
-          JSON.stringify({ productIds }),
+          { productIds },
           timestamp,
         )
       })
       return { shopId: cleanShopId, productIds }
     },
-    setTikTokShopCatalogMappings(actor, shopId, input) {
-      requireAdmin(actor)
+    async setTikTokShopCatalogMappings(actor, shopId, input) {
+      await requireAdmin(actor)
       const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
-      requireShopExists(actor.tenantId, cleanShopId)
+      await requireShopExists(actor.tenantId, cleanShopId)
       if (
         !isRecord(input) ||
         Object.keys(input).some((key) => key !== 'mappings') ||
@@ -113,10 +127,10 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
       })
       const externalKeys = new Set()
       const internalIds = new Set()
-      const categories = tenantProductCategories(
-        db,
+      const categories = await tenantProductCategoriesAsync(
+        asyncDb,
         actor.tenantId,
-        shopCategories(actor.tenantId, cleanShopId),
+        await shopCategories(actor.tenantId, cleanShopId),
       )
       for (const mapping of mappings) {
         const externalKey = `${mapping.productId}:${mapping.externalSkuId}`
@@ -126,19 +140,19 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
       }
       for (const mapping of mappings) {
         if (
-          !db
+          !(await asyncDb
             .prepare(
               `SELECT 1 FROM tiktokshop_catalog_skus
              WHERE tenant_id=? AND shop_id=? AND product_id=? AND external_sku_id=?`,
             )
-            .get(actor.tenantId, cleanShopId, mapping.productId, mapping.externalSkuId)
+            .get(actor.tenantId, cleanShopId, mapping.productId, mapping.externalSkuId))
         )
           fail(404, 'TIKTOK_SHOP_SKU_NOT_FOUND', 'Không tìm thấy SKU đã đồng bộ từ TikTok Shop.')
         if (mapping.internalSkuId) {
           if (internalIds.has(mapping.internalSkuId))
             fail(422, 'DUPLICATE_MAPPING', 'Mỗi SKU nội bộ chỉ được map một lần cho mỗi Shop.')
           internalIds.add(mapping.internalSkuId)
-          const conflictingMapping = db
+          const conflictingMapping = await asyncDb
             .prepare(
               `SELECT product_id,external_sku_id FROM tiktokshop_catalog_skus
                WHERE tenant_id=? AND shop_id=? AND internal_sku_id=?
@@ -162,7 +176,7 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
               'SKU_ALREADY_MAPPED',
               'SKU nội bộ đã được liên kết với một biến thể TikTok Shop khác.',
             )
-          const product = db
+          const product = await asyncDb
             .prepare(
               `SELECT id,category,sub_category FROM inventory_skus
                WHERE tenant_id=? AND id=? AND active=1 AND price_known=1`,
@@ -177,20 +191,26 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
         }
       }
       const timestamp = now().toISOString()
-      transaction(db, () => {
-        const update = db.prepare(
+      await asyncDb.transaction(async (tx) => {
+        const update = tx.prepare(
           `UPDATE tiktokshop_catalog_skus SET internal_sku_id=?
            WHERE tenant_id=? AND shop_id=? AND product_id=? AND external_sku_id=?`,
         )
-        const assign = db.prepare(
+        const assign = tx.prepare(
           `INSERT INTO tiktokshop_product_assignments(
             tenant_id,shop_id,sku_id,assigned_by,created_at
           ) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,shop_id,sku_id) DO NOTHING`,
         )
         for (const mapping of mappings)
-          update.run(null, actor.tenantId, cleanShopId, mapping.productId, mapping.externalSkuId)
+          await update.run(
+            null,
+            actor.tenantId,
+            cleanShopId,
+            mapping.productId,
+            mapping.externalSkuId,
+          )
         for (const mapping of mappings) {
-          update.run(
+          await update.run(
             mapping.internalSkuId,
             actor.tenantId,
             cleanShopId,
@@ -198,27 +218,29 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
             mapping.externalSkuId,
           )
           if (mapping.internalSkuId)
-            assign.run(actor.tenantId, cleanShopId, mapping.internalSkuId, actor.userId, timestamp)
+            await assign.run(
+              actor.tenantId,
+              cleanShopId,
+              mapping.internalSkuId,
+              actor.userId,
+              timestamp,
+            )
         }
-        db.prepare(
-          `INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at)
-           VALUES(?,?,?,?,?,?,?)`,
-        ).run(
-          randomUUID(),
-          actor.tenantId,
-          actor.userId,
+        await recordAudit(
+          tx,
+          actor,
           'tiktokshop.products.map',
           cleanShopId,
-          JSON.stringify({ mappingCount: mappings.length }),
+          { mappingCount: mappings.length },
           timestamp,
         )
       })
       return getTikTokShopCatalog(actor, cleanShopId)
     },
-    setTikTokShopCategories(actor, shopId, input) {
-      requireAdmin(actor)
+    async setTikTokShopCategories(actor, shopId, input) {
+      await requireAdmin(actor)
       const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
-      requireShopExists(actor.tenantId, cleanShopId)
+      await requireShopExists(actor.tenantId, cleanShopId)
       if (
         !isRecord(input) ||
         Object.keys(input).some((key) => key !== 'categories') ||
@@ -244,43 +266,38 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
         categories.push(cleaned)
       }
       const timestamp = now().toISOString()
-      transaction(db, () => {
-        db.prepare('DELETE FROM tiktokshop_account_categories WHERE tenant_id=? AND shop_id=?').run(
-          actor.tenantId,
-          cleanShopId,
-        )
-        const insert = db.prepare(
+      await asyncDb.transaction(async (tx) => {
+        await tx
+          .prepare('DELETE FROM tiktokshop_account_categories WHERE tenant_id=? AND shop_id=?')
+          .run(actor.tenantId, cleanShopId)
+        const insert = tx.prepare(
           `INSERT INTO tiktokshop_account_categories(
             tenant_id,shop_id,category,assigned_by,created_at
           ) VALUES(?,?,?,?,?)`,
         )
         for (const category of categories)
-          insert.run(actor.tenantId, cleanShopId, category, actor.userId, timestamp)
-        db.prepare(
-          `INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at)
-          VALUES(?,?,?,?,?,?,?)`,
-        ).run(
-          randomUUID(),
-          actor.tenantId,
-          actor.userId,
+          await insert.run(actor.tenantId, cleanShopId, category, actor.userId, timestamp)
+        await recordAudit(
+          tx,
+          actor,
           'tiktokshop.categories.update',
           cleanShopId,
-          JSON.stringify({ categories }),
+          { categories },
           timestamp,
         )
       })
       return { shopId: cleanShopId, categories }
     },
-    listTikTokShopAssignmentOptions(actor) {
+    async listTikTokShopAssignmentOptions(actor) {
       requireShopAssignmentAccess(actor)
-      const isAdmin = ['owner', 'admin'].includes(actor.role)
-      if (isAdmin) migrateLegacyTikTokShopAccount(actor)
-      const accounts = listTikTokShopAccountRows.all(actor.tenantId)
-      return accounts
-        .map((row) => {
-          const categories = shopCategories(actor.tenantId, row.shop_id)
-          if (!isAdmin && !leaderCanAccessShop(actor, row.shop_id)) return null
-          const assignments = db
+      const isAdmin = isAdminRole(actor.role)
+      if (isAdmin) await migrateLegacyTikTokShopAccount(actor)
+      const accounts = await listTikTokShopAccountRows.all(actor.tenantId)
+      const options = await Promise.all(
+        accounts.map(async (row) => {
+          const categories = await shopCategories(actor.tenantId, row.shop_id)
+          if (!isAdmin && !(await leaderCanAccessShop(actor, row.shop_id))) return null
+          const assignments = await asyncDb
             .prepare(
               `SELECT a.user_id AS userId,u.name AS userName,u.role
               FROM tiktokshop_user_assignments a
@@ -297,13 +314,15 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
           return {
             shopId: row.shop_id,
             accountName: row.account_name,
+            connected: true,
             categories,
             assignments,
           }
-        })
-        .filter(Boolean)
+        }),
+      )
+      return options.filter(Boolean)
     },
-    assignTikTokShop(actor, shopId, input) {
+    async assignTikTokShop(actor, shopId, input) {
       requireShopAssignmentAccess(actor)
       if (
         !isRecord(input) ||
@@ -313,59 +332,53 @@ export function createTikTokShopAssignments({ db, now, access, vault, getTikTokS
         fail(400, 'INVALID_FIELDS', 'Yêu cầu phân công TikTok Shop không hợp lệ.')
       const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
       const cleanUserId = cleanClientKey(input.userId, 'User ID')
-      requireShopExists(actor.tenantId, cleanShopId)
-      requireAssignableUser(actor, cleanUserId)
-      if (actor.role === 'manager' && !leaderCanAccessShop(actor, cleanShopId))
+      await requireShopExists(actor.tenantId, cleanShopId)
+      await requireAssignableUser(actor, cleanUserId)
+      if (actor.role === 'manager' && !(await leaderCanAccessShop(actor, cleanShopId)))
         fail(403, 'FORBIDDEN', 'Shop không nằm trong phạm vi danh mục được cấp cho Leader.')
       const timestamp = now().toISOString()
-      transaction(db, () => {
-        db.prepare(
-          `INSERT INTO tiktokshop_user_assignments(
-            tenant_id,shop_id,user_id,assigned_by,created_at
-          ) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,shop_id,user_id) DO NOTHING`,
-        ).run(actor.tenantId, cleanShopId, cleanUserId, actor.userId, timestamp)
-        db.prepare(
-          `INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at)
-          VALUES(?,?,?,?,?,?,?)`,
-        ).run(
-          randomUUID(),
-          actor.tenantId,
-          actor.userId,
+      await asyncDb.transaction(async (tx) => {
+        await tx
+          .prepare(
+            `INSERT INTO tiktokshop_user_assignments(
+              tenant_id,shop_id,user_id,assigned_by,created_at
+            ) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,shop_id,user_id) DO NOTHING`,
+          )
+          .run(actor.tenantId, cleanShopId, cleanUserId, actor.userId, timestamp)
+        await recordAudit(
+          tx,
+          actor,
           'tiktokshop.assignment.add',
           cleanShopId,
-          JSON.stringify({ userId: cleanUserId }),
+          { userId: cleanUserId },
           timestamp,
         )
       })
       return { assigned: true, shopId: cleanShopId, userId: cleanUserId }
     },
-    unassignTikTokShop(actor, shopId, userId) {
+    async unassignTikTokShop(actor, shopId, userId) {
       requireShopAssignmentAccess(actor)
       const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
       const cleanUserId = cleanClientKey(userId, 'User ID')
-      requireShopExists(actor.tenantId, cleanShopId)
-      requireAssignableUser(actor, cleanUserId)
-      if (actor.role === 'manager' && !leaderCanAccessShop(actor, cleanShopId))
+      await requireShopExists(actor.tenantId, cleanShopId)
+      await requireAssignableUser(actor, cleanUserId)
+      if (actor.role === 'manager' && !(await leaderCanAccessShop(actor, cleanShopId)))
         fail(403, 'FORBIDDEN', 'Shop không nằm trong phạm vi danh mục được cấp cho Leader.')
       const timestamp = now().toISOString()
-      return transaction(db, () => {
-        const result = db
+      return asyncDb.transaction(async (tx) => {
+        const result = await tx
           .prepare(
             'DELETE FROM tiktokshop_user_assignments WHERE tenant_id=? AND shop_id=? AND user_id=?',
           )
           .run(actor.tenantId, cleanShopId, cleanUserId)
         if (!result.changes)
           fail(404, 'TIKTOK_SHOP_ASSIGNMENT_NOT_FOUND', 'Không tìm thấy phân công Shop này.')
-        db.prepare(
-          `INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at)
-          VALUES(?,?,?,?,?,?,?)`,
-        ).run(
-          randomUUID(),
-          actor.tenantId,
-          actor.userId,
+        await recordAudit(
+          tx,
+          actor,
           'tiktokshop.assignment.remove',
           cleanShopId,
-          JSON.stringify({ userId: cleanUserId }),
+          { userId: cleanUserId },
           timestamp,
         )
         return { removed: true, shopId: cleanShopId, userId: cleanUserId }

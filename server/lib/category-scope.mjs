@@ -11,13 +11,11 @@ export const normalizeCategory = (category) =>
 export const categoryAliases = (row) =>
   [row.id, row.code, row.name, row.englishName].filter(Boolean).map(normalizeCategory)
 
-export function tenantCategories(db, tenantId) {
-  return db
-    .prepare(
-      `SELECT id, code, name, english_name AS englishName, parent_id AS parentId,
-    sort_order AS sortOrder, active FROM product_categories WHERE tenant_id = ? ORDER BY sort_order, code`,
-    )
-    .all(tenantId)
+const TENANT_CATEGORIES_SQL = `SELECT id, code, name, english_name AS englishName, parent_id AS parentId,
+    sort_order AS sortOrder, active FROM product_categories WHERE tenant_id = ? ORDER BY sort_order, code`
+
+export async function tenantCategoriesAsync(asyncDb, tenantId) {
+  return asyncDb.prepare(TENANT_CATEGORIES_SQL).all(tenantId)
 }
 
 // Expand downward only. A grant to one child never grants its siblings.
@@ -35,8 +33,8 @@ export function expandCategoryScope(allowed, nodes) {
   return expanded
 }
 
-export function tenantProductCategories(db, tenantId, labels) {
-  const nodes = labels.length ? tenantCategories(db, tenantId) : []
+export async function tenantProductCategoriesAsync(asyncDb, tenantId, labels) {
+  const nodes = labels.length ? await tenantCategoriesAsync(asyncDb, tenantId) : []
   return expandCategoryScope(
     new Set(labels.map(normalizeCategory)),
     nodes.length ? nodes : defaultCategories,

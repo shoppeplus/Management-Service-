@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { openDatabase } from './database.mjs'
 import { createInventory } from './modules/inventory/service.mjs'
 
-test('bulk product import records opening stock through a posted receipt atomically', () => {
+test('bulk product import records opening stock through a posted receipt atomically', async () => {
   const db = openDatabase()
   try {
     db.prepare('INSERT INTO tenants(id,name,created_at) VALUES (?,?,?)').run(
@@ -24,12 +24,14 @@ test('bulk product import records opening stock through a posted receipt atomica
     const owner = { tenantId: 'tenant-a', userId: 'user-owner', role: 'owner' }
     const receiver = { tenantId: 'tenant-a', userId: 'user-receiver', role: 'receiver' }
     const command = (actor, action, input) => inventory.command(actor, action, input, randomUUID())
-    const warehouseId = command(owner, 'warehouse.create', {
-      code: 'MAIN',
-      name: 'Kho chính',
-    }).result.id
+    const warehouseId = (
+      await command(owner, 'warehouse.create', {
+        code: 'MAIN',
+        name: 'Kho chính',
+      })
+    ).result.id
 
-    const imported = command(receiver, 'sku.import', {
+    const imported = await command(receiver, 'sku.import', {
       warehouseId,
       rows: [
         {
@@ -56,7 +58,7 @@ test('bulk product import records opening stock through a posted receipt atomica
       'posted',
     )
 
-    assert.throws(
+    await assert.rejects(
       () =>
         command(owner, 'sku.import', {
           warehouseId,
@@ -68,7 +70,7 @@ test('bulk product import records opening stock through a posted receipt atomica
       (error) => error.code === 'DUPLICATE_SKU',
     )
     assert.equal(
-      inventory.snapshot(owner).skus.some((item) => item.sku === 'BULK-002'),
+      (await inventory.snapshot(owner)).skus.some((item) => item.sku === 'BULK-002'),
       false,
     )
   } finally {

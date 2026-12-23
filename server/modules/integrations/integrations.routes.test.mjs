@@ -316,9 +316,13 @@ describe('TikTok Shop account routes', () => {
 
   it('validates the warehouse before syncing orders and returns explicit import summaries', async () => {
     const actor = { tenantId: 'tenant-a', userId: 'owner-a', role: 'owner' }
+    const saveNotice = vi.fn(() => ({ changes: 1 }))
     const db = {
+      isTransaction: true,
       prepare: vi.fn(() => ({
         get: () => ({ id: 'warehouse-a' }),
+        all: () => [{ id: actor.userId }],
+        run: saveNotice,
       })),
     }
     const synced = {
@@ -356,6 +360,10 @@ describe('TikTok Shop account routes', () => {
 
     await expect(handleRoute(args)).resolves.toBe(true)
     expect(integrations.syncTikTokShopOrders).toHaveBeenCalledWith(actor, 'shop-1')
+    expect(saveNotice).toHaveBeenCalledOnce()
+    expect(saveNotice.mock.calls[0]).toEqual(
+      expect.arrayContaining(['inventory_activity', actor.tenantId, actor.userId]),
+    )
     expect(send).toHaveBeenCalledWith(200, result)
 
     integrations.syncTikTokShopOrders.mockClear()

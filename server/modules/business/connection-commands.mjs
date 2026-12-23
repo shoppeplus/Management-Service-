@@ -39,9 +39,9 @@ export function createConnectionCommands({
   return {
     inbox: inboxSnapshot,
     inboxCursor,
-    inboxCatalogScope(actor, conversation = null) {
-      requirePermission(actor, 'inbox.read')
-      const scope = getCategoryScope(actor)
+    async inboxCatalogScope(actor, conversation = null) {
+      await requirePermission(actor, 'inbox.read')
+      const scope = await getCategoryScope(actor)
       return {
         isTenantWide: scope.isTenantWide,
         categories: [...scope.categories],
@@ -72,17 +72,17 @@ export function createConnectionCommands({
     createTicket,
     updateTicket,
     addTicketComment,
-    listConnections(actor) {
-      requirePermission(actor, 'inbox.read')
-      return inboxSnapshot(actor).connections ?? []
+    async listConnections(actor) {
+      await requirePermission(actor, 'inbox.read')
+      return (await inboxSnapshot(actor)).connections ?? []
     },
     async beginChannelConnection(actor, channel) {
-      requirePermission(actor, 'inbox.manage')
+      await requirePermission(actor, 'inbox.manage')
       if (!channelIds.includes(channel)) fail(404, 'NOT_FOUND', 'Kênh không được hỗ trợ.')
       return unavailable()
     },
     async syncConnection(actor, connectionId) {
-      requirePermission(actor, 'inbox.manage')
+      await requirePermission(actor, 'inbox.manage')
       text(connectionId, 'ID kết nối', 1, 200)
       fail(404, 'NOT_FOUND', 'Không tìm thấy kết nối.')
     },

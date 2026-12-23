@@ -103,7 +103,7 @@ describe('integration settings', () => {
       source: 'workspace',
       model: 'gemini-3.8-flash',
     })
-    expect(service.credentialsFor(owner, 'gemini').apiKey).toBe('gemini-secret-key-value')
+    expect((await service.credentialsFor(owner, 'gemini')).apiKey).toBe('gemini-secret-key-value')
 
     const stored = db
       .prepare('SELECT ciphertext,nonce,auth_tag FROM integration_credentials ORDER BY provider')
@@ -112,12 +112,12 @@ describe('integration settings', () => {
     expect(JSON.stringify(stored)).not.toContain('secret-key-value')
     expect(
       JSON.stringify({
-        status: service.status(owner),
+        status: await service.status(owner),
         gemini,
       }),
     ).not.toMatch(/secret-key-value|abcdefghijklmnopqrstuvwxyz/)
     expect(
-      service.status({ ...owner, tenantId: 'tenant-b', userId: 'owner-b' }).providers,
+      (await service.status({ ...owner, tenantId: 'tenant-b', userId: 'owner-b' })).providers,
     ).toMatchObject({
       gemini: { configured: false },
     })
@@ -134,7 +134,7 @@ describe('integration settings', () => {
     ).rejects.toMatchObject({ code: 'INTEGRATION_NOT_FOUND' })
     expect(db.prepare('SELECT COUNT(*) AS count FROM integration_credentials').get().count).toBe(0)
 
-    expect(service.status(owner).providers).not.toHaveProperty('serpapi')
+    expect((await service.status(owner)).providers).not.toHaveProperty('serpapi')
   })
 
   it('updates the saved Gemini model without exposing or replacing its API key', async () => {
@@ -149,11 +149,40 @@ describe('integration settings', () => {
     })
 
     expect(updated.status.providers.gemini.model).toBe('gemini-3.8-flash')
-    expect(service.credentialsFor(owner, 'gemini')).toEqual({
+    expect(await service.credentialsFor(owner, 'gemini')).toEqual({
       apiKey: 'gemini-secret-key-value',
       model: 'gemini-3.8-flash',
     })
     expect(JSON.stringify(updated)).not.toContain('gemini-secret-key-value')
+  })
+
+  it('keeps signed URLs out of errors and logs on provider timeout', async () => {
+    const logs = ['error', 'warn', 'log'].map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => {}),
+    )
+    try {
+      fetchImpl.mockImplementationOnce(async (url) => {
+        throw new DOMException(String(url), 'TimeoutError')
+      })
+      const result = await service
+        .test(owner, 'shopee', {
+          partnerId: '12345',
+          partnerKey: 'sample-partner-key',
+          shopId: '67890',
+          accessToken: 'dummy-timeout-marker',
+        })
+        .catch((error) => error)
+      expect(result).toMatchObject({ status: 502, code: 'INTEGRATION_TEST_FAILED' })
+      expect(
+        [
+          String(result),
+          JSON.stringify(result),
+          ...logs.map((log) => JSON.stringify(log.mock.calls)),
+        ].join(' '),
+      ).not.toMatch(/dummy-timeout-marker|access_token|partner\.shopeemobile/)
+    } finally {
+      for (const log of logs) log.mockRestore()
+    }
   })
 
   it('tests and stores credentials for Shopee, Lazada, and TikTok Shop', async () => {
@@ -181,12 +210,12 @@ describe('integration settings', () => {
     expect(shopee.accountName).toBe('Smart Store Shopee')
     expect(lazada.accountName).toBe('Smart Store Lazada')
     expect(tiktok.accountName).toBe('Smart Store TikTok')
-    expect(service.status(owner).providers).toMatchObject({
+    expect((await service.status(owner)).providers).toMatchObject({
       shopee: { configured: true, source: 'workspace', accountName: 'Smart Store Shopee' },
       lazada: { configured: true, source: 'workspace', accountName: 'Smart Store Lazada' },
       tiktokshop: { configured: true, source: 'workspace', accountName: 'Smart Store TikTok' },
     })
-    expect(JSON.stringify(service.status(owner))).not.toMatch(
+    expect(JSON.stringify(await service.status(owner))).not.toMatch(
       /shopee-partner-secret|lazada-app-secret-value|tiktok-app-secret-value/,
     )
     expect(
@@ -198,6 +227,12 @@ describe('integration settings', () => {
     ).not.toMatch(
       /shopee-partner-secret|shopee-access-token-secret|lazada-app-secret-value|tiktok-app-secret-value/,
     )
+    for (const [, options] of fetchImpl.mock.calls)
+      expect(options).toMatchObject({
+        redirect: 'error',
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer',
+      })
     const urls = fetchImpl.mock.calls.map(([url]) => new URL(String(url)))
     const shopeeUrl = urls.find((url) => url.hostname === 'partner.shopeemobile.com')
     expect(shopeeUrl?.pathname).toBe('/api/v2/shop/get_shop_info')
@@ -224,7 +259,7 @@ describe('integration settings', () => {
   })
 
   it('rejects unauthorized users, unknown providers, and unsafe credential shapes', async () => {
-    expect(() => service.status(staff)).toThrowError(/owner\/admin/)
+    await expect(service.status(staff)).rejects.toThrowError(/owner\/admin/)
     await expect(
       service.test(staff, 'gemini', { apiKey: 'gemini-secret-key-value' }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' })
@@ -245,7 +280,7 @@ describe('integration settings', () => {
       withoutKey.save(owner, 'gemini', { apiKey: 'gemini-secret-key-value' }),
     ).rejects.toMatchObject({ code: 'INTEGRATION_STORAGE_NOT_CONFIGURED' })
     expect(fetchImpl).not.toHaveBeenCalled()
-    expect(withoutKey.status(owner).canSaveCredentials).toBe(false)
+    expect((await withoutKey.status(owner)).canSaveCredentials).toBe(false)
   })
 
   it('uses single-use state and stores TikTok Login Kit tokens encrypted after callback', async () => {
@@ -270,7 +305,7 @@ describe('integration settings', () => {
       return Response.json({ error: 'unexpected request' }, { status: 500 })
     })
 
-    const { authorizationUrl } = service.beginOAuth(owner, 'tiktok', {})
+    const { authorizationUrl } = await service.beginOAuth(owner, 'tiktok', {})
     const authorization = new URL(authorizationUrl)
     const state = authorization.searchParams.get('state')
     expect(authorization.origin).toBe('https://www.tiktok.com')
@@ -284,12 +319,12 @@ describe('integration settings', () => {
     await expect(
       service.completeOAuth('tiktok', new URLSearchParams({ code: 'oauth-code', state })),
     ).resolves.toMatchObject({ provider: 'tiktok', accountName: 'TikTok account d12345' })
-    expect(service.credentialsFor(owner, 'tiktok')).toMatchObject({
+    expect(await service.credentialsFor(owner, 'tiktok')).toMatchObject({
       openId: 'user_open_id_12345',
       scope: 'user.info.basic',
       refreshToken: 'tiktok-user-refresh-token',
     })
-    expect(service.status(owner).providers.tiktok.configured).toBe(true)
+    expect((await service.status(owner)).providers.tiktok.configured).toBe(true)
     await expect(
       service.completeOAuth('tiktok', new URLSearchParams({ code: 'oauth-code', state })),
     ).rejects.toMatchObject({ code: 'OAUTH_STATE_INVALID' })
@@ -304,27 +339,27 @@ describe('integration settings', () => {
       tiktokBusinessEnabled: false,
     })
 
-    expect(() => disabled.beginOAuth(owner, 'tiktok', {})).toThrowError(
-      expect.objectContaining({ code: 'INTEGRATION_DISABLED' }),
-    )
+    await expect(disabled.beginOAuth(owner, 'tiktok', {})).rejects.toMatchObject({
+      code: 'INTEGRATION_DISABLED',
+    })
     await expect(disabled.completeOAuth('tiktok', new URLSearchParams())).rejects.toMatchObject({
       code: 'INTEGRATION_DISABLED',
     })
-    expect(() => disabled.beginOAuth(owner, 'tiktokshop', {})).not.toThrow()
+    await expect(disabled.beginOAuth(owner, 'tiktokshop', {})).resolves.toBeDefined()
   })
 
-  it('reports server-side TikTok Shop OAuth readiness without exposing app credentials', () => {
-    const status = service.status(owner)
+  it('reports server-side TikTok Shop OAuth readiness without exposing app credentials', async () => {
+    const status = await service.status(owner)
     expect(status.providers.tiktokshop.oauthReady).toBe(true)
     expect(JSON.stringify(status)).not.toContain('tiktok-app-secret-value')
     expect(JSON.stringify(status)).not.toContain('34567')
 
-    const { authorizationUrl, callbackOrigin } = service.beginOAuth(owner, 'tiktokshop', {})
+    const { authorizationUrl, callbackOrigin } = await service.beginOAuth(owner, 'tiktokshop', {})
     expect(callbackOrigin).toBe(new URL(redirectUris.tiktokshop).origin)
     expect(new URL(authorizationUrl).searchParams.get('service_id')).toBe('987654321')
   })
 
-  it('does not start TikTok Shop OAuth without server-side service configuration', () => {
+  it('does not start TikTok Shop OAuth without server-side service configuration', async () => {
     const unconfigured = createIntegrationSettings(db, {
       encryptionKey,
       fetchImpl,
@@ -332,8 +367,8 @@ describe('integration settings', () => {
       redirectUris,
     })
 
-    expect(unconfigured.status(owner).providers.tiktokshop.oauthReady).toBe(false)
-    expect(() => unconfigured.beginOAuth(owner, 'tiktokshop', {})).toThrowError(
+    expect((await unconfigured.status(owner)).providers.tiktokshop.oauthReady).toBe(false)
+    await expect(unconfigured.beginOAuth(owner, 'tiktokshop', {})).rejects.toThrowError(
       /TIKTOK_SHOP_SERVICE_ID/,
     )
   })
@@ -377,7 +412,7 @@ describe('integration settings', () => {
       return Response.json({ error: 'unexpected request' }, { status: 500 })
     })
 
-    const { authorizationUrl } = service.beginOAuth(owner, 'tiktokshop', {
+    const { authorizationUrl } = await service.beginOAuth(owner, 'tiktokshop', {
       appKey: '34567',
       appSecret: 'tiktok-app-secret-value',
     })
@@ -390,16 +425,17 @@ describe('integration settings', () => {
       service.completeOAuth('tiktokshop', new URLSearchParams({ code: 'shop-auth-code', state })),
     ).resolves.toMatchObject({ provider: 'tiktokshop', accountName: 'Connected Shop' })
     expect(tokenRequestHeaders).toMatchObject({ 'Cache-Control': 'no-store' })
-    expect(service.credentialsFor(owner, 'tiktokshop')).toMatchObject({
+    expect(await service.credentialsFor(owner, 'tiktokshop')).toMatchObject({
       accessToken: 'tiktok-shop-access-token',
       refreshToken: 'tiktok-shop-refresh-token',
       shopCipher: 'shop-cipher-123456',
     })
     const nextAuthorization = new URL(
-      service.beginOAuth(owner, 'tiktokshop', { appKey: '', appSecret: '' }).authorizationUrl,
+      (await service.beginOAuth(owner, 'tiktokshop', { appKey: '', appSecret: '' }))
+        .authorizationUrl,
     )
     expect(nextAuthorization.searchParams.get('service_id')).toBe('987654321')
-    expect(service.listTikTokShopAccounts(owner)).toEqual([
+    expect(await service.listTikTokShopAccounts(owner)).toEqual([
       { shopId: 'shop-123', accountName: 'Connected Shop', connected: true, categories: [] },
       { shopId: 'shop-456', accountName: 'Second Shop', connected: true, categories: [] },
     ])
@@ -421,16 +457,18 @@ describe('integration settings', () => {
     expect(storedAccounts).toHaveLength(2)
     expect(JSON.stringify(storedAccounts)).not.toContain('tiktok-shop-access-token')
     expect(JSON.stringify(storedAccounts)).not.toContain('tiktok-app-secret')
-    expect(service.listTikTokShopAccounts({ ...owner, tenantId: 'tenant-b' })).toEqual([])
-    expect(() => service.listTikTokShopAccounts(staff)).toThrowError(/owner\/admin/)
+    expect(await service.listTikTokShopAccounts({ ...owner, tenantId: 'tenant-b' })).toEqual([])
+    await expect(service.listTikTokShopAccounts(staff)).rejects.toThrowError(/owner\/admin/)
 
-    expect(service.removeTikTokShopAccount(owner, 'shop-123')).toEqual([
+    expect(await service.removeTikTokShopAccount(owner, 'shop-123')).toEqual([
       { shopId: 'shop-456', accountName: 'Second Shop', connected: true, categories: [] },
     ])
-    expect(service.credentialsFor(owner, 'tiktokshop').shopCipher).toBe('shop-cipher-654321')
+    expect((await service.credentialsFor(owner, 'tiktokshop')).shopCipher).toBe(
+      'shop-cipher-654321',
+    )
   })
 
-  it('enforces tagged Shop scope and team membership for Leader assignments', () => {
+  it('enforces tagged Shop scope and team membership for Leader assignments', async () => {
     const manager = { userId: 'manager-a', tenantId: 'tenant-a', role: 'manager' }
     db.prepare('INSERT INTO users(id,tenant_id,name,role,active) VALUES(?,?,?,?,1)').run(
       manager.userId,
@@ -464,32 +502,37 @@ describe('integration settings', () => {
     ).run('scope-a', 'tenant-a', manager.userId, 'Mỹ phẩm', owner.userId, timestamp)
 
     expect(
-      service.setTikTokShopCategories(owner, 'shop-123', {
+      await service.setTikTokShopCategories(owner, 'shop-123', {
         categories: ['Mỹ phẩm', 'Chăm sóc da'],
       }),
     ).toEqual({ shopId: 'shop-123', categories: ['Mỹ phẩm', 'Chăm sóc da'] })
-    service.setTikTokShopCategories(owner, 'shop-456', { categories: ['Thời trang'] })
+    await service.setTikTokShopCategories(owner, 'shop-456', { categories: ['Thời trang'] })
 
-    expect(service.listTikTokShopAssignmentOptions(manager)).toMatchObject([
-      { shopId: 'shop-123', categories: ['Chăm sóc da', 'Mỹ phẩm'], assignments: [] },
+    expect(await service.listTikTokShopAssignmentOptions(manager)).toMatchObject([
+      {
+        shopId: 'shop-123',
+        connected: true,
+        categories: ['Chăm sóc da', 'Mỹ phẩm'],
+        assignments: [],
+      },
     ])
-    expect(service.assignTikTokShop(manager, 'shop-123', { userId: 'member-a' })).toEqual({
+    expect(await service.assignTikTokShop(manager, 'shop-123', { userId: 'member-a' })).toEqual({
       assigned: true,
       shopId: 'shop-123',
       userId: 'member-a',
     })
-    expect(() =>
+    await expect(
       service.assignTikTokShop(manager, 'shop-456', { userId: 'member-a' }),
-    ).toThrowError(expect.objectContaining({ code: 'FORBIDDEN' }))
-    expect(() =>
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(
       service.assignTikTokShop(manager, 'shop-123', { userId: 'member-b' }),
-    ).toThrowError(expect.objectContaining({ code: 'FORBIDDEN' }))
-    expect(() => service.setTikTokShopCategories(manager, 'shop-123', { categories: [] })).toThrow(
-      /owner\/admin/,
-    )
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(
+      service.setTikTokShopCategories(manager, 'shop-123', { categories: [] }),
+    ).rejects.toThrow(/owner\/admin/)
   })
 
-  it('manages Shop product links in the authenticated tenant and requires Admin access', () => {
+  it('manages Shop product links in the authenticated tenant and requires Admin access', async () => {
     const timestamp = new Date().toISOString()
     db.prepare(
       `INSERT INTO tiktokshop_accounts(
@@ -522,9 +565,9 @@ describe('integration settings', () => {
       `INSERT INTO inventory_skus(id,tenant_id,sku,name,category,price,price_known,created_at)
       VALUES(?,?,?,?,?,?,1,?)`,
     ).run('sku-other-category', 'tenant-a', 'SKU-C', 'Other Category', 'Điện tử', 10000, timestamp)
-    service.setTikTokShopCategories(owner, 'shop-products', { categories: ['Mỹ phẩm'] })
+    await service.setTikTokShopCategories(owner, 'shop-products', { categories: ['Mỹ phẩm'] })
 
-    expect(service.listTikTokShopProducts(owner, 'shop-products')).toEqual({
+    expect(await service.listTikTokShopProducts(owner, 'shop-products')).toEqual({
       shopId: 'shop-products',
       products: [
         {
@@ -546,20 +589,22 @@ describe('integration settings', () => {
       ],
     })
     expect(
-      service.setTikTokShopProducts(owner, 'shop-products', { productIds: ['sku-shop-a'] }),
+      await service.setTikTokShopProducts(owner, 'shop-products', { productIds: ['sku-shop-a'] }),
     ).toEqual({ shopId: 'shop-products', productIds: ['sku-shop-a'] })
-    expect(service.listTikTokShopProducts(owner, 'shop-products').products[0].assigned).toBe(true)
-    expect(() =>
+    expect(
+      (await service.listTikTokShopProducts(owner, 'shop-products')).products[0].assigned,
+    ).toBe(true)
+    await expect(
       service.setTikTokShopProducts(owner, 'shop-products', { productIds: ['sku-shop-b'] }),
-    ).toThrowError(expect.objectContaining({ code: 'INVALID_PRODUCT' }))
-    expect(() =>
+    ).rejects.toMatchObject({ code: 'INVALID_PRODUCT' })
+    await expect(
       service.setTikTokShopProducts(owner, 'shop-products', {
         productIds: ['sku-other-category'],
       }),
-    ).toThrowError(expect.objectContaining({ code: 'PRODUCT_CATEGORY_MISMATCH' }))
-    expect(() => service.listTikTokShopProducts(staff, 'shop-products')).toThrowError(
-      expect.objectContaining({ code: 'FORBIDDEN' }),
-    )
+    ).rejects.toMatchObject({ code: 'PRODUCT_CATEGORY_MISMATCH' })
+    await expect(service.listTikTokShopProducts(staff, 'shop-products')).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    })
   })
 
   it('paginates TikTok Shop products, saves tenant snapshots, and validates variant mappings', async () => {
@@ -573,7 +618,7 @@ describe('integration settings', () => {
       accessTokenExpiresAt: expiresAt,
       refreshTokenExpiresAt: String(Math.floor(Date.now() / 1000) + 7200),
     })
-    service.setTikTokShopCategories(owner, 'smart-store-123', {
+    await service.setTikTokShopCategories(owner, 'smart-store-123', {
       categories: ['Mỹ phẩm'],
     })
     db.prepare(
@@ -649,7 +694,7 @@ describe('integration settings', () => {
         String(url).includes('/product/202309/products/search'),
       ),
     ).toHaveLength(2)
-    const catalog = service.getTikTokShopCatalog(owner, 'smart-store-123')
+    const catalog = await service.getTikTokShopCatalog(owner, 'smart-store-123')
     expect(catalog.variants).toHaveLength(2)
     expect(catalog.variants[0]).toMatchObject({
       productId: 'remote-product-1',
@@ -660,7 +705,7 @@ describe('integration settings', () => {
       productStatus: 'UNKNOWN',
       skuStatus: 'UNKNOWN',
     })
-    const updated = service.setTikTokShopCatalogMappings(owner, 'smart-store-123', {
+    const updated = await service.setTikTokShopCatalogMappings(owner, 'smart-store-123', {
       mappings: [
         {
           productId: 'remote-product-1',
@@ -673,11 +718,13 @@ describe('integration settings', () => {
       internalSkuId: 'internal-catalog-sku',
       internalSku: 'LOCAL-001',
     })
-    expect(service.listTikTokShopProducts(owner, 'smart-store-123').products[0]).toMatchObject({
+    expect(
+      (await service.listTikTokShopProducts(owner, 'smart-store-123')).products[0],
+    ).toMatchObject({
       id: 'internal-catalog-sku',
       assigned: true,
     })
-    expect(() =>
+    await expect(
       service.setTikTokShopCatalogMappings(owner, 'smart-store-123', {
         mappings: [
           {
@@ -692,7 +739,7 @@ describe('integration settings', () => {
           },
         ],
       }),
-    ).toThrowError(expect.objectContaining({ code: 'DUPLICATE_MAPPING' }))
+    ).rejects.toMatchObject({ code: 'DUPLICATE_MAPPING' })
   })
 
   it('uses the encrypted Shop account for Customer Service sync and authenticated replies', async () => {
@@ -706,7 +753,7 @@ describe('integration settings', () => {
       accessTokenExpiresAt: expiresAt,
       refreshTokenExpiresAt: expiresAt,
     })
-    service.setTikTokShopCategories(owner, 'smart-store-123', { categories: ['Mỹ phẩm'] })
+    await service.setTikTokShopCategories(owner, 'smart-store-123', { categories: ['Mỹ phẩm'] })
     fetchImpl.mockImplementation(async (url, options) => {
       const target = new URL(String(url))
       expect(options.headers['x-tts-access-token']).toBe('tiktok-shop-access-token')
@@ -837,6 +884,9 @@ describe('integration settings', () => {
     ])
 
     expect(refreshRequests).toHaveLength(1)
+    expect(
+      fetchImpl.mock.calls.find(([url]) => String(url).includes('/token/refresh'))[1],
+    ).toMatchObject({ redirect: 'error', cache: 'no-store' })
     expect(new URLSearchParams(refreshRequests[0].search).get('refresh_token')).toBe(
       'old-shop-refresh-token',
     )
@@ -882,7 +932,7 @@ describe('integration settings', () => {
     ).toBe(false)
   })
 
-  it('requires HTTPS redirect URIs and authorization by an owner or admin', () => {
+  it('requires HTTPS redirect URIs and authorization by an owner or admin', async () => {
     const insecureRedirectService = createIntegrationSettings(db, {
       encryptionKey,
       tiktokBusinessEnabled: true,
@@ -890,7 +940,9 @@ describe('integration settings', () => {
       defaults,
       redirectUris: { tiktok: 'http://localhost/callback' },
     })
-    expect(() => insecureRedirectService.beginOAuth(owner, 'tiktok', {})).toThrowError(/HTTPS tĩnh/)
-    expect(() => service.beginOAuth(staff, 'tiktok', {})).toThrowError(/owner\/admin/)
+    await expect(insecureRedirectService.beginOAuth(owner, 'tiktok', {})).rejects.toThrowError(
+      /HTTPS tĩnh/,
+    )
+    await expect(service.beginOAuth(staff, 'tiktok', {})).rejects.toThrowError(/owner\/admin/)
   })
 })

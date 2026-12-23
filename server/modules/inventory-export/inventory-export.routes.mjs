@@ -15,6 +15,6 @@ export async function handleRoute({ request, url, db, actor, inventory, readJson
     service = createInventoryExportService(db, inventory)
     serviceCache.set(db, service)
   }
-  send(200, service.query(actor, payload))
+  send(200, await service.query(actor, payload))
   return true
 }

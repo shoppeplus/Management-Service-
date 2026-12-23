@@ -11,7 +11,7 @@ import { createInventory } from './modules/inventory/service.mjs'
 const fixtures = []
 const now = '2026-03-01T10:00:00.000Z'
 
-function fixture() {
+async function fixture() {
   const db = openDatabase()
   fixtures.push(db)
   const tenantId = randomUUID()
@@ -29,21 +29,23 @@ function fixture() {
   )
   const owner = { tenantId, userId: ownerId, role: 'owner' }
   const inventory = createInventory(db)
-  const command = (actor, action, input) =>
-    inventory.command(actor, action, input, randomUUID()).result
-  const warehouseId = command(owner, 'warehouse.create', {
-    code: 'MAIN',
-    name: 'Main warehouse',
-  }).id
-  const createProduct = (sku, name, category, price) => {
-    const skuId = command(owner, 'sku.create', { sku, name, category, price }).id
-    const receipt = command(owner, 'document.create', {
+  const command = async (actor, action, input) =>
+    (await inventory.command(actor, action, input, randomUUID())).result
+  const warehouseId = (
+    await command(owner, 'warehouse.create', {
+      code: 'MAIN',
+      name: 'Main warehouse',
+    })
+  ).id
+  const createProduct = async (sku, name, category, price) => {
+    const skuId = (await command(owner, 'sku.create', { sku, name, category, price })).id
+    const receipt = await command(owner, 'document.create', {
       type: 'receipt',
       warehouseId,
       lines: [{ skuId, quantity: 5, unitCost: 100 }],
     })
-    command(owner, 'document.approve', { id: receipt.id })
-    command(owner, 'document.post', { id: receipt.id })
+    await command(owner, 'document.approve', { id: receipt.id })
+    await command(owner, 'document.post', { id: receipt.id })
     return skuId
   }
   const customerId = randomUUID()
@@ -105,9 +107,9 @@ const geminiResponse = (output) => ({
   }),
 })
 
-function createAutoReplyAssistant(f, actor, conversationId, fetchImpl, knowledgeBase = '') {
-  f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase })
-  f.assistant.setConversationEnabled(actor, conversationId, { enabled: true })
+async function createAutoReplyAssistant(f, actor, conversationId, fetchImpl, knowledgeBase = '') {
+  await f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase })
+  await f.assistant.setConversationEnabled(actor, conversationId, { enabled: true })
   return createInboxAssistant(f.db, {
     business: f.business,
     integrations: f.integrations,
@@ -117,8 +119,8 @@ function createAutoReplyAssistant(f, actor, conversationId, fetchImpl, knowledge
 }
 
 describe('Inbox assistant backend', () => {
-  it('accepts only off and auto-reply settings', () => {
-    const f = fixture()
+  it('accepts only off and auto-reply settings', async () => {
+    const f = await fixture()
     expect(parseAssistantSettings({ mode: 'auto_reply', knowledgeBase: '' })).toEqual({
       mode: 'auto_reply',
       knowledgeBase: '',
@@ -134,8 +136,8 @@ describe('Inbox assistant backend', () => {
   })
 
   it('creates a Gemini reply suggestion without sending a message', async () => {
-    const f = fixture()
-    f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
+    const f = await fixture()
+    await f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
     f.createConversation('conversation-manual-suggestion', 'Khách hỏi giá serum')
     f.db
       .prepare(
@@ -143,8 +145,8 @@ describe('Inbox assistant backend', () => {
          VALUES(?,?,?,'incoming','Serum này giá bao nhiêu?',?,?)`,
       )
       .run(randomUUID(), f.tenantId, 'conversation-manual-suggestion', now, now)
-    f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase: '' })
-    f.assistant.setConversationEnabled(f.owner, 'conversation-manual-suggestion', {
+    await f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase: '' })
+    await f.assistant.setConversationEnabled(f.owner, 'conversation-manual-suggestion', {
       enabled: true,
     })
     const fetchImpl = vi.fn(async () =>
@@ -155,7 +157,7 @@ describe('Inbox assistant backend', () => {
       }),
     )
     const sendAiMessage = vi.spyOn(f.business, 'sendAiMessage')
-    const beforeCount = f.business.inbox(f.owner).conversations[0].messages.length
+    const beforeCount = (await f.business.inbox(f.owner)).conversations[0].messages.length
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(fetchImpl)
     const response = { status: 0, body: null }
     try {
@@ -185,11 +187,11 @@ describe('Inbox assistant backend', () => {
       body: { suggestion: 'Dạ, Serum dưỡng da đang có giá 120.000đ ạ.' },
     })
     expect(fetchImpl).toHaveBeenCalledOnce()
-    expect(f.business.inbox(f.owner).conversations[0].messages).toHaveLength(beforeCount)
+    expect((await f.business.inbox(f.owner)).conversations[0].messages).toHaveLength(beforeCount)
   })
 
   it('blocks manual suggestions until both business and conversation AI are enabled', async () => {
-    const f = fixture()
+    const f = await fixture()
     f.createConversation('conversation-disabled-suggestion', 'Khách cần tư vấn')
     const fetchImpl = vi.fn()
     const assistant = createInboxAssistant(f.db, {
@@ -201,7 +203,7 @@ describe('Inbox assistant backend', () => {
     await expect(
       assistant.suggestReply(f.owner, 'conversation-disabled-suggestion'),
     ).rejects.toMatchObject({ code: 'AI_ASSISTANT_DISABLED' })
-    f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase: '' })
+    await f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase: '' })
     await expect(
       assistant.suggestReply(f.owner, 'conversation-disabled-suggestion'),
     ).rejects.toMatchObject({ code: 'AI_ASSISTANT_DISABLED' })
@@ -209,9 +211,9 @@ describe('Inbox assistant backend', () => {
   })
 
   it('uses only tenant-scoped, category-authorized catalog facts for Gemini auto-replies', async () => {
-    const f = fixture()
-    const allowedProductId = f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
-    f.createProduct('CUP-01', 'Cốc gốm', 'Đồ gia dụng', 90000)
+    const f = await fixture()
+    const allowedProductId = await f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
+    await f.createProduct('CUP-01', 'Cốc gốm', 'Đồ gia dụng', 90000)
     f.createConversation('conversation-gemini-reply', 'Khách hỏi giá serum')
     f.db
       .prepare(
@@ -225,7 +227,7 @@ describe('Inbox assistant backend', () => {
       handoffReason: 'Cần nhân viên tiếp nhận.',
     }
     const fetchImpl = vi.fn(async () => geminiResponse(output))
-    const assistant = createAutoReplyAssistant(
+    const assistant = await createAutoReplyAssistant(
       f,
       f.owner,
       'conversation-gemini-reply',
@@ -245,8 +247,8 @@ describe('Inbox assistant backend', () => {
   })
 
   it('rejects unverified prices in generated replies', async () => {
-    const f = fixture()
-    f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
+    const f = await fixture()
+    await f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
     f.createConversation('conversation-forged-product', 'Khách hỏi serum')
     f.db
       .prepare(
@@ -261,15 +263,20 @@ describe('Inbox assistant backend', () => {
         handoffReason: '',
       }),
     )
-    const assistant = createAutoReplyAssistant(f, f.owner, 'conversation-forged-product', fetchImpl)
+    const assistant = await createAutoReplyAssistant(
+      f,
+      f.owner,
+      'conversation-forged-product',
+      fetchImpl,
+    )
 
     const result = await assistant.processDueJobs(f.owner)
     expect(result.failures).toEqual([expect.objectContaining({ code: 'GEMINI_UNGROUNDED_CLAIM' })])
   })
 
   it('rejects availability claims without a matching catalog item', async () => {
-    const f = fixture()
-    f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
+    const f = await fixture()
+    await f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
     f.createConversation('conversation-unknown-stock', 'Khách hỏi serum')
     f.db
       .prepare(
@@ -284,16 +291,21 @@ describe('Inbox assistant backend', () => {
         handoffReason: '',
       }),
     )
-    const assistant = createAutoReplyAssistant(f, f.owner, 'conversation-unknown-stock', fetchImpl)
+    const assistant = await createAutoReplyAssistant(
+      f,
+      f.owner,
+      'conversation-unknown-stock',
+      fetchImpl,
+    )
 
     const result = await assistant.processDueJobs(f.owner)
     expect(result.failures).toEqual([expect.objectContaining({ code: 'GEMINI_UNGROUNDED_CLAIM' })])
   })
 
   it('uses the Leader team catalog scope for Gemini auto-replies', async () => {
-    const f = fixture()
-    const allowedProductId = f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
-    f.createProduct('CUP-01', 'Cốc gốm', 'Đồ gia dụng', 90000)
+    const f = await fixture()
+    const allowedProductId = await f.createProduct('SERUM-01', 'Serum dưỡng da', 'Mỹ phẩm', 120000)
+    await f.createProduct('CUP-01', 'Cốc gốm', 'Đồ gia dụng', 90000)
     const managerId = randomUUID()
     const memberId = randomUUID()
     f.db
@@ -329,7 +341,12 @@ describe('Inbox assistant backend', () => {
         handoffReason: 'Cần nhân viên tiếp nhận.',
       }),
     )
-    const assistant = createAutoReplyAssistant(f, manager, 'conversation-team-scope', fetchImpl)
+    const assistant = await createAutoReplyAssistant(
+      f,
+      manager,
+      'conversation-team-scope',
+      fetchImpl,
+    )
 
     const result = await assistant.processDueJobs(manager)
     const request = JSON.parse(fetchImpl.mock.calls[0][1].body)
@@ -338,8 +355,8 @@ describe('Inbox assistant backend', () => {
     expect(prompt.products.map((product) => product.id)).toEqual([allowedProductId])
   })
 
-  it('debounces incoming messages and suppresses automatic replies on handover', () => {
-    const f = fixture()
+  it('debounces incoming messages and suppresses automatic replies on handover', async () => {
+    const f = await fixture()
     f.createConversation('conversation-debounce', 'Khách hỏi sản phẩm')
     f.db
       .prepare(
@@ -388,7 +405,7 @@ describe('Inbox assistant backend', () => {
   })
 
   it('auto-replies to the latest unanswered Facebook message when enabled for its conversation', async () => {
-    const f = fixture()
+    const f = await fixture()
     const customerId = f.db.prepare('SELECT id FROM customers WHERE tenant_id=?').get(f.tenantId).id
     const pageId = '123'
     const recipientId = '456'
@@ -450,7 +467,7 @@ describe('Inbox assistant backend', () => {
       now: () => clock,
     })
     await assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase: '' })
-    assistant.setConversationEnabled(f.owner, 'conversation-facebook-auto-reply', {
+    await assistant.setConversationEnabled(f.owner, 'conversation-facebook-auto-reply', {
       enabled: true,
     })
     expect(
@@ -470,6 +487,7 @@ describe('Inbox assistant backend', () => {
       pageId,
       recipientId,
       'Dạ, shop có thể hỗ trợ mình đặt hàng ạ.',
+      expect.stringMatching(/^fb-send-/),
     )
     expect(
       f.db
@@ -486,7 +504,7 @@ describe('Inbox assistant backend', () => {
   })
 
   it('queues the latest unanswered message when enabling auto-reply for a conversation', async () => {
-    const f = fixture()
+    const f = await fixture()
     f.createConversation('conversation-enable-auto-reply', 'Khách muốn mua hàng')
     await f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase: '' })
     f.db
@@ -496,7 +514,7 @@ describe('Inbox assistant backend', () => {
       )
       .run(randomUUID(), f.tenantId, 'conversation-enable-auto-reply', now, now)
 
-    f.assistant.setConversationEnabled(f.owner, 'conversation-enable-auto-reply', {
+    await f.assistant.setConversationEnabled(f.owner, 'conversation-enable-auto-reply', {
       enabled: true,
     })
 
@@ -511,7 +529,7 @@ describe('Inbox assistant backend', () => {
   })
 
   it('escalates difficult conversations to the assigned Member and their Leader only', async () => {
-    const f = fixture()
+    const f = await fixture()
     const memberId = randomUUID()
     const leaderId = randomUUID()
     f.db
@@ -537,7 +555,7 @@ describe('Inbox assistant backend', () => {
       .prepare('UPDATE conversations SET tags_json=? WHERE tenant_id=? AND id=?')
       .run(JSON.stringify(['Mỹ phẩm']), f.tenantId, 'conversation-escalation')
     await f.assistant.updateSettings(f.owner, { mode: 'auto_reply', knowledgeBase: '' })
-    f.assistant.setConversationEnabled(f.owner, 'conversation-escalation', { enabled: true })
+    await f.assistant.setConversationEnabled(f.owner, 'conversation-escalation', { enabled: true })
     f.db
       .prepare(
         `INSERT INTO messages(id,tenant_id,conversation_id,type,text,sent_at,created_at)
@@ -568,7 +586,7 @@ describe('Inbox assistant backend', () => {
     const outsider = { tenantId: f.tenantId, userId: outsiderId, role: 'staff' }
 
     expect(result).toMatchObject({ processedCount: 1, sentCount: 0, escalatedCount: 1 })
-    expect(assistant.listEscalations(f.owner)).toMatchObject([
+    expect(await assistant.listEscalations(f.owner)).toMatchObject([
       {
         conversationId: 'conversation-escalation',
         leaderId,
@@ -576,11 +594,11 @@ describe('Inbox assistant backend', () => {
         status: 'waiting_member',
       },
     ])
-    expect(assistant.listEscalations(manager)).toHaveLength(1)
-    expect(assistant.listEscalations(member)).toHaveLength(1)
-    expect(assistant.listEscalations(outsider)).toHaveLength(0)
-    const escalationId = assistant.listEscalations(manager)[0].id
-    expect(() => assistant.resolveEscalation(outsider, escalationId)).toThrow(
+    expect(await assistant.listEscalations(manager)).toHaveLength(1)
+    expect(await assistant.listEscalations(member)).toHaveLength(1)
+    expect(await assistant.listEscalations(outsider)).toHaveLength(0)
+    const escalationId = (await assistant.listEscalations(manager))[0].id
+    await expect(assistant.resolveEscalation(outsider, escalationId)).rejects.toThrow(
       'Không tìm thấy mục bàn giao cần xử lý.',
     )
     const response = { status: 0, body: null }
@@ -599,7 +617,7 @@ describe('Inbox assistant backend', () => {
       status: 200,
       body: { id: escalationId, status: 'resolved' },
     })
-    expect(assistant.listEscalations(f.owner)).toHaveLength(0)
+    expect(await assistant.listEscalations(f.owner)).toHaveLength(0)
     expect(
       f.db
         .prepare(

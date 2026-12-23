@@ -1,5 +1,5 @@
-import { productShopLinks } from './product-shop-links.mjs'
-import { createBusinessDataScope } from './business-data-scope.mjs'
+import { productShopLinksAsync } from './product-shop-links.mjs'
+import { getCategoryScopeAsync, isProductInScope } from './business-data-scope-async.mjs'
 
 export function canViewInventoryCost(role, permissions) {
   return (
@@ -11,11 +11,12 @@ export function canViewInventoryCost(role, permissions) {
 
 export const hasProductScope = (role) => ['manager', 'staff', 'viewer'].includes(role)
 
-export function productVisibility(db, actor, links) {
+export async function productVisibilityAsync(asyncDb, actor, links) {
   if (!hasProductScope(actor.role)) return { visible: () => true, visibleShop: () => true }
-  const shops = links ?? productShopLinks(db, actor.tenantId)
-  const { getCategoryScope, isProductInScope } = createBusinessDataScope(db)
-  const scope = getCategoryScope(actor)
+  const [shops, scope] = await Promise.all([
+    links ? Promise.resolve(links) : productShopLinksAsync(asyncDb, actor.tenantId),
+    getCategoryScopeAsync(asyncDb, actor),
+  ])
   return {
     visible: (sku) => isProductInScope(scope, sku, shops.get(sku.id) ?? new Set()),
     visibleShop: (id) => scope.shopIds.has(id),

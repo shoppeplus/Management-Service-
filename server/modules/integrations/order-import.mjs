@@ -11,8 +11,8 @@ const isAllowedId = (value) =>
 
 const normalizePhone = (value) => String(value ?? '').replace(/\D/g, '')
 
-export function importTikTokShopOrders({ repository, business, actor, synced, warehouseId }) {
-  const warehouse = repository.findActiveWarehouse(actor.tenantId, warehouseId)
+export async function importTikTokShopOrders({ repository, business, actor, synced, warehouseId }) {
+  const warehouse = await repository.findActiveWarehouse(actor.tenantId, warehouseId)
   if (!warehouse) fail(422, 'INVALID_WAREHOUSE', 'Kho đã chọn không tồn tại hoặc đã ngừng.')
 
   const imported = []
@@ -32,7 +32,7 @@ export function importTikTokShopOrders({ repository, business, actor, synced, wa
     const externalOrderId = String(order.order_id ?? '')
     if (!isAllowedId(externalOrderId))
       fail(502, 'TIKTOK_SHOP_INVALID_RESPONSE', 'TikTok Shop trả về mã đơn không hợp lệ.')
-    const existing = repository.findImportedTikTokShopOrder(
+    const existing = await repository.findImportedTikTokShopOrder(
       actor.tenantId,
       synced.shopId,
       externalOrderId,
@@ -65,7 +65,7 @@ export function importTikTokShopOrders({ repository, business, actor, synced, wa
         mappingMissing = true
         break
       }
-      const mapping = repository.findTikTokShopSkuMapping(
+      const mapping = await repository.findTikTokShopSkuMapping(
         actor.tenantId,
         synced.shopId,
         externalProductId,
@@ -127,9 +127,9 @@ export function importTikTokShopOrders({ repository, business, actor, synced, wa
     const requestId = `ttshop-${createHash('sha256')
       .update(`${actor.tenantId}:${synced.shopId}:${externalOrderId}`)
       .digest('hex')}`
-    const existingOrder = repository.findSalesOrderByRequest(actor.tenantId, requestId)
+    const existingOrder = await repository.findSalesOrderByRequest(actor.tenantId, requestId)
     if (existingOrder) {
-      repository.recordTikTokShopOrderImport({
+      await repository.recordTikTokShopOrderImport({
         tenantId: actor.tenantId,
         shopId: synced.shopId,
         externalOrderId,
@@ -142,14 +142,14 @@ export function importTikTokShopOrders({ repository, business, actor, synced, wa
 
     try {
       const customer =
-        repository.findCustomerByPhone(actor.tenantId, normalizedPhone) ??
-        business.createCustomer(actor, {
+        (await repository.findCustomerByPhone(actor.tenantId, normalizedPhone)) ??
+        (await business.createCustomer(actor, {
           name: recipientName,
           phone: recipientPhone,
           email: '',
           company: '',
           location: '',
-        })
+        }))
       if (typeof customer?.id !== 'string')
         fail(500, 'TIKTOK_SHOP_CUSTOMER_CREATE_FAILED', 'Không thể tạo hồ sơ khách hàng.')
       const paymentDetails = [
@@ -165,7 +165,7 @@ export function importTikTokShopOrders({ repository, business, actor, synced, wa
         )
           ? 'cod'
           : 'bank_transfer'
-      business.createOrder(actor, {
+      await business.createOrder(actor, {
         customerId: customer.id,
         sourceShopId: synced.shopId,
         clientRequestId: requestId,
@@ -179,14 +179,14 @@ export function importTikTokShopOrders({ repository, business, actor, synced, wa
         note: `Đơn TikTok Shop ${externalOrderId} · ${status}. Đơn được nhập ở trạng thái nháp; phương thức nội bộ ${paymentMethod} chỉ là gợi ý, cần đối chiếu giá, phí và thanh toán trên sàn trước khi xác nhận.`,
         warehouseId,
       })
-      const createdOrder = repository.findSalesOrderByRequest(actor.tenantId, requestId)
+      const createdOrder = await repository.findSalesOrderByRequest(actor.tenantId, requestId)
       if (!createdOrder)
         fail(
           500,
           'TIKTOK_SHOP_ORDER_IMPORT_FAILED',
           'Không tìm thấy đơn nháp sau khi nhập TikTok Shop.',
         )
-      repository.recordTikTokShopOrderImport({
+      await repository.recordTikTokShopOrderImport({
         tenantId: actor.tenantId,
         shopId: synced.shopId,
         externalOrderId,

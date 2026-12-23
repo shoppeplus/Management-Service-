@@ -21,10 +21,10 @@ describe('inventory import staging migration', () => {
 })
 
 fixtureTest('creating a staging batch leaves stock balances unchanged', async (testContext) => {
-  const context = fixture(testContext)
+  const context = await fixture(testContext)
   const { createInventoryStaging } = await import('./service.mjs')
   const staging = createInventoryStaging(context.db, context.inventory)
-  const zeroStockBatch = staging.createBatch(context.actor, {
+  const zeroStockBatch = await staging.createBatch(context.actor, {
     warehouseId: context.warehouse,
     fileName: 'zero-stock.xlsx',
     importMode: 'opening_stock',
@@ -41,7 +41,7 @@ fixtureTest('creating a staging batch leaves stock balances unchanged', async (t
     ],
   })
   expect(
-    staging.approveBatch(context.actor, zeroStockBatch.id, 'zero-stock-opening-key').status,
+    (await staging.approveBatch(context.actor, zeroStockBatch.id, 'zero-stock-opening-key')).status,
   ).toBe('approved')
   const zeroSku = context.db
     .prepare('SELECT id FROM inventory_skus WHERE tenant_id=? AND sku=?')
@@ -55,7 +55,7 @@ fixtureTest('creating a staging batch leaves stock balances unchanged', async (t
     context.db
       .prepare('SELECT on_hand FROM balances WHERE tenant_id=? AND sku_id=? AND warehouse_id=?')
       .get(context.actor.tenantId, context.sku, context.warehouse)?.on_hand ?? 0
-  const batch = staging.createBatch(context.actor, {
+  const batch = await staging.createBatch(context.actor, {
     warehouseId: context.warehouse,
     fileName: 'stock.xlsx',
     importMode: 'opening_stock',
@@ -92,9 +92,11 @@ fixtureTest('creating a staging batch leaves stock balances unchanged', async (t
     .prepare('SELECT id FROM inventory_skus WHERE tenant_id=? AND sku=?')
     .get(context.actor.tenantId, 'NEW-1')
   expect(newSkuBefore).toBeUndefined()
-  const approved = staging.approveBatch(context.actor, batch.id, 'opening-stock-key-1')
+  const approved = await staging.approveBatch(context.actor, batch.id, 'opening-stock-key-1')
   expect(approved.status).toBe('approved')
-  expect(staging.approveBatch(context.actor, batch.id, 'opening-stock-key-1').id).toBe(batch.id)
+  expect((await staging.approveBatch(context.actor, batch.id, 'opening-stock-key-1')).id).toBe(
+    batch.id,
+  )
   const newBalance = context.db
     .prepare(
       `SELECT b.on_hand FROM balances b JOIN inventory_skus s
@@ -117,20 +119,22 @@ fixtureTest('creating a staging batch leaves stock balances unchanged', async (t
 fixtureTest(
   'catalog updates preserve balances and reconciliation posts only the delta',
   async (testContext) => {
-    const context = fixture(testContext)
+    const context = await fixture(testContext)
     const { createInventoryStaging } = await import('./service.mjs')
     const staging = createInventoryStaging(context.db, context.inventory)
-    context.command('sku.update', {
+    await context.command('sku.update', {
       id: context.sku,
       category: 'Điện tử',
       subCategory: 'Camera & An ninh',
     })
-    const secondLocation = context.command('location.create', {
-      warehouseId: context.warehouse,
-      code: 'BACK',
-      name: 'Back shelf',
-    }).id
-    context.receipt(5, 100, { locationId: secondLocation })
+    const secondLocation = (
+      await context.command('location.create', {
+        warehouseId: context.warehouse,
+        code: 'BACK',
+        name: 'Back shelf',
+      })
+    ).result.id
+    await context.receipt(5, 100, { locationId: secondLocation })
     const common = {
       sku: 'LUMI-HC',
       name: 'Updated product',
@@ -147,14 +151,14 @@ fixtureTest(
       maxStock: 10,
       leadTimeDays: 7,
     }
-    const update = staging.createBatch(context.actor, {
+    const update = await staging.createBatch(context.actor, {
       warehouseId: context.warehouse,
       fileName: 'catalog.xlsx',
       importMode: 'update_catalog',
       note: '',
       rows: [common],
     })
-    staging.approveBatch(context.actor, update.id, 'catalog-update-key-1')
+    await staging.approveBatch(context.actor, update.id, 'catalog-update-key-1')
     expect(
       context.db
         .prepare(
@@ -162,20 +166,20 @@ fixtureTest(
         )
         .get(context.actor.tenantId, context.sku, context.warehouse).on_hand,
     ).toBe(5)
-    const reconcile = staging.createBatch(context.actor, {
+    const reconcile = await staging.createBatch(context.actor, {
       warehouseId: context.warehouse,
       fileName: 'count.xlsx',
       importMode: 'reconcile_stock',
       note: '',
       rows: [{ ...common, quantity: 2 }],
     })
-    const detail = staging.getBatch(context.actor, reconcile.id)
+    const detail = await staging.getBatch(context.actor, reconcile.id)
     expect(detail.rows[0].reconciliation).toEqual({
       currentQuantity: 5,
       targetQuantity: 2,
       delta: -3,
     })
-    staging.approveBatch(context.actor, reconcile.id, 'stock-count-key-1')
+    await staging.approveBatch(context.actor, reconcile.id, 'stock-count-key-1')
     const balance = context.db
       .prepare(
         'SELECT COALESCE(SUM(on_hand),0) AS on_hand FROM balances WHERE tenant_id=? AND sku_id=? AND warehouse_id=?',
@@ -188,7 +192,7 @@ fixtureTest(
       .get(context.actor.tenantId, context.sku, context.warehouse)
     expect(balance.on_hand).toBe(2)
     expect(ledger.quantity).toBe(balance.on_hand)
-    const completed = staging.getBatch(context.actor, reconcile.id)
+    const completed = await staging.getBatch(context.actor, reconcile.id)
     expect(completed.rows[0].reconciliation).toEqual({
       currentQuantity: 5,
       targetQuantity: 2,
@@ -198,10 +202,10 @@ fixtureTest(
 )
 
 fixtureTest('rejecting a batch does not create products or move stock', async (testContext) => {
-  const context = fixture(testContext)
+  const context = await fixture(testContext)
   const { createInventoryStaging } = await import('./service.mjs')
   const staging = createInventoryStaging(context.db, context.inventory)
-  expect(() =>
+  await expect(
     staging.createBatch(context.actor, {
       warehouseId: context.warehouse,
       fileName: 'invalid.xlsx',
@@ -226,8 +230,8 @@ fixtureTest('rejecting a batch does not create products or move stock', async (t
         },
       ],
     }),
-  ).toThrow(/danh mục/i)
-  const batch = staging.createBatch(context.actor, {
+  ).rejects.toThrow(/danh mục/i)
+  const batch = await staging.createBatch(context.actor, {
     warehouseId: context.warehouse,
     fileName: 'reject.xlsx',
     importMode: 'opening_stock',
@@ -251,9 +255,9 @@ fixtureTest('rejecting a batch does not create products or move stock', async (t
       },
     ],
   })
-  expect(staging.rejectBatch(context.actor, batch.id, { reason: 'Wrong import file' }).status).toBe(
-    'rejected',
-  )
+  expect(
+    (await staging.rejectBatch(context.actor, batch.id, { reason: 'Wrong import file' })).status,
+  ).toBe('rejected')
   expect(
     context.db
       .prepare('SELECT 1 FROM inventory_skus WHERE tenant_id=? AND sku=?')
@@ -264,7 +268,7 @@ fixtureTest('rejecting a batch does not create products or move stock', async (t
 fixtureTest(
   'inventory staging route validates and accepts a pending batch',
   async (testContext) => {
-    const context = fixture(testContext)
+    const context = await fixture(testContext)
     const { handleRoute } = await import('./inventory-staging.routes.mjs')
     let status = 0
     let response = null

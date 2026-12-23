@@ -1,13 +1,16 @@
-import { hasPermission, hierarchyTierForRole } from '../../access-control.mjs'
+import {
+  hasAdminCapabilityAsync,
+  hasPermissionAsync,
+  hierarchyTierForRole,
+} from '../../access-control.mjs'
 import { DomainError } from '../../database.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
 import { normalize, requestGeminiReply } from './gemini.mjs'
 import { createInboxAssistantRepository } from './repository.mjs'
 
 const fail = (status, code, message) => {
   throw new DomainError(status, code, message)
 }
-
-const isAdmin = (actor) => ['owner', 'admin'].includes(actor.role)
 
 export function createInboxAssistant(
   db,
@@ -19,21 +22,23 @@ export function createInboxAssistant(
     now = () => new Date(),
   },
 ) {
-  const repository = createInboxAssistantRepository(db)
+  const asyncDb = createAsyncDatabase(db)
+  const isAdmin = (actor) => hasAdminCapabilityAsync(asyncDb, actor, 'inboxAssistant.manage')
+  const repository = createInboxAssistantRepository(asyncDb)
   const timestamp = () => now().toISOString()
   const globalSettings = (tenantId) => repository.getGlobalSettings(tenantId)
 
-  const requireConversation = (actor, conversationId) => {
-    const snapshot = business.inbox(actor)
+  const requireConversation = async (actor, conversationId) => {
+    const snapshot = await business.inbox(actor)
     const conversation = snapshot.conversations.find((item) => item.id === conversationId)
     if (!conversation) fail(404, 'NOT_FOUND', 'Không tìm thấy hội thoại.')
     return conversation
   }
 
-  const requireGeminiCredentials = (actor) => {
-    if (!repository.hasSavedGeminiCredential(actor.tenantId))
+  const requireGeminiCredentials = async (actor) => {
+    if (!(await repository.hasSavedGeminiCredential(actor.tenantId)))
       fail(503, 'GEMINI_CREDENTIAL_NOT_CONFIGURED', 'Admin cần lưu Gemini API key trong Cài đặt.')
-    const credentials = integrations.credentialsFor(actor, 'gemini')
+    const credentials = await integrations.credentialsFor(actor, 'gemini')
     if (typeof credentials.apiKey !== 'string' || !credentials.apiKey.trim())
       fail(503, 'GEMINI_CREDENTIAL_NOT_CONFIGURED', 'Gemini API key đã lưu không hợp lệ.')
     const model = credentials.model || 'gemini-3.8-flash'
@@ -42,28 +47,33 @@ export function createInboxAssistant(
     return { apiKey: credentials.apiKey, model }
   }
 
-  const settingsForActor = (actor) => {
-    const settings = globalSettings(actor.tenantId)
+  const settingsForActor = async (actor) => {
+    const [settings, geminiConfigured, admin] = await Promise.all([
+      globalSettings(actor.tenantId),
+      repository.hasSavedGeminiCredential(actor.tenantId),
+      isAdmin(actor),
+    ])
     return {
       mode: settings.mode,
-      geminiConfigured: repository.hasSavedGeminiCredential(actor.tenantId),
-      ...(isAdmin(actor) ? { knowledgeBase: settings.knowledge_base } : {}),
+      geminiConfigured,
+      ...(admin ? { knowledgeBase: settings.knowledge_base } : {}),
     }
   }
 
-  const conversationSettingsForActor = (actor, conversationId) => {
-    const conversation = requireConversation(actor, conversationId)
-    const settings = globalSettings(actor.tenantId)
-    const conversationSettings = repository.getConversationSettings(actor.tenantId, conversationId)
+  const conversationSettingsForActor = async (actor, conversationId) => {
+    const conversation = await requireConversation(actor, conversationId)
+    const [settings, conversationSettings, claimed, geminiConfigured] = await Promise.all([
+      globalSettings(actor.tenantId),
+      repository.getConversationSettings(actor.tenantId, conversationId),
+      repository.hasClaim(actor.tenantId, conversationId),
+      repository.hasSavedGeminiCredential(actor.tenantId),
+    ])
     const handoverTag = conversation.tags.some((tag) => normalize(tag) === 'ngat chuoi')
     return {
       mode: settings.mode,
       enabled: Boolean(conversationSettings.enabled),
-      paused:
-        repository.hasClaim(actor.tenantId, conversationId) ||
-        handoverTag ||
-        conversation.status === 'closed',
-      geminiConfigured: repository.hasSavedGeminiCredential(actor.tenantId),
+      paused: claimed || handoverTag || conversation.status === 'closed',
+      geminiConfigured,
       context: {
         channel: conversation.channel,
         shopId: conversation.shopId ?? null,
@@ -72,27 +82,28 @@ export function createInboxAssistant(
     }
   }
 
-  const productContext = (actor, conversation) => {
-    const scope = business.inboxCatalogScope(actor, conversation)
-    const catalogCategories = repository.listProductCategories(actor.tenantId)
+  const productContext = async (actor, conversation) => {
+    const scope = await business.inboxCatalogScope(actor, conversation)
+    const shopId = conversation.channel === 'tiktok' ? conversation.shopId : undefined
+    if (shopId && !scope.isTenantWide && !scope.shopIds.includes(shopId))
+      fail(404, 'NOT_FOUND', 'Không tìm thấy hội thoại.')
+    const [catalogCategories, shopCategories, messages] = await Promise.all([
+      repository.listProductCategories(actor.tenantId),
+      shopId ? repository.listShopCategories(actor.tenantId, shopId) : [],
+      repository.listRecentMessages(actor.tenantId, conversation.id),
+    ])
     const scopedCategories = scope.isTenantWide
       ? catalogCategories
       : catalogCategories.filter((category) =>
           scope.categories.some((allowed) => normalize(allowed) === normalize(category)),
         )
-    const shopId = conversation.channel === 'tiktok' ? conversation.shopId : undefined
-    if (shopId && !scope.isTenantWide && !scope.shopIds.includes(shopId))
-      fail(404, 'NOT_FOUND', 'Không tìm thấy hội thoại.')
     const categories = shopId
-      ? repository
-          .listShopCategories(actor.tenantId, shopId)
-          .filter(
-            (category) =>
-              scope.isTenantWide ||
-              scopedCategories.some((allowed) => normalize(allowed) === normalize(category)),
-          )
+      ? shopCategories.filter(
+          (category) =>
+            scope.isTenantWide ||
+            scopedCategories.some((allowed) => normalize(allowed) === normalize(category)),
+        )
       : scopedCategories
-    const messages = repository.listRecentMessages(actor.tenantId, conversation.id)
     const conversationText = normalize(
       [conversation.subject, ...conversation.tags, ...messages.map((message) => message.text)].join(
         ' ',
@@ -106,7 +117,7 @@ export function createInboxAssistant(
       : categories.filter((category) => conversationText.includes(normalize(category)))
     return {
       categories: relevantCategories,
-      products: repository.listGroundedProducts(actor.tenantId, relevantCategories, shopId),
+      products: await repository.listGroundedProducts(actor.tenantId, relevantCategories, shopId),
       messages,
     }
   }
@@ -114,8 +125,10 @@ export function createInboxAssistant(
   const callGemini = async (actor, conversation, settings) => {
     if (typeof fetchImpl !== 'function')
       fail(503, 'GEMINI_API_UNAVAILABLE', 'Máy chủ chưa thể kết nối Gemini AI API.')
-    const { apiKey, model } = requireGeminiCredentials(actor)
-    const { products, messages } = productContext(actor, conversation)
+    const [{ apiKey, model }, { products, messages }] = await Promise.all([
+      requireGeminiCredentials(actor),
+      productContext(actor, conversation),
+    ])
     return requestGeminiReply({
       fetchImpl,
       apiKey,
@@ -127,27 +140,27 @@ export function createInboxAssistant(
     })
   }
 
-  const updateSettings = (actor, input) => {
-    if (!isAdmin(actor))
+  const updateSettings = async (actor, input) => {
+    if (!(await isAdmin(actor)))
       fail(403, 'FORBIDDEN', 'Chỉ Admin mới được cấu hình Trợ lý AI toàn doanh nghiệp.')
-    if (input.mode !== 'off') requireGeminiCredentials(actor)
-    repository.setGlobalSettings(actor.tenantId, {
+    if (input.mode !== 'off') await requireGeminiCredentials(actor)
+    await repository.setGlobalSettings(actor.tenantId, {
       ...input,
       updatedAt: timestamp(),
     })
     return settingsForActor(actor)
   }
 
-  const setConversationEnabled = (actor, conversationId, input) => {
-    const conversation = requireConversation(actor, conversationId)
-    const settings = globalSettings(actor.tenantId)
+  const setConversationEnabled = async (actor, conversationId, input) => {
+    const conversation = await requireConversation(actor, conversationId)
+    const settings = await globalSettings(actor.tenantId)
     const handoverTag = conversation.tags.some((tag) => normalize(tag) === 'ngat chuoi')
     if (input.enabled && settings.mode === 'off')
       fail(409, 'AI_ASSISTANT_DISABLED', 'Admin chưa bật Trợ lý AI cho doanh nghiệp.')
     if (input.enabled && handoverTag)
       fail(409, 'AI_HUMAN_HANDOVER', 'Gỡ tag Ngắt chuỗi trước khi bật lại Trợ lý AI.')
-    if (input.enabled) requireGeminiCredentials(actor)
-    repository.setConversationEnabled(
+    if (input.enabled) await requireGeminiCredentials(actor)
+    await repository.setConversationEnabled(
       actor.tenantId,
       conversationId,
       actor.userId,
@@ -158,21 +171,28 @@ export function createInboxAssistant(
   }
 
   const suggestReply = async (actor, conversationId) => {
-    if (!hasPermission(db, actor.tenantId, actor.userId, actor.role, 'inbox.message'))
+    if (
+      !(await hasPermissionAsync(
+        asyncDb,
+        actor.tenantId,
+        actor.userId,
+        actor.role,
+        'inbox.message',
+      ))
+    )
       fail(403, 'FORBIDDEN', 'Bạn không có quyền gợi ý câu trả lời.')
-    const conversation = requireConversation(actor, conversationId)
-    const settings = globalSettings(actor.tenantId)
-    const conversationSettings = repository.getConversationSettings(actor.tenantId, conversationId)
+    const conversation = await requireConversation(actor, conversationId)
+    const [settings, conversationSettings, claimed] = await Promise.all([
+      globalSettings(actor.tenantId),
+      repository.getConversationSettings(actor.tenantId, conversationId),
+      repository.hasClaim(actor.tenantId, conversationId),
+    ])
     const handoverTag = conversation.tags.some((tag) => normalize(tag) === 'ngat chuoi')
     if (settings.mode !== 'auto_reply')
       fail(409, 'AI_ASSISTANT_DISABLED', 'Admin chưa bật Trợ lý AI cho doanh nghiệp.')
     if (!conversationSettings.enabled)
       fail(409, 'AI_ASSISTANT_DISABLED', 'Hãy bật Trợ lý AI cho hội thoại này trước.')
-    if (
-      conversation.status === 'closed' ||
-      handoverTag ||
-      repository.hasClaim(actor.tenantId, conversationId)
-    )
+    if (conversation.status === 'closed' || handoverTag || claimed)
       fail(409, 'AI_HUMAN_HANDOVER', 'Hội thoại đang do nhân viên tiếp nhận.')
 
     const generated = await callGemini(actor, conversation, settings)
@@ -185,16 +205,22 @@ export function createInboxAssistant(
     return { suggestion: generated.reply }
   }
 
-  const listEscalations = (actor) => {
+  const listEscalations = async (actor) => {
     const conversations = new Map(
-      business.inbox(actor).conversations.map((conversation) => [conversation.id, conversation]),
+      (await business.inbox(actor)).conversations.map((conversation) => [
+        conversation.id,
+        conversation,
+      ]),
     )
-    return repository
-      .listActiveEscalations(actor.tenantId)
+    const [active, admin] = await Promise.all([
+      repository.listActiveEscalations(actor.tenantId),
+      isAdmin(actor),
+    ])
+    return active
       .filter((escalation) => {
         const conversation = conversations.get(escalation.conversation_id)
         if (!conversation) return false
-        if (isAdmin(actor)) return true
+        if (admin) return true
         if (actor.role === 'manager') return escalation.leader_id === actor.userId
         return escalation.member_id === actor.userId || conversation.assigneeId === actor.userId
       })
@@ -210,11 +236,13 @@ export function createInboxAssistant(
       }))
   }
 
-  const resolveEscalation = (actor, escalationId) => {
-    if (!listEscalations(actor).some((item) => item.id === escalationId))
+  const resolveEscalation = async (actor, escalationId) => {
+    if (!(await listEscalations(actor)).some((item) => item.id === escalationId))
       fail(404, 'NOT_FOUND', 'Không tìm thấy mục bàn giao cần xử lý.')
     const updatedAt = timestamp()
-    if (!repository.resolveEscalation(actor.tenantId, escalationId, actor.userId, updatedAt))
+    if (
+      !(await repository.resolveEscalation(actor.tenantId, escalationId, actor.userId, updatedAt))
+    )
       fail(409, 'ESCALATION_ALREADY_RESOLVED', 'Mục bàn giao đã được xử lý.')
     return { id: escalationId, status: 'resolved' }
   }
@@ -227,39 +255,46 @@ export function createInboxAssistant(
     suggestReply,
     resolveEscalation,
     async processDueJobs(actor) {
-      const settings = globalSettings(actor.tenantId)
+      const settings = await globalSettings(actor.tenantId)
       if (settings.mode !== 'auto_reply')
         return { processedCount: 0, sentCount: 0, escalatedCount: 0, failures: [] }
       const accessibleConversations = new Map(
-        business.inbox(actor).conversations.map((conversation) => [conversation.id, conversation]),
+        (await business.inbox(actor)).conversations.map((conversation) => [
+          conversation.id,
+          conversation,
+        ]),
       )
-      const jobs = repository.listDueJobs(actor.tenantId, timestamp())
+      const jobs = await repository.listDueJobs(actor.tenantId, timestamp())
       const result = { processedCount: 0, sentCount: 0, escalatedCount: 0, failures: [] }
       for (const job of jobs) {
         const conversation = accessibleConversations.get(job.conversation_id)
         if (!conversation) continue
-        if (
-          conversation.status === 'closed' ||
-          !repository.getConversationSettings(actor.tenantId, conversation.id).enabled ||
-          repository.hasClaim(actor.tenantId, conversation.id)
-        ) {
-          repository.suppressJob(actor.tenantId, job.id, 'Conversation is paused.', timestamp())
+        const [convSettings, claimed] = await Promise.all([
+          repository.getConversationSettings(actor.tenantId, conversation.id),
+          repository.hasClaim(actor.tenantId, conversation.id),
+        ])
+        if (conversation.status === 'closed' || !convSettings.enabled || claimed) {
+          await repository.suppressJob(
+            actor.tenantId,
+            job.id,
+            'Conversation is paused.',
+            timestamp(),
+          )
           continue
         }
-        if (!repository.getJobSource(actor.tenantId, job.id)) continue
-        if (!repository.claimJob(actor.tenantId, job.id, timestamp())) continue
+        if (!(await repository.getJobSource(actor.tenantId, job.id))) continue
+        if (!(await repository.claimJob(actor.tenantId, job.id, timestamp()))) continue
         result.processedCount += 1
         try {
           const generated = await callGemini(actor, conversation, settings)
-          if (!repository.canSendJob(actor.tenantId, job.id)) continue
+          if (!(await repository.canSendJob(actor.tenantId, job.id))) continue
           if (generated.handoff) {
-            const leaderId = repository.findLeader(
-              actor.tenantId,
-              conversation.assigneeId || actor.userId,
-            )
-            const assignedUser = conversation.assigneeId
-              ? repository.findMember(actor.tenantId, conversation.assigneeId)
-              : null
+            const [leaderId, assignedUser] = await Promise.all([
+              repository.findLeader(actor.tenantId, conversation.assigneeId || actor.userId),
+              conversation.assigneeId
+                ? repository.findMember(actor.tenantId, conversation.assigneeId)
+                : null,
+            ])
             const memberId =
               assignedUser && hierarchyTierForRole(assignedUser.role) === 'F2'
                 ? assignedUser.id
@@ -270,7 +305,7 @@ export function createInboxAssistant(
                 'AI_ESCALATION_UNAVAILABLE',
                 'Không tìm được Leader để tiếp nhận hội thoại.',
               )
-            repository.recordEscalation(
+            await repository.recordEscalation(
               actor.tenantId,
               job.id,
               conversation.id,
@@ -281,20 +316,20 @@ export function createInboxAssistant(
               memberId ? 'waiting_member' : 'waiting_leader',
               timestamp(),
             )
-            repository.suppressJob(
+            await repository.suppressJob(
               actor.tenantId,
               job.id,
               'Escalated to a human teammate.',
               timestamp(),
             )
-            repository.claimHuman(
+            await repository.claimHuman(
               actor.tenantId,
               conversation.id,
               actor.userId,
               'human',
               timestamp(),
             )
-            repository.recordEvent(
+            await repository.recordEvent(
               actor.tenantId,
               conversation.id,
               job.id,
@@ -312,15 +347,15 @@ export function createInboxAssistant(
               'CHANNEL_NOT_CONNECTED',
               'Kênh này chưa có adapter gửi tin tự động. Không có tin nào được gửi.',
             )
-          if (!repository.canSendJob(actor.tenantId, job.id)) continue
+          if (!(await repository.canSendJob(actor.tenantId, job.id))) continue
           await business.sendAiMessage(
             actor,
             conversation.id,
-            { text: generated.reply },
+            { text: generated.reply, requestId: 'assistant-' + job.id },
             facebookMessenger,
           )
-          repository.completeJob(actor.tenantId, job.id, timestamp())
-          repository.recordEvent(
+          await repository.completeJob(actor.tenantId, job.id, timestamp())
+          await repository.recordEvent(
             actor.tenantId,
             conversation.id,
             job.id,
@@ -332,8 +367,8 @@ export function createInboxAssistant(
           result.sentCount += 1
         } catch (error) {
           const code = typeof error?.code === 'string' ? error.code : 'AI_REPLY_FAILED'
-          repository.failJob(actor.tenantId, job.id, code, timestamp())
-          repository.recordEvent(
+          await repository.failJob(actor.tenantId, job.id, code, timestamp())
+          await repository.recordEvent(
             actor.tenantId,
             conversation.id,
             job.id,

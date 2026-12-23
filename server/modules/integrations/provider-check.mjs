@@ -13,16 +13,13 @@ import {
 export function createProviderChecker({ fetchImpl, defaults, now, tiktokBusinessEnabled }) {
   const providerName = (provider) => {
     if (!providers.has(provider))
-      fail(404, 'INTEGRATION_NOT_FOUND', 'Nh? cung c?p kh?ng ???c h? tr?.')
+      fail(404, 'INTEGRATION_NOT_FOUND', 'Nhà cung cấp không được hỗ trợ.')
     if (provider === 'tiktok' && !tiktokBusinessEnabled)
-      fail(404, 'INTEGRATION_DISABLED', 'T?ch h?p TikTok Business ?ang t?m ng?ng.')
+      fail(404, 'INTEGRATION_DISABLED', 'Tích hợp TikTok Business đang tạm ngưng.')
     return provider
   }
   const normalizeInput = (provider, input) => {
-    if (!isRecord(input)) fail(400, 'INVALID_FIELDS', 'Thông tin kết nối không hợp lệ.')
     if (provider === 'gemini') {
-      if (Object.keys(input).some((field) => !['apiKey', 'model'].includes(field)))
-        fail(400, 'INVALID_FIELDS', 'Chỉ chấp nhận apiKey và model.')
       const model =
         input.model === undefined
           ? defaults.gemini?.model || 'gemini-3.8-flash'
@@ -33,9 +30,6 @@ export function createProviderChecker({ fetchImpl, defaults, now, tiktokBusiness
       return { apiKey: cleanSecret(input.apiKey, 'Gemini API key'), model }
     }
     if (provider === 'shopee') {
-      const fields = ['partnerId', 'partnerKey', 'shopId', 'accessToken', 'refreshToken']
-      if (Object.keys(input).some((field) => !fields.includes(field)))
-        fail(400, 'INVALID_FIELDS', 'Thông tin Shopee có trường không được hỗ trợ.')
       return {
         partnerId: cleanId(input.partnerId, 'Shopee Partner ID'),
         partnerKey: cleanSecret(input.partnerKey, 'Shopee Partner Key'),
@@ -45,12 +39,7 @@ export function createProviderChecker({ fetchImpl, defaults, now, tiktokBusiness
       }
     }
     if (provider === 'lazada') {
-      const fields = ['appKey', 'appSecret', 'accessToken', 'refreshToken', 'region']
-      if (Object.keys(input).some((field) => !fields.includes(field)))
-        fail(400, 'INVALID_FIELDS', 'Thông tin Lazada có trường không được hỗ trợ.')
       const region = input.region === undefined ? 'vn' : input.region
-      if (!['vn', 'sg', 'my', 'id', 'th', 'ph'].includes(region))
-        fail(422, 'INVALID_CREDENTIAL', 'Khu vực Lazada không hợp lệ.')
       return {
         appKey: cleanId(input.appKey, 'Lazada App Key'),
         appSecret: cleanSecret(input.appSecret, 'Lazada App Secret'),
@@ -60,18 +49,6 @@ export function createProviderChecker({ fetchImpl, defaults, now, tiktokBusiness
       }
     }
     if (provider === 'tiktok') {
-      const fields = [
-        'clientKey',
-        'clientSecret',
-        'accessToken',
-        'refreshToken',
-        'openId',
-        'scope',
-        'accessTokenExpiresAt',
-        'refreshTokenExpiresAt',
-      ]
-      if (Object.keys(input).some((field) => !fields.includes(field)))
-        fail(400, 'INVALID_FIELDS', 'Thông tin TikTok có trường không được hỗ trợ.')
       return {
         clientKey: cleanClientKey(input.clientKey, 'TikTok Client Key'),
         clientSecret: cleanSecret(input.clientSecret, 'TikTok Client Secret'),
@@ -86,17 +63,6 @@ export function createProviderChecker({ fetchImpl, defaults, now, tiktokBusiness
       }
     }
     if (provider === 'tiktokshop') {
-      const fields = [
-        'appKey',
-        'appSecret',
-        'accessToken',
-        'refreshToken',
-        'shopCipher',
-        'accessTokenExpiresAt',
-        'refreshTokenExpiresAt',
-      ]
-      if (Object.keys(input).some((field) => !fields.includes(field)))
-        fail(400, 'INVALID_FIELDS', 'Thông tin TikTok Shop có trường không được hỗ trợ.')
       return {
         appKey: cleanClientKey(input.appKey, 'TikTok Shop App Key'),
         appSecret: cleanSecret(input.appSecret, 'TikTok Shop App Secret'),

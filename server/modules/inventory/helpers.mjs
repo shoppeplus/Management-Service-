@@ -1,7 +1,8 @@
 import { createActivityInputs } from './snapshot-metrics.mjs'
 import { randomUUID } from 'node:crypto'
 import { DomainError } from '../../database.mjs'
-import { permissionsForUser } from '../../access-control.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
+import { hasPermissionAsync, permissionsForUserAsync } from '../../access-control.mjs'
 import { parseInventoryConfig } from './schema.mjs'
 
 const fail = (code, message, status = 422) => {
@@ -93,73 +94,82 @@ function record(row) {
 }
 
 export function createInventoryHelpers(db, defaultConfig) {
-  const get = (sql, ...values) => db.prepare(sql).get(...values)
-  const all = (sql, ...values) => db.prepare(sql).all(...values)
-  const run = (sql, ...values) => db.prepare(sql).run(...values)
-  const configuration = (tenantId) => ({
+  const asyncDb = createAsyncDatabase(db)
+  const get = (sql, ...values) => asyncDb.prepare(sql).get(...values)
+  const all = (sql, ...values) => asyncDb.prepare(sql).all(...values)
+  const run = (sql, ...values) => asyncDb.prepare(sql).run(...values)
+  const configuration = async (tenantId) => ({
     ...defaultConfig,
-    ...JSON.parse(get('SELECT config_json FROM tenants WHERE id=?', tenantId).config_json),
+    ...JSON.parse((await get('SELECT config_json FROM tenants WHERE id=?', tenantId)).config_json),
   })
-  const authorize = (actor, action) => {
+  const authorize = async (actor, action) => {
     if (!actor || typeof actor.tenantId !== 'string' || typeof actor.userId !== 'string')
       fail('UNAUTHENTICATED', 'Cần đăng nhập để truy cập kho.', 401)
-    const user = get(
+    const user = await get(
       'SELECT * FROM users WHERE tenant_id = ? AND id = ? AND active = 1',
       actor.tenantId,
       actor.userId,
     )
     if (!user || (actor.role !== undefined && actor.role !== user.role))
       fail('FORBIDDEN', 'Người dùng không có quyền truy cập doanh nghiệp này.', 403)
-    const permissions = permissionsForUser(db, user.tenant_id, user.id, user.role)
+    const permissions = await permissionsForUserAsync(asyncDb, user.tenant_id, user.id, user.role)
     if (action && !permissions.includes(action))
       fail('FORBIDDEN', 'Vai trò của bạn không được thực hiện thao tác này.', 403)
     if (
-      !configuration(actor.tenantId).inventoryEnabled &&
-      (action ? action !== 'config.update' : !['owner', 'admin'].includes(user.role))
+      !(await configuration(actor.tenantId)).inventoryEnabled &&
+      (action
+        ? action !== 'config.update'
+        : !(await hasPermissionAsync(
+            asyncDb,
+            actor.tenantId,
+            actor.userId,
+            user.role,
+            'settings.manage',
+          )))
     )
       fail('MODULE_DISABLED', 'Phân hệ kho đang tắt trong cấu hình doanh nghiệp.', 403)
     return { ...actor, role: user.role, permissions }
   }
-  const requireRecord = (table, tenantId, entityId, label) => {
+  const requireRecord = async (table, tenantId, entityId, label) => {
     text(entityId, 'ID', 1, 200)
     return (
-      get(`SELECT * FROM ${table} WHERE tenant_id = ? AND id = ?`, tenantId, entityId) ??
+      (await get(`SELECT * FROM ${table} WHERE tenant_id = ? AND id = ?`, tenantId, entityId)) ??
       fail('NOT_FOUND', `${label} không tồn tại trong doanh nghiệp.`, 404)
     )
   }
-  const warehouse = (actor, entityId) => {
-    const row = requireRecord('warehouses', actor.tenantId, entityId, 'Kho')
+  const warehouse = async (actor, entityId) => {
+    const row = await requireRecord('warehouses', actor.tenantId, entityId, 'Kho')
     if (!row.active) fail('WAREHOUSE_INACTIVE', 'Kho đã ngừng hoạt động.')
     return row
   }
-  const sku = (actor, entityId) => {
-    const row = requireRecord('inventory_skus', actor.tenantId, entityId, 'SKU')
+  const sku = async (actor, entityId) => {
+    const row = await requireRecord('inventory_skus', actor.tenantId, entityId, 'SKU')
     if (!row.active) fail('SKU_INACTIVE', 'SKU đã ngừng hoạt động.')
     return row
   }
-  const location = (actor, warehouseId, locationId) => {
+  const location = async (actor, warehouseId, locationId) => {
     const row = locationId
-      ? get(
+      ? await get(
           'SELECT * FROM locations WHERE tenant_id = ? AND warehouse_id = ? AND id = ?',
           actor.tenantId,
           warehouseId,
           text(locationId, 'Vị trí', 1, 200),
         )
-      : get(
+      : await get(
           'SELECT * FROM locations WHERE tenant_id = ? AND warehouse_id = ? AND is_default = 1',
           actor.tenantId,
           warehouseId,
         )
     return row ?? fail('INVALID_LOCATION', 'Vị trí không thuộc kho đã chọn.')
   }
-  const balance = (actor, warehouseId, locationId, skuId) =>
-    get(
+  const balance = async (actor, warehouseId, locationId, skuId) =>
+    (await get(
       'SELECT * FROM balances WHERE tenant_id = ? AND warehouse_id = ? AND location_id = ? AND sku_id = ?',
       actor.tenantId,
       warehouseId,
       locationId,
       skuId,
-    ) ?? { on_hand: 0, reserved: 0, inventory_value: 0, damaged: 0, warranty: 0 }
+    )) ?? { on_hand: 0, reserved: 0, inventory_value: 0, damaged: 0, warranty: 0 }
   const audit = (actor, action, entityId, details) =>
     run(
       'INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at) VALUES (?,?,?,?,?,?,?)',
@@ -171,14 +181,16 @@ export function createInventoryHelpers(db, defaultConfig) {
       JSON.stringify(details),
       now(),
     )
-  const ledgerSequence = (actor, warehouseId) =>
-    get(
-      'SELECT COALESCE(MAX(sequence),0) AS sequence FROM ledger WHERE tenant_id = ? AND warehouse_id = ?',
-      actor.tenantId,
-      warehouseId,
+  const ledgerSequence = async (actor, warehouseId) =>
+    (
+      await get(
+        'SELECT COALESCE(MAX(sequence),0) AS sequence FROM ledger WHERE tenant_id = ? AND warehouse_id = ? AND reservation_id IS NULL',
+        actor.tenantId,
+        warehouseId,
+      )
     ).sequence
-  const movement = (actor, input) => {
-    const previous = balance(actor, input.warehouseId, input.locationId, input.skuId)
+  const movement = async (actor, input) => {
+    const previous = await balance(actor, input.warehouseId, input.locationId, input.skuId)
     const nextQuantity = add(previous.on_hand, input.quantity)
     if (nextQuantity < previous.reserved + previous.damaged + previous.warranty || nextQuantity < 0)
       fail(
@@ -194,7 +206,7 @@ export function createInventoryHelpers(db, defaultConfig) {
     if (nextQuantity === 0 && nextValue !== 0)
       fail('VALUATION_ERROR', 'Giá trị tồn không khớp số lượng.')
     const stamp = input.createdAt ?? now()
-    run(
+    await run(
       `INSERT INTO balances(tenant_id,warehouse_id,location_id,sku_id,on_hand,reserved,inventory_value,updated_at) VALUES (?,?,?,?,?,?,?,?)
       ON CONFLICT(tenant_id,warehouse_id,location_id,sku_id) DO UPDATE SET on_hand=excluded.on_hand,inventory_value=excluded.inventory_value,updated_at=excluded.updated_at`,
       actor.tenantId,
@@ -207,7 +219,7 @@ export function createInventoryHelpers(db, defaultConfig) {
       stamp,
     )
     const ledgerId = id()
-    run(
+    await run(
       'INSERT INTO ledger(id,tenant_id,warehouse_id,location_id,sku_id,document_id,count_id,kind,quantity,value_change,on_hand_after,value_after,actor_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       ledgerId,
       actor.tenantId,
@@ -228,6 +240,7 @@ export function createInventoryHelpers(db, defaultConfig) {
   }
 
   return {
+    asyncDb,
     fail,
     own,
     now,
@@ -260,6 +273,6 @@ export function createInventoryHelpers(db, defaultConfig) {
     ledgerSequence,
     movement,
     activityInputs: createActivityInputs({ all, get, now, record, add, multiply }),
-    permissionsForUser,
+    permissionsForUser: permissionsForUserAsync,
   }
 }

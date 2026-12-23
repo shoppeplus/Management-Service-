@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { DomainError, transaction } from '../../database.mjs'
+import { DomainError } from '../../database.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
 import {
   ALL_PERMISSIONS,
   DEFAULT_ROLE_PERMISSIONS,
-  permissionsForUser,
+  permissionsForUserAsync,
 } from '../../access-control.mjs'
 import {
   ACCOUNT_ROLES,
@@ -54,23 +55,25 @@ const passwordValue = (value) => {
   return value
 }
 export function createAccounts(db, { now = () => new Date() } = {}) {
-  const repository = createAccountsRepository(db)
+  const asyncDb = createAsyncDatabase(db)
+  const repository = createAccountsRepository(asyncDb)
   const queries = createAccountsQueries({
-    db,
+    db: asyncDb,
     repository,
+    createRepository: createAccountsRepository,
     now,
     fail,
-    permissionsForUser,
+    permissionsForUser: permissionsForUserAsync,
     allPermissions: ALL_PERMISSIONS,
     defaults: DEFAULT_ROLE_PERMISSIONS,
   })
   const { identity, requireManager } = queries
-  const availableEmail = (email) => {
-    if (repository.hasEmail(email))
+  const availableEmail = async (repo, email) => {
+    if (await repo.hasEmail(email))
       fail(409, 'EMAIL_IN_USE', 'Email này đã được đăng ký. Hãy đăng nhập hoặc dùng email khác.')
   }
-  const audit = (actor, action, entityId, details) =>
-    repository.insertAudit({
+  const audit = (repo, actor, action, entityId, details) =>
+    repo.insertAudit({
       id: randomUUID(),
       tenantId: actor.tenantId,
       actorId: actor.userId,
@@ -79,10 +82,10 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
       detailsJson: JSON.stringify(details),
       createdAt: now().toISOString(),
     })
-  const createCredentials = (userId, tenantId, email, hash, createdAt) =>
-    repository.insertCredentials({ userId, tenantId, email, passwordHash: hash, createdAt })
+  const createCredentials = (repo, userId, tenantId, email, hash, createdAt) =>
+    repo.insertCredentials({ userId, tenantId, email, passwordHash: hash, createdAt })
   return {
-    identity,
+    identity: (actor) => identity(actor),
     async register(input) {
       if (process.env.ALLOW_PUBLIC_REGISTRATION === 'false')
         fail(403, 'REGISTRATION_DISABLED', 'Chức năng tự đăng ký tài khoản hiện đang tắt.')
@@ -91,23 +94,24 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
       const name = text(payload.name, 'Tên người dùng')
       const email = emailAddress(payload.email)
       const password = passwordValue(payload.password)
-      availableEmail(email)
+      await availableEmail(repository, email)
       const hash = await hashPassword(password)
-      return transaction(db, () => {
-        availableEmail(email)
+      return asyncDb.transaction(async (tx) => {
+        const txRepo = createAccountsRepository(tx)
+        await availableEmail(txRepo, email)
         const stamp = now().toISOString()
         const tenantId = randomUUID()
         const userId = randomUUID()
         const warehouseId = randomUUID()
         const locationId = randomUUID()
-        repository.insertTenant({ id: tenantId, name: companyName, createdAt: stamp })
-        repository.insertUser({ id: userId, tenantId, name, role: 'owner' })
-        createCredentials(userId, tenantId, email, hash, stamp)
-        repository.insertWarehouse({ id: warehouseId, tenantId, createdAt: stamp })
-        repository.insertLocation({ id: locationId, tenantId, warehouseId })
+        await txRepo.insertTenant({ id: tenantId, name: companyName, createdAt: stamp })
+        await txRepo.insertUser({ id: userId, tenantId, name, role: 'owner' })
+        await createCredentials(txRepo, userId, tenantId, email, hash, stamp)
+        await txRepo.insertWarehouse({ id: warehouseId, tenantId, createdAt: stamp })
+        await txRepo.insertLocation({ id: locationId, tenantId, warehouseId })
         const actor = { userId, tenantId, role: 'owner' }
-        audit(actor, 'account.register', userId, { warehouseId })
-        return identity(actor)
+        await audit(txRepo, actor, 'account.register', userId, { warehouseId })
+        return identity(actor, tx)
       })
     },
     async login(input, context) {
@@ -115,7 +119,7 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
       const email = emailAddress(payload.email)
       if (typeof payload.password !== 'string' || payload.password.length > 128)
         fail(401, 'INVALID_CREDENTIALS', 'Email hoặc mật khẩu không đúng.')
-      const row = repository.findLoginAccount(email)
+      const row = await repository.findLoginAccount(email)
       const current = now()
       const isLocked =
         row &&
@@ -126,7 +130,7 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
         if (row && !isLocked) {
           const nextFailures = Number(row.failed_login_count || 0) + 1
           const lockNow = nextFailures >= 5
-          repository.updateFailedLogin({
+          await repository.updateFailedLogin({
             failedCount: nextFailures,
             lockNow,
             lockedUntil: lockNow
@@ -137,27 +141,28 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
             tenantId: row.tenant_id,
           })
         }
-        queries.recordLogin(email, row, false, context)
+        await queries.recordLogin(email, row, false, context)
         fail(401, 'INVALID_CREDENTIALS', 'Email hoặc mật khẩu không đúng.')
       }
       if (row.failed_login_count > 0 || row.status === 'locked' || row.locked_until)
-        repository.clearLoginFailures({
+        await repository.clearLoginFailures({
           updatedAt: current.toISOString(),
           userId: row.id,
           tenantId: row.tenant_id,
         })
-      queries.recordLogin(email, row, true, context)
+      await queries.recordLogin(email, row, true, context)
       return identity({ userId: row.id, tenantId: row.tenant_id })
     },
     loginEvents: queries.loginEvents,
     permissionCatalog: queries.permissionCatalog,
     listUsers: queries.listUsers,
     userActivity: queries.userActivity,
-    updateUserPermissions(actor, userId, input) {
+    async updateUserPermissions(actor, userId, input) {
       const payload = parseAccountPayload(updateUserPermissionsSchema, input)
-      return transaction(db, () => {
-        const current = requireManager(actor)
-        const target = repository.findUser(userId, current.tenant.id)
+      return asyncDb.transaction(async (tx) => {
+        const txRepo = createAccountsRepository(tx)
+        const current = await requireManager(actor, tx)
+        const target = await txRepo.findUser(userId, current.tenant.id)
         if (!target) fail(404, 'NOT_FOUND', 'Không tìm thấy nhân viên trong doanh nghiệp.')
         if (
           target.id === current.user.id ||
@@ -168,9 +173,9 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
         const stamp = now().toISOString()
         for (const override of payload.overrides) {
           if (override.granted === null)
-            repository.removePermissionOverride(current.tenant.id, userId, override.permission)
+            await txRepo.removePermissionOverride(current.tenant.id, userId, override.permission)
           else
-            repository.insertPermissionOverride({
+            await txRepo.insertPermissionOverride({
               tenantId: current.tenant.id,
               userId,
               permission: override.permission,
@@ -179,18 +184,18 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
               updatedAt: stamp,
             })
         }
-        repository.deleteAccessTokens(current.tenant.id, userId)
-        audit(current.actor, 'account.user.permissions.update', userId, {
+        await txRepo.deleteAccessTokens(current.tenant.id, userId)
+        await audit(txRepo, current.actor, 'account.user.permissions.update', userId, {
           overrides: payload.overrides,
         })
         return {
           updated: true,
-          permissions: permissionsForUser(db, current.tenant.id, userId, target.role),
+          permissions: await permissionsForUserAsync(tx, current.tenant.id, userId, target.role),
         }
       })
     },
     async createUser(actor, input) {
-      const current = requireManager(actor)
+      const current = await requireManager(actor)
       const payload = parseAccountPayload(createUserSchema, input)
       const name = text(payload.name, 'Tên nhân viên')
       const email = emailAddress(payload.email)
@@ -200,27 +205,28 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
         (current.user.role === 'admin' && payload.role === 'admin')
       )
         fail(403, 'FORBIDDEN', 'Bạn không được cấp vai trò này.')
-      availableEmail(email)
+      await availableEmail(repository, email)
       const hash = await hashPassword(password)
-      return transaction(db, () => {
-        const manager = requireManager(actor)
+      return asyncDb.transaction(async (tx) => {
+        const txRepo = createAccountsRepository(tx)
+        const manager = await requireManager(actor, tx)
         if (manager.user.role === 'admin' && payload.role === 'admin')
           fail(403, 'FORBIDDEN', 'Bạn không được cấp vai trò này.')
-        availableEmail(email)
+        await availableEmail(txRepo, email)
         const stamp = now().toISOString()
         const userId = randomUUID()
-        repository.insertUser({
+        await txRepo.insertUser({
           id: userId,
           tenantId: manager.tenant.id,
           name,
           role: payload.role,
         })
-        createCredentials(userId, manager.tenant.id, email, hash, stamp)
-        audit(manager.actor, 'account.user.create', userId, { role: payload.role })
+        await createCredentials(txRepo, userId, manager.tenant.id, email, hash, stamp)
+        await audit(txRepo, manager.actor, 'account.user.create', userId, { role: payload.role })
         return { user: { id: userId, name, email, role: payload.role, active: true } }
       })
     },
-    updateUser(actor, userId, input) {
+    async updateUser(actor, userId, input) {
       const payload = parseAccountPayload(updateUserSchema, input)
       if (!Object.keys(payload).length)
         fail(422, 'INVALID_INPUT', 'Chọn thông tin, vai trò hoặc trạng thái cần cập nhật.')
@@ -228,9 +234,10 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
       const email = payload.email === undefined ? undefined : emailAddress(payload.email)
       if (payload.role !== undefined && !ACCOUNT_ROLES.includes(payload.role))
         fail(422, 'INVALID_INPUT', 'Vai trò không hợp lệ.')
-      return transaction(db, () => {
-        const current = requireManager(actor)
-        const target = repository.findManagedUser(userId, current.tenant.id)
+      return asyncDb.transaction(async (tx) => {
+        const txRepo = createAccountsRepository(tx)
+        const current = await requireManager(actor, tx)
+        const target = await txRepo.findManagedUser(userId, current.tenant.id)
         if (!target) fail(404, 'NOT_FOUND', 'Không tìm thấy nhân viên trong doanh nghiệp.')
         if (
           target.id === current.user.id ||
@@ -239,13 +246,13 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
         )
           fail(403, 'FORBIDDEN', 'Không được thay đổi tài khoản hoặc vai trò này.')
         if (email !== undefined && email !== target.email) {
-          const existing = repository.findCredentialUser(email)
+          const existing = await txRepo.findCredentialUser(email)
           if (existing && existing.user_id !== target.id)
             fail(409, 'EMAIL_IN_USE', 'Email này đã được đăng ký. Hãy dùng email khác.')
           if (!target.email)
             fail(409, 'CREDENTIALS_NOT_FOUND', 'Tài khoản này chưa có thông tin đăng nhập.')
         }
-        repository.updateManagedUser({
+        await txRepo.updateManagedUser({
           userId,
           tenantId: current.tenant.id,
           name,
@@ -254,21 +261,21 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
           updatedAt: now().toISOString(),
         })
         if (email !== undefined && email !== target.email)
-          repository.updateCredentialEmail({
+          await txRepo.updateCredentialEmail({
             userId,
             tenantId: current.tenant.id,
             email,
             updatedAt: now().toISOString(),
           })
         if (payload.role !== undefined && payload.role !== target.role)
-          repository.removePermissionOverrides(current.tenant.id, userId)
+          await txRepo.removePermissionOverrides(current.tenant.id, userId)
         if (
           payload.role !== undefined ||
           payload.active !== undefined ||
           (email !== undefined && email !== target.email)
         )
-          repository.deleteAccessTokens(current.tenant.id, userId)
-        audit(current.actor, 'account.user.update', userId, {
+          await txRepo.deleteAccessTokens(current.tenant.id, userId)
+        await audit(txRepo, current.actor, 'account.user.update', userId, {
           changedFields: Object.keys(payload),
         })
         return { updated: true }
@@ -277,8 +284,8 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
     async resetUserPassword(actor, userId, input) {
       const payload = parseAccountPayload(resetUserPasswordSchema, input)
       const password = passwordValue(payload.password)
-      const current = requireManager(actor)
-      const initialTarget = repository.findUser(userId, current.tenant.id)
+      const current = await requireManager(actor)
+      const initialTarget = await repository.findUser(userId, current.tenant.id)
       if (!initialTarget) fail(404, 'NOT_FOUND', 'Không tìm thấy nhân viên trong doanh nghiệp.')
       if (
         initialTarget.id === current.user.id ||
@@ -287,9 +294,10 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
       )
         fail(403, 'FORBIDDEN', 'Không được đặt lại mật khẩu cho tài khoản này.')
       const hash = await hashPassword(password)
-      return transaction(db, () => {
-        const manager = requireManager(actor)
-        const target = repository.findUser(userId, manager.tenant.id)
+      return asyncDb.transaction(async (tx) => {
+        const txRepo = createAccountsRepository(tx)
+        const manager = await requireManager(actor, tx)
+        const target = await txRepo.findUser(userId, manager.tenant.id)
         if (!target) fail(404, 'NOT_FOUND', 'Không tìm thấy nhân viên trong doanh nghiệp.')
         if (
           target.id === manager.user.id ||
@@ -297,7 +305,7 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
           (manager.user.role === 'admin' && target.role === 'admin')
         )
           fail(403, 'FORBIDDEN', 'Không được đặt lại mật khẩu cho tài khoản này.')
-        const updated = repository.setPassword({
+        const updated = await txRepo.setPassword({
           userId,
           tenantId: manager.tenant.id,
           passwordHash: hash,
@@ -305,8 +313,8 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
         })
         if (Number(updated.changes) !== 1)
           fail(409, 'CREDENTIALS_NOT_FOUND', 'Tài khoản chưa có thông tin đăng nhập để đặt lại.')
-        repository.deleteAccessTokens(manager.tenant.id, userId)
-        audit(manager.actor, 'account.user.password.reset', userId, {})
+        await txRepo.deleteAccessTokens(manager.tenant.id, userId)
+        await audit(txRepo, manager.actor, 'account.user.password.reset', userId, {})
         return { reset: true }
       })
     },
@@ -314,17 +322,18 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
       const payload = parseAccountPayload(changePasswordSchema, input)
       if (payload.currentPassword.length > 128)
         fail(422, 'INVALID_CURRENT_PASSWORD', 'Mật khẩu hiện tại không đúng.')
-      const current = identity(actor)
-      const credential = repository.findPasswordCredential(current.user.id, current.tenant.id)
+      const current = await identity(actor)
+      const credential = await repository.findPasswordCredential(current.user.id, current.tenant.id)
       if (!credential || !(await verifyPassword(payload.currentPassword, credential.password_hash)))
         fail(422, 'INVALID_CURRENT_PASSWORD', 'Mật khẩu hiện tại không đúng.')
       const newPassword = passwordValue(payload.newPassword)
       if (await verifyPassword(newPassword, credential.password_hash))
         fail(422, 'PASSWORD_UNCHANGED', 'Mật khẩu mới phải khác mật khẩu hiện tại.')
       const hash = await hashPassword(newPassword)
-      return transaction(db, () => {
-        const verified = identity(actor)
-        const updated = repository.changePassword({
+      return asyncDb.transaction(async (tx) => {
+        const txRepo = createAccountsRepository(tx)
+        const verified = await identity(actor, tx)
+        const updated = await txRepo.changePassword({
           userId: current.user.id,
           tenantId: current.tenant.id,
           passwordHash: hash,
@@ -333,8 +342,8 @@ export function createAccounts(db, { now = () => new Date() } = {}) {
         })
         if (Number(updated.changes) !== 1)
           fail(409, 'CREDENTIALS_CHANGED', 'Thông tin đăng nhập vừa được cập nhật. Hãy thử lại.')
-        repository.deleteAccessTokens(verified.tenant.id, verified.user.id)
-        audit(verified.actor, 'account.password.change', verified.user.id, {})
+        await txRepo.deleteAccessTokens(verified.tenant.id, verified.user.id)
+        await audit(txRepo, verified.actor, 'account.password.change', verified.user.id, {})
         return { changed: true }
       })
     },

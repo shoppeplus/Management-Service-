@@ -1,5 +1,8 @@
 import { createServer } from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
+import { z } from 'zod'
+import { sendOAuthCallbackPage } from './lib/oauth-page.mjs'
+import { createAsyncDatabase } from './lib/async-database.mjs'
 import { createQuotationCatalog } from './modules/quotation-catalog/service.mjs'
 import { createAccounts } from './modules/accounts/service.mjs'
 import { createAccounting } from './modules/accounting/service.mjs'
@@ -9,6 +12,10 @@ import { createMarketIntelligence } from './modules/market-intelligence/service.
 import { loadModuleRoutes } from './route-loader.mjs'
 
 export const hashToken = (token) => createHash('sha256').update(token).digest('hex')
+
+const sessionExchangeSchema = z.strictObject({
+  token: z.unknown().optional(),
+})
 
 export function createInventoryServer({
   db,
@@ -23,6 +30,7 @@ export function createInventoryServer({
   integrationSettingsService,
   facebookMessengerService,
 }) {
+  const asyncDb = createAsyncDatabase(db)
   const loginAttempts = new Map()
   let moduleRoutesPromise = null
   const getModuleRoutes = () => (moduleRoutesPromise ??= loadModuleRoutes())
@@ -36,7 +44,8 @@ export function createInventoryServer({
       inventory,
       now,
       telegramToken,
-      telegramTokenForActor: (actor) => integrations.credentialsFor(actor, 'telegram').botToken,
+      telegramTokenForActor: async (actor) =>
+        (await integrations.credentialsFor(actor, 'telegram')).botToken,
       telegramFetch,
     })
   const marketIntelligence =
@@ -65,55 +74,6 @@ export function createInventoryServer({
     })
     response.end(JSON.stringify(data))
   }
-  const sendOAuthPage = (response, status, title, message, oauthPayload = null) => {
-    const escapeHtml = (value) =>
-      String(value).replace(/[&<>"']/g, (character) => {
-        const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
-        return entities[character]
-      })
-    const escapeInlineJson = (value) =>
-      JSON.stringify(value)
-        .replace(/</g, '\\u003c')
-        .replace(/>/g, '\\u003e')
-        .replace(/&/g, '\\u0026')
-        .replace(/\u2028/g, '\\u2028')
-        .replace(/\u2029/g, '\\u2029')
-    const targetOrigins = allowedOrigins.filter(
-      (value) => typeof value === 'string' && /^https?:\/\//i.test(value),
-    )
-    const scriptBlock = oauthPayload
-      ? `<script>
-          try {
-            if (window.opener) {
-              var payload = ${escapeInlineJson({
-                type: 'SMARTSALES_REAL_TIKTOK_OAUTH_CALLBACK',
-                ...oauthPayload,
-              })};
-              var origins = ${escapeInlineJson(targetOrigins)};
-              if (origins.length > 0) {
-                for (var i = 0; i < origins.length; i++) {
-                  window.opener.postMessage(payload, origins[i]);
-                }
-              } else if (window.location && window.location.origin && window.location.origin !== 'null') {
-                window.opener.postMessage(payload, window.location.origin);
-              }
-              setTimeout(function() { window.close(); }, 1200);
-            }
-          } catch (e) {}
-        </script>`
-      : ''
-    response.writeHead(status, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy':
-        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'",
-      'Referrer-Policy': 'no-referrer',
-    })
-    response.end(
-      `<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><body style="font:16px system-ui,sans-serif;max-width:560px;margin:12vh auto;padding:24px;color:#20232d"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><p>Bạn có thể đóng trang này và quay lại SmartSales.</p>${scriptBlock}</body></html>`,
-    )
-  }
   const fail = (status, code, message) => Object.assign(new Error(message), { status, code })
   const readJson = async (request) => {
     if (request.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json')
@@ -140,23 +100,25 @@ export function createInventoryServer({
       .find((value) => value.startsWith('inventory_session='))
     return match?.slice('inventory_session='.length)
   }
-  const recordActivity = (actor) => {
+  const recordActivity = async (actor) => {
     const current = now()
-    db.prepare(
-      `UPDATE users SET last_activity_at=?
+    await asyncDb
+      .prepare(
+        `UPDATE users SET last_activity_at=?
       WHERE id=? AND tenant_id=?
         AND (last_activity_at IS NULL OR last_activity_at<?)`,
-    ).run(
-      current.toISOString(),
-      actor.userId,
-      actor.tenantId,
-      new Date(current.getTime() - 30000).toISOString(),
-    )
+      )
+      .run(
+        current.toISOString(),
+        actor.userId,
+        actor.tenantId,
+        new Date(current.getTime() - 30000).toISOString(),
+      )
   }
-  const authenticate = (token) => {
+  const authenticate = async (token) => {
     if (typeof token !== 'string' || token.length < 32 || token.length > 512)
       throw fail(401, 'UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.')
-    const actor = db
+    const actor = await asyncDb
       .prepare(
         `SELECT u.id AS userId, u.tenant_id AS tenantId, u.role
       FROM access_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id
@@ -164,28 +126,28 @@ export function createInventoryServer({
       )
       .get(hashToken(token), now().toISOString())
     if (!actor) throw fail(401, 'UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.')
-    recordActivity(actor)
+    await recordActivity(actor)
     return actor
   }
   const cookie = (token, clear = false) =>
     `inventory_session=${token}; HttpOnly; SameSite=Strict; Path=/api/v1; Max-Age=${clear ? 0 : 28800}${secureCookies ? '; Secure' : ''}`
-  const issueSession = (actor) => {
+  const issueSession = async (actor) => {
     const session = randomBytes(32).toString('base64url')
     const current = now()
-    db.prepare(
-      'INSERT INTO access_tokens(token_hash,user_id,tenant_id,expires_at,created_at) VALUES(?,?,?,?,?)',
-    ).run(
-      hashToken(session),
-      actor.userId,
-      actor.tenantId,
-      new Date(current.getTime() + 28800000).toISOString(),
-      current.toISOString(),
-    )
-    db.prepare('UPDATE users SET last_activity_at=? WHERE id=? AND tenant_id=?').run(
-      current.toISOString(),
-      actor.userId,
-      actor.tenantId,
-    )
+    await asyncDb
+      .prepare(
+        'INSERT INTO access_tokens(token_hash,user_id,tenant_id,expires_at,created_at) VALUES(?,?,?,?,?)',
+      )
+      .run(
+        hashToken(session),
+        actor.userId,
+        actor.tenantId,
+        new Date(current.getTime() + 28800000).toISOString(),
+        current.toISOString(),
+      )
+    await asyncDb
+      .prepare('UPDATE users SET last_activity_at=? WHERE id=? AND tenant_id=?')
+      .run(current.toISOString(), actor.userId, actor.tenantId)
     return cookie(session)
   }
   const limitLogin = (request) => {
@@ -239,29 +201,31 @@ export function createInventoryServer({
         try {
           const provider = oauthCallbackMatch[1]
           const result = await integrations.completeOAuth(provider, url.searchParams)
-          return sendOAuthPage(
-            response,
-            200,
-            'Kết nối thành công',
-            `Đã kết nối ${result.accountName}.`,
-            {
+          return sendOAuthCallbackPage(response, {
+            status: 200,
+            title: 'Kết nối thành công',
+            message: `Đã kết nối ${result.accountName}.`,
+            allowedOrigins,
+            oauthPayload: {
               ok: true,
               provider,
               accountName: result.accountName,
               openId: result.openId || '',
               shopCipher: result.shopCipher || '',
             },
-          )
+          })
         } catch (error) {
           const knownError = Number.isInteger(error?.status) && typeof error?.code === 'string'
           const status = knownError ? error.status : 502
           const message = knownError
             ? error.message
             : 'Không thể hoàn tất kết nối OAuth. Hãy thử lại.'
-          return sendOAuthPage(response, status, 'Không thể kết nối', message, {
-            ok: false,
-            provider: oauthCallbackMatch[1],
-            error: message,
+          return sendOAuthCallbackPage(response, {
+            status,
+            title: 'Không thể kết nối',
+            message,
+            allowedOrigins,
+            oauthPayload: { ok: false, provider: oauthCallbackMatch[1], error: message },
           })
         }
       }
@@ -287,18 +251,18 @@ export function createInventoryServer({
       }
 
       if (url.pathname === '/api/v1/health' && method === 'GET') {
-        db.prepare('SELECT 1').get()
-        return send(response, 200, { status: 'ok', module: 'inventory', apiVersion: 'v1' })
+        await asyncDb.prepare('SELECT 1').get()
+        return reply(200, { status: 'ok', module: 'inventory', apiVersion: 'v1' })
       }
       if (url.pathname === '/api/v1/auth/session' && method === 'POST') {
         const address = limitLogin(request)
-        const body = await readJson(request)
-        if (Object.keys(body).some((key) => key !== 'token'))
+        const parsed = sessionExchangeSchema.safeParse(await readJson(request))
+        if (!parsed.success)
           throw fail(400, 'INVALID_FIELDS', 'Trường đăng nhập không được hỗ trợ.')
-        const actor = authenticate(body.token)
-        const sessionCookie = issueSession(actor)
+        const actor = await authenticate(parsed.data.token)
+        const sessionCookie = await issueSession(actor)
         loginAttempts.delete(address)
-        return send(response, 200, { actor }, { 'Set-Cookie': sessionCookie })
+        return reply(200, { actor }, { 'Set-Cookie': sessionCookie })
       }
       if (
         ['/api/v1/auth/register', '/api/v1/auth/login'].includes(url.pathname) &&
@@ -313,9 +277,9 @@ export function createInventoryServer({
               remoteAddress: request.socket.remoteAddress,
               userAgent: request.headers['user-agent'],
             })
-        const sessionCookie = issueSession(account.actor)
+        const sessionCookie = await issueSession(account.actor)
         loginAttempts.delete(address)
-        return send(response, registering ? 201 : 200, account, { 'Set-Cookie': sessionCookie })
+        return reply(registering ? 201 : 200, account, { 'Set-Cookie': sessionCookie })
       }
       if (
         (url.pathname === '/api/v1/auth/session' && method === 'DELETE') ||
@@ -323,11 +287,13 @@ export function createInventoryServer({
       ) {
         const tokens = [cookieToken(request), bearer].filter(Boolean)
         for (const token of new Set(tokens)) {
-          db.prepare('DELETE FROM access_tokens WHERE token_hash=?').run(hashToken(token))
+          await asyncDb
+            .prepare('DELETE FROM access_tokens WHERE token_hash=?')
+            .run(hashToken(token))
         }
         return reply(200, { signedOut: true }, { 'Set-Cookie': cookie('', true) })
       }
-      const actor = authenticate(bearer || cookieToken(request))
+      const actor = await authenticate(bearer || cookieToken(request))
       const pathId = (value) => {
         try {
           return decodeURIComponent(value)
@@ -335,119 +301,6 @@ export function createInventoryServer({
           throw fail(400, 'INVALID_PATH', 'Đường dẫn yêu cầu không hợp lệ.')
         }
       }
-      if (url.pathname.startsWith('/api/v1/auth/') && url.searchParams.size)
-        throw fail(
-          400,
-          'INVALID_FILTER',
-          'Tài khoản và doanh nghiệp được xác định từ phiên đăng nhập.',
-        )
-      if (url.pathname === '/api/v1/auth/password' && method === 'POST')
-        return send(response, 200, await accounts.changePassword(actor, await readJson(request)), {
-          'Set-Cookie': issueSession(actor),
-        })
-      if (url.pathname === '/api/v1/auth/me' && method === 'GET')
-        return send(response, 200, accounts.identity(actor))
-      if (url.pathname === '/api/v1/auth/login-events' && method === 'GET')
-        return send(response, 200, accounts.loginEvents(actor))
-      if (url.pathname === '/api/v1/auth/permissions' && method === 'GET')
-        return send(response, 200, accounts.permissionCatalog(actor))
-      if (url.pathname === '/api/v1/auth/users' && method === 'GET')
-        return send(response, 200, accounts.listUsers(actor))
-      if (url.pathname === '/api/v1/auth/users' && method === 'POST')
-        return send(response, 201, await accounts.createUser(actor, await readJson(request)))
-      const passwordMatch = url.pathname.match(/^\/api\/v1\/auth\/users\/([^/]+)\/password$/)
-      if (passwordMatch && method === 'POST')
-        return send(
-          response,
-          200,
-          await accounts.resetUserPassword(actor, passwordMatch[1], await readJson(request)),
-        )
-      const permissionsMatch = url.pathname.match(/^\/api\/v1\/auth\/users\/([^/]+)\/permissions$/)
-      if (permissionsMatch && method === 'PATCH')
-        return send(
-          response,
-          200,
-          accounts.updateUserPermissions(actor, permissionsMatch[1], await readJson(request)),
-        )
-      const userMatch = url.pathname.match(/^\/api\/v1\/auth\/users\/([^/]+)$/)
-      if (userMatch && method === 'PATCH')
-        return send(
-          response,
-          200,
-          accounts.updateUser(actor, userMatch[1], await readJson(request)),
-        )
-      const activityMatch = url.pathname.match(/^\/api\/v1\/auth\/users\/([^/]+)\/activity$/)
-      if (activityMatch && method === 'GET')
-        return reply(200, accounts.userActivity(actor, pathId(activityMatch[1])))
-      if (url.pathname === '/api/v1/inventory/snapshot' && method === 'GET') {
-        const allowed = ['warehouseId', 'skuId', 'ledgerLimit', 'beforeSequence']
-        if ([...url.searchParams.keys()].some((key) => !allowed.includes(key)))
-          throw fail(
-            400,
-            'INVALID_FILTER',
-            'Bộ lọc không được hỗ trợ. Doanh nghiệp được xác định từ phiên đăng nhập.',
-          )
-        const filters = Object.fromEntries(url.searchParams)
-        for (const key of ['ledgerLimit', 'beforeSequence']) {
-          if (filters[key] === undefined) continue
-          if (
-            !/^[1-9]\d*$/.test(filters[key]) ||
-            !Number.isSafeInteger(Number(filters[key])) ||
-            (key === 'ledgerLimit' && Number(filters[key]) > 1000)
-          )
-            throw fail(
-              400,
-              'INVALID_FILTER',
-              'Mốc và giới hạn sổ kho phải là số nguyên dương hợp lệ (tối đa 1.000 dòng/lần).',
-            )
-          filters[key] = Number(filters[key])
-        }
-        if ([...url.searchParams.keys()].some((key) => url.searchParams.getAll(key).length !== 1))
-          throw fail(400, 'INVALID_FILTER', 'Không lặp lại cùng một bộ lọc.')
-        return send(response, 200, inventory.snapshot(actor, filters))
-      }
-      if (url.pathname === '/api/v1/inventory/commands' && method === 'POST') {
-        const body = await readJson(request)
-        if (Object.keys(body).some((key) => !['action', 'input'].includes(key)))
-          throw fail(
-            400,
-            'INVALID_FIELDS',
-            'Chỉ chấp nhận action và input; quyền và doanh nghiệp lấy từ phiên đăng nhập.',
-          )
-        const key = request.headers['idempotency-key']
-        if (typeof key !== 'string' || !/^[A-Za-z0-9_.:-]{8,128}$/.test(key))
-          throw fail(400, 'IDEMPOTENCY_REQUIRED', 'Cần Idempotency-Key từ 8 đến 128 ký tự.')
-        return reply(200, inventory.command(actor, body.action, body.input, key))
-      }
-      if (url.pathname === '/api/v1/integrations/settings' && method === 'GET')
-        return send(response, 200, integrations.status(actor))
-      const integrationAuthorizeMatch = url.pathname.match(
-        /^\/api\/v1\/integrations\/settings\/(tiktok|tiktokshop)\/authorize$/,
-      )
-      if (integrationAuthorizeMatch && method === 'POST')
-        return send(
-          response,
-          200,
-          integrations.beginOAuth(actor, integrationAuthorizeMatch[1], await readJson(request)),
-        )
-      const integrationTestMatch = url.pathname.match(
-        /^\/api\/v1\/integrations\/settings\/([^/]+)\/test$/,
-      )
-      if (integrationTestMatch && method === 'POST')
-        return send(
-          response,
-          200,
-          await integrations.test(actor, pathId(integrationTestMatch[1]), await readJson(request)),
-        )
-      const integrationMatch = url.pathname.match(/^\/api\/v1\/integrations\/settings\/([^/]+)$/)
-      if (integrationMatch && method === 'PUT')
-        return send(
-          response,
-          200,
-          await integrations.save(actor, pathId(integrationMatch[1]), await readJson(request)),
-        )
-      if (integrationMatch && method === 'DELETE')
-        return reply(200, integrations.remove(actor, pathId(integrationMatch[1])))
       const moduleRoutes = await getModuleRoutes()
       for (const route of moduleRoutes) {
         const handled = await route.handleRoute({
@@ -465,6 +318,7 @@ export function createInventoryServer({
           marketIntelligence,
           quotationCatalog,
           pathId,
+          issueSession,
           readJson: () => readJson(request),
           send: (status, data, headers) => reply(status, data, headers),
           fail,

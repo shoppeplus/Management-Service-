@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createFacebookGraphApi } from './graph-api.mjs'
 import { handleRoute } from './facebook-messenger.routes.mjs'
 
 afterEach(() => {
@@ -139,5 +140,36 @@ describe('Facebook Messenger routes', () => {
 
     await expect(handleRoute(context)).resolves.toBe(false)
     expect(facebookMessenger.beginOAuth).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes Meta 24-hour messaging window expiry (10/2018278) from Page permission errors', async () => {
+    const graphApi = createFacebookGraphApi({
+      db: {},
+      repository: {},
+      vault: {},
+      appId: 'app-1',
+      appSecret: 'secret-1',
+      graphVersion: 'v27.0',
+      fetchImpl: vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          error: {
+            code: 10,
+            error_subcode: 2018278,
+            message: '(#10) This message is sent outside of allowed window.',
+          },
+        }),
+      }),
+      now: () => new Date('2026-12-15T05:36:00.000Z'),
+    })
+
+    await expect(
+      graphApi.requestGraph('12345/messages', 'token', { method: 'POST', body: {} }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: 'FACEBOOK_API_FAILED',
+      message: expect.stringContaining('24 giờ'),
+    })
   })
 })

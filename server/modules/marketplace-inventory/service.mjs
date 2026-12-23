@@ -1,6 +1,8 @@
+import { hasAdminCapabilityAsync } from '../../access-control.mjs'
 import { DomainError } from '../../database.mjs'
-import { permissionsForUser } from '../../access-control.mjs'
-import { productVisibility } from '../../lib/product-visibility.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
+import { createMarketplaceStock } from '../marketplace-stock/service.mjs'
+import { productVisibilityAsync } from '../../lib/product-visibility.mjs'
 import { createInventoryStaging } from '../inventory-staging/service.mjs'
 import {
   bootstrapPreviewSchema,
@@ -9,7 +11,7 @@ import {
   policySchema,
   reconciliationStageSchema,
 } from './schema.mjs'
-import { createMarketplaceInventoryRepository } from './repository.mjs'
+export { calculatePublishableStock, classifyStockDrift } from '../marketplace-stock/service.mjs'
 
 export function groupMarketplaceSkus(variants, options) {
   const grouped = new Map()
@@ -64,75 +66,29 @@ function safeSum(values) {
   return Number(total)
 }
 
-export function calculatePublishableStock(internalAvailable, safetyBuffer, allocationPercent) {
-  if (
-    !Number.isSafeInteger(internalAvailable) ||
-    !Number.isSafeInteger(safetyBuffer) ||
-    safetyBuffer < 0
-  )
-    throw new TypeError('Invalid stock policy value')
-  if (!Number.isSafeInteger(allocationPercent))
-    throw new TypeError('Invalid stock allocation percentage')
-  if (allocationPercent < 1 || allocationPercent > 100)
-    throw new TypeError('allocationPercent must be between 1 and 100')
-  const difference = BigInt(internalAvailable) - BigInt(safetyBuffer)
-  const adjusted = difference > 0n ? difference : 0n
-  const result = (adjusted * BigInt(allocationPercent)) / 100n
-  if (result > BigInt(Number.MAX_SAFE_INTEGER))
-    throw new RangeError('Publishable stock exceeds safe range')
-  return Number(result)
-}
-
-export function classifyStockDrift(remoteQuantity, publishableStock, syncMode) {
-  if (
-    !Number.isSafeInteger(remoteQuantity) ||
-    remoteQuantity < 0 ||
-    !Number.isSafeInteger(publishableStock) ||
-    publishableStock < 0 ||
-    !['mirror', 'warehouse_master'].includes(syncMode)
-  )
-    throw new TypeError('Invalid marketplace stock drift input')
-  if (syncMode === 'mirror' || remoteQuantity === publishableStock) return 'IN_SYNC'
-  return remoteQuantity > publishableStock ? 'OVERSOLD_RISK' : 'UNDER_PUBLISHED'
-}
-
 const fail = (status, code, message) => {
   throw new DomainError(status, code, message)
 }
 
 export function createMarketplaceInventory(db, inventory) {
-  const authorize = (actor) => {
-    const user = db
-      .prepare('SELECT role FROM users WHERE tenant_id=? AND id=? AND active=1')
-      .get(actor.tenantId, actor.userId)
-    if (!user || user.role !== actor.role)
-      fail(403, 'FORBIDDEN', 'Phiên người dùng không còn hợp lệ.')
-    const tenant = db.prepare('SELECT config_json FROM tenants WHERE id=?').get(actor.tenantId)
-    if (!tenant) fail(403, 'FORBIDDEN', 'Không tìm thấy doanh nghiệp trong phiên hiện tại.')
-    if (
-      JSON.parse(tenant.config_json).inventoryEnabled === false &&
-      !['owner', 'admin'].includes(actor.role)
-    )
-      fail(403, 'MODULE_DISABLED', 'Phân hệ kho đang tắt trong cấu hình doanh nghiệp.')
-    return permissionsForUser(db, actor.tenantId, actor.userId, actor.role)
-  }
-  const repositoryFor = (actor) => createMarketplaceInventoryRepository(db, actor.tenantId)
-  const requireShop = (repository, shopId) => {
-    if (!repository.shops().some((shop) => shop.shopId === shopId))
+  const asyncDb = createAsyncDatabase(db)
+  const { authorize, repositoryFor, reconciliation } = createMarketplaceStock(asyncDb)
+  const requireShop = async (repository, shopId) => {
+    if (!(await repository.shops()).some((shop) => shop.shopId === shopId))
       fail(404, 'SHOP_NOT_FOUND', 'Không tìm thấy Shop TikTok trong doanh nghiệp.')
   }
-  const preview = (actor, input) => {
+  const preview = async (actor, input) => {
     const options = parse(bootstrapPreviewSchema, input)
-    authorize(actor)
-    if (!['owner', 'admin'].includes(actor.role))
+    await authorize(actor)
+    if (!(await hasAdminCapabilityAsync(asyncDb, actor, 'catalog.manage')))
       fail(403, 'FORBIDDEN', 'Chỉ chủ doanh nghiệp hoặc quản trị viên được xem dữ liệu dựng kho.')
     const repository = repositoryFor(actor)
-    if (options.primaryShopId) requireShop(repository, options.primaryShopId)
-    const rows = repository.bootstrapVariants()
+    if (options.primaryShopId) await requireShop(repository, options.primaryShopId)
+    const rows = await repository.bootstrapVariants()
     return {
       mergeRule: options.mergeRule,
       primaryShopId: options.primaryShopId ?? null,
-      shops: repository.shops(),
+      shops: await repository.shops(),
       products: groupMarketplaceSkus(rows, {
         rule: options.mergeRule,
         primaryShopId: options.primaryShopId,
@@ -150,18 +106,20 @@ export function createMarketplaceInventory(db, inventory) {
 
   return {
     bootstrapPreview: preview,
-    bootstrapStage(actor, input) {
+    async bootstrapStage(actor, input) {
       const request = parse(bootstrapStageSchema, input)
-      if (!['owner', 'admin'].includes(actor.role))
+      if (!(await hasAdminCapabilityAsync(asyncDb, actor, 'catalog.manage')))
         fail(403, 'FORBIDDEN', 'Chỉ chủ doanh nghiệp hoặc quản trị viên được dựng kho từ sàn.')
-      authorize(actor)
+      await authorize(actor)
       const repository = repositoryFor(actor)
-      if (!repository.warehouse(request.warehouseId))
+      if (!(await repository.warehouse(request.warehouseId)))
         fail(422, 'WAREHOUSE_INVALID', 'Kho không tồn tại hoặc đã ngừng hoạt động.')
-      const groups = preview(actor, {
-        mergeRule: request.mergeRule,
-        ...(request.primaryShopId ? { primaryShopId: request.primaryShopId } : {}),
-      }).products
+      const groups = (
+        await preview(actor, {
+          mergeRule: request.mergeRule,
+          ...(request.primaryShopId ? { primaryShopId: request.primaryShopId } : {}),
+        })
+      ).products
       const bySku = new Map(groups.map((group) => [group.sku.toLocaleLowerCase(), group]))
       const seen = new Set()
       const rows = request.products.map((product) => {
@@ -184,99 +142,38 @@ export function createMarketplaceInventory(db, inventory) {
         rows,
       })
     },
-    reconciliation(actor, warehouseId) {
-      authorize(actor)
-      const repository = repositoryFor(actor)
-      if (warehouseId && !repository.warehouse(warehouseId))
-        fail(422, 'WAREHOUSE_INVALID', 'Kho không tồn tại hoặc đã ngừng hoạt động.')
-      const policies = new Map(repository.policies().map((policy) => [policy.shopId, policy]))
-      const visibility = productVisibility(db, actor).visible
-      const rows = repository.mappedVariants().filter((row) => visibility(row))
-      const availableCache = new Map()
-      return {
-        shops: repository.shops(),
-        variants: rows.map((row) => {
-          const policy = policies.get(row.shopId) ?? {
-            syncMode: 'warehouse_master',
-            defaultWarehouseId: null,
-            safetyBuffer: 0,
-            allocationPercent: 100,
-          }
-          const selectedWarehouse = policy.defaultWarehouseId ?? warehouseId
-          const cacheKey = selectedWarehouse ?? ''
-          if (!availableCache.has(cacheKey)) {
-            availableCache.set(
-              cacheKey,
-              new Map(
-                repository
-                  .availableByWarehouse(selectedWarehouse)
-                  .map((item) => [item.skuId, item.available]),
-              ),
-            )
-          }
-          const available = availableCache.get(cacheKey).get(row.skuId) ?? 0
-          const publishableStock =
-            policy.syncMode === 'mirror'
-              ? (row.remoteQuantity ?? 0)
-              : calculatePublishableStock(available, policy.safetyBuffer, policy.allocationPercent)
-          return {
-            shopId: row.shopId,
-            productId: row.productId,
-            externalSkuId: row.externalSkuId,
-            sellerSku: row.sellerSku,
-            skuId: row.skuId,
-            sku: row.sku,
-            name: row.name,
-            warehouseId: selectedWarehouse,
-            internalAvailable: available,
-            remoteQuantity: row.remoteQuantity,
-            remotePriceVnd: row.remotePriceVnd,
-            safetyBuffer: policy.safetyBuffer,
-            allocationPercent: policy.allocationPercent,
-            syncMode: policy.syncMode,
-            publishableStock,
-            driftStatus:
-              row.remoteQuantity === null
-                ? 'NOT_SYNCED'
-                : classifyStockDrift(row.remoteQuantity, publishableStock, policy.syncMode),
-            syncedAt: row.syncedAt,
-          }
-        }),
-        policies: repository.policies(),
-      }
-    },
-    updatePolicy(actor, rawShopId, input) {
+    reconciliation,
+    async updatePolicy(actor, rawShopId, input) {
       const policy = parse(policySchema, input)
-      if (!['owner', 'admin'].includes(actor.role))
+      if (!(await hasAdminCapabilityAsync(asyncDb, actor, 'catalog.manage')))
         fail(403, 'FORBIDDEN', 'Chỉ chủ doanh nghiệp hoặc quản trị viên được sửa chính sách.')
-      authorize(actor)
+      await authorize(actor)
       const repository = repositoryFor(actor)
-      requireShop(repository, rawShopId)
-      if (policy.defaultWarehouseId && !repository.warehouse(policy.defaultWarehouseId))
+      await requireShop(repository, rawShopId)
+      if (policy.defaultWarehouseId && !(await repository.warehouse(policy.defaultWarehouseId)))
         fail(422, 'WAREHOUSE_INVALID', 'Kho mặc định không tồn tại hoặc đã ngừng hoạt động.')
-      repository.insertPolicy({
+      await repository.insertPolicy({
         ...policy,
         shopId: rawShopId,
         updatedAt: repository.timestamp(),
       })
       return { shopId: rawShopId, ...policy }
     },
-    stageReconciliation(actor, input) {
+    async stageReconciliation(actor, input) {
       const request = parse(reconciliationStageSchema, input)
-      const permissions = authorize(actor)
+      const permissions = await authorize(actor)
       if (
-        !['owner', 'admin'].includes(actor.role) &&
+        !(await hasAdminCapabilityAsync(asyncDb, actor, 'catalog.manage')) &&
         !permissions.includes('document.create') &&
         !permissions.includes('sku.import')
       )
         fail(403, 'FORBIDDEN', 'Cần quyền nhập SKU và tạo chứng từ để lập lô cân bằng.')
       const repository = repositoryFor(actor)
-      requireShop(repository, request.shopId)
-      if (!repository.warehouse(request.warehouseId))
+      await requireShop(repository, request.shopId)
+      if (!(await repository.warehouse(request.warehouseId)))
         fail(422, 'WAREHOUSE_INVALID', 'Kho không tồn tại hoặc đã ngừng hoạt động.')
-      const visibility = productVisibility(db, actor).visible
-      const rows = repository
-        .mappedVariants()
+      const visibility = (await productVisibilityAsync(asyncDb, actor)).visible
+      const rows = (await repository.mappedVariants())
         .filter((row) => row.shopId === request.shopId && row.remoteQuantity !== null)
         .filter(visibility)
       const unique = new Map()

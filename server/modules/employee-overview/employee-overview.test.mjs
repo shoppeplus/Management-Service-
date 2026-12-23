@@ -32,7 +32,7 @@ describe('employee overview and team planning', () => {
     return { tenantId, userId, role }
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db = openDatabase()
     now = new Date('2026-12-01T10:00:00.000Z')
     teamJobs = createTeamJobs(db, { now: () => now })
@@ -45,35 +45,38 @@ describe('employee overview and team planning', () => {
     member = seedUser('tenant-a', 'member-a', 'staff')
     seedUser('tenant-a', 'leader-b', 'manager')
     otherMember = seedUser('tenant-a', 'member-b', 'staff')
-    teamJobs.assignMemberToLeader(owner, { userId: 'member-a', leaderId: 'leader-a' })
-    teamJobs.assignMemberToLeader(owner, { userId: 'member-b', leaderId: 'leader-b' })
-    teamJobs.setUserProductScopes(owner, 'leader-a', { categories: ['Phones'] })
+    await teamJobs.assignMemberToLeader(owner, { userId: 'member-a', leaderId: 'leader-a' })
+    await teamJobs.assignMemberToLeader(owner, { userId: 'member-b', leaderId: 'leader-b' })
+    await teamJobs.setUserProductScopes(owner, 'leader-a', { categories: ['Phones'] })
   })
 
   afterEach(() => db?.close())
 
-  it('creates month and week plans and aggregates linked task progress by employee', () => {
-    const pending = teamJobs.createJob(leader, {
+  const addJob = async (actor, input) => (await teamJobs.createJob(actor, input)).job
+  const addPlan = async (actor, input) => (await overview.createPlan(actor, input)).plan
+
+  it('creates month and week plans and aggregates linked task progress by employee', async () => {
+    const pending = await addJob(leader, {
       title: 'Update phone listings',
       category: 'Phones',
       assigneeId: member.userId,
-    }).job
-    const completed = teamJobs.createJob(leader, {
+    })
+    const completed = await addJob(leader, {
       title: 'Verify phone stock',
       category: 'Phones',
       assigneeId: member.userId,
-    }).job
-    teamJobs.updateJobStatus(member, completed.id, {
+    })
+    await teamJobs.updateJobStatus(member, completed.id, {
       status: 'completed',
       reportNote: 'Stock checked',
     })
 
-    const month = overview.createPlan(leader, {
+    const month = await addPlan(leader, {
       periodType: 'month',
       periodStart: '2026-11-01',
       title: 'November sales readiness',
-    }).plan
-    overview.createPlan(leader, {
+    })
+    await overview.createPlan(leader, {
       periodType: 'week',
       periodStart: '2026-11-23',
       parentPlanId: month.id,
@@ -82,10 +85,12 @@ describe('employee overview and team planning', () => {
     })
 
     expect(
-      overview.getOverview(leader, {
-        periodType: 'month',
-        periodStart: '2026-11-01',
-      }).taskSummary,
+      (
+        await overview.getOverview(leader, {
+          periodType: 'month',
+          periodStart: '2026-11-01',
+        })
+      ).taskSummary,
     ).toMatchObject({
       total: 2,
       pending: 1,
@@ -94,36 +99,36 @@ describe('employee overview and team planning', () => {
       overdue: 1,
     })
     expect(
-      overview
-        .getEmployeeDetail(leader, member.userId, {
+      (
+        await overview.getEmployeeDetail(leader, member.userId, {
           periodType: 'month',
           periodStart: '2026-11-01',
         })
-        .tasks.map((task) => task.reportNote),
+      ).tasks.map((task) => task.reportNote),
     ).toEqual(['', 'Stock checked'])
   })
 
-  it('switches between all assigned jobs and jobs linked to the selected plan period', () => {
-    teamJobs.createJob(leader, {
+  it('switches between all assigned jobs and jobs linked to the selected plan period', async () => {
+    await addJob(leader, {
       title: 'Update phone listings',
       category: 'Phones',
       assigneeId: member.userId,
     })
-    const completed = teamJobs.createJob(leader, {
+    const completed = await addJob(leader, {
       title: 'Verify phone stock',
       category: 'Phones',
       assigneeId: member.userId,
-    }).job
-    teamJobs.updateJobStatus(member, completed.id, { status: 'completed' })
-    teamJobs.createJob(owner, {
+    })
+    await teamJobs.updateJobStatus(member, completed.id, { status: 'completed' })
+    await addJob(owner, {
       title: 'Other team job',
       category: 'Phones',
       assigneeId: otherMember.userId,
     })
 
     const period = { periodType: 'week', periodStart: '2026-11-30' }
-    const general = overview.getOverview(leader, { ...period, viewMode: 'general' })
-    const planned = overview.getOverview(leader, { ...period, viewMode: 'plan' })
+    const general = await overview.getOverview(leader, { ...period, viewMode: 'general' })
+    const planned = await overview.getOverview(leader, { ...period, viewMode: 'plan' })
 
     expect(general.taskSummary).toMatchObject({
       total: 2,
@@ -136,40 +141,42 @@ describe('employee overview and team planning', () => {
     )
     expect(planned.taskSummary.total).toBe(0)
     expect(
-      overview.getEmployeeDetail(leader, member.userId, {
-        ...period,
-        viewMode: 'general',
-      }).tasks,
+      (
+        await overview.getEmployeeDetail(leader, member.userId, {
+          ...period,
+          viewMode: 'general',
+        })
+      ).tasks,
     ).toHaveLength(2)
   })
 
-  it('returns tenant-scoped performance jobs, deadline outcomes, priorities, and audited completion cycles', () => {
-    const onTimeJob = teamJobs.createJob(leader, {
+  it('returns tenant-scoped performance jobs, deadline outcomes, priorities, and audited completion cycles', async () => {
+    const onTimeJob = await addJob(leader, {
       title: 'Complete phone report',
       category: 'Phones',
       assigneeId: member.userId,
       metadata: { priority: 'normal' },
-    }).job
-    const lateJob = teamJobs.createJob(leader, {
+    })
+    const lateJob = await addJob(leader, {
       title: 'Complete stock review',
       category: 'Phones',
       assigneeId: member.userId,
       metadata: { priority: 'high' },
-    }).job
-    const reopenedJob = teamJobs.createJob(leader, {
+    })
+    const reopenedJob = await addJob(leader, {
       title: 'Review campaign',
       category: 'Phones',
       assigneeId: member.userId,
       metadata: { priority: 'urgent' },
-    }).job
-    const unclassifiedJob = teamJobs.createJob(leader, {
+    })
+    const unclassifiedJob = await addJob(leader, {
       title: 'Check new listing',
       category: 'Phones',
       assigneeId: member.userId,
       metadata: { priority: 'critical' },
-    }).job
+    })
 
-    overview.createPlan(leader, {
+    await overview.createPlan(leader, {
       periodType: 'week',
       periodStart: '2026-11-30',
       title: 'December week one',
@@ -177,17 +184,17 @@ describe('employee overview and team planning', () => {
     })
 
     now = new Date('2026-12-02T10:00:00.000Z')
-    teamJobs.updateJobStatus(member, onTimeJob.id, { status: 'completed' })
+    await teamJobs.updateJobStatus(member, onTimeJob.id, { status: 'completed' })
     now = new Date('2026-12-04T10:00:00.000Z')
-    teamJobs.updateJobStatus(member, reopenedJob.id, { status: 'completed' })
+    await teamJobs.updateJobStatus(member, reopenedJob.id, { status: 'completed' })
     now = new Date('2026-12-05T10:00:00.000Z')
-    teamJobs.updateJobStatus(owner, reopenedJob.id, { status: 'in_progress' })
+    await teamJobs.updateJobStatus(owner, reopenedJob.id, { status: 'in_progress' })
     now = new Date('2026-12-06T10:00:00.000Z')
-    teamJobs.updateJobStatus(member, reopenedJob.id, { status: 'completed' })
+    await teamJobs.updateJobStatus(member, reopenedJob.id, { status: 'completed' })
     now = new Date('2026-12-07T10:00:00.000Z')
-    teamJobs.updateJobStatus(member, lateJob.id, { status: 'completed' })
+    await teamJobs.updateJobStatus(member, lateJob.id, { status: 'completed' })
 
-    const analytics = overview.getPerformanceAnalytics(owner, member.userId)
+    const analytics = await overview.getPerformanceAnalytics(owner, member.userId)
     expect(analytics.jobs).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ jobId: onTimeJob.id, priority: 'normal' }),
@@ -218,106 +225,106 @@ describe('employee overview and team planning', () => {
       ['2026-12-01T10:00:00.000Z', 3 * 24 * 60 * 60 * 1000],
       ['2026-12-05T10:00:00.000Z', 24 * 60 * 60 * 1000],
     ])
-    expect(() => overview.getPerformanceAnalytics(leader, otherMember.userId)).toThrow(
+    await expect(overview.getPerformanceAnalytics(leader, otherMember.userId)).rejects.toThrow(
       /phạm vi được phép/i,
     )
 
     const otherTenantOwner = seedUser('tenant-b', 'owner-tenant-b', 'owner')
     const otherTenantEmployee = seedUser('tenant-b', 'member-tenant-b', 'staff')
-    teamJobs.createJob(otherTenantOwner, {
+    await addJob(otherTenantOwner, {
       title: 'Other tenant task',
       assigneeId: otherTenantEmployee.userId,
       metadata: { priority: 'urgent' },
     })
-    expect(() => overview.getPerformanceAnalytics(owner, otherTenantEmployee.userId)).toThrow(
-      /phạm vi được phép/i,
-    )
+    await expect(
+      overview.getPerformanceAnalytics(owner, otherTenantEmployee.userId),
+    ).rejects.toThrow(/phạm vi được phép/i)
   })
 
-  it('restricts leaders to their assigned team and category scope', () => {
-    const outsideJob = teamJobs.createJob(owner, {
+  it('restricts leaders to their assigned team and category scope', async () => {
+    const outsideJob = await addJob(owner, {
       title: 'Other team job',
       category: 'Phones',
       assigneeId: otherMember.userId,
-    }).job
+    })
 
-    expect(() =>
+    await expect(
       overview.getEmployeeDetail(leader, otherMember.userId, {
         periodType: 'week',
         periodStart: '2026-11-30',
       }),
-    ).toThrow(/phạm vi được phép/i)
-    expect(overview.listAvailableJobs(leader).jobs).toEqual([])
-    expect(() =>
+    ).rejects.toThrow(/phạm vi được phép/i)
+    expect((await overview.listAvailableJobs(leader)).jobs).toEqual([])
+    await expect(
       overview.createPlan(leader, {
         periodType: 'week',
         periodStart: '2026-11-30',
         title: 'Unauthorized plan',
         jobIds: [outsideJob.id],
       }),
-    ).toThrow(/ngoài phạm vi/i)
+    ).rejects.toThrow(/ngoài phạm vi/i)
   })
 
-  it('rejects invalid calendar periods and links jobs to only one plan', () => {
-    const job = teamJobs.createJob(leader, {
+  it('rejects invalid calendar periods and links jobs to only one plan', async () => {
+    const job = await addJob(leader, {
       title: 'Prepare phone campaign',
       category: 'Phones',
       assigneeId: member.userId,
-    }).job
-    expect(() =>
+    })
+    await expect(
       overview.createPlan(leader, {
         periodType: 'week',
         periodStart: '2026-11-29',
         title: 'Sunday start is invalid',
       }),
-    ).toThrow(/thứ Hai/i)
+    ).rejects.toThrow(/thứ Hai/i)
 
-    overview.createPlan(leader, {
+    await overview.createPlan(leader, {
       periodType: 'week',
       periodStart: '2026-11-30',
       title: 'Week one',
       jobIds: [job.id],
     })
-    expect(() =>
+    await expect(
       overview.createPlan(leader, {
         periodType: 'week',
         periodStart: '2026-12-07',
         title: 'Week two',
         jobIds: [job.id],
       }),
-    ).toThrow()
+    ).rejects.toThrow()
   })
 
-  it('lets leaders edit their plans, set task deadlines, and reports real monthly outcomes', () => {
-    const job = teamJobs.createJob(leader, {
+  it('lets leaders edit their plans, set task deadlines, and reports real monthly outcomes', async () => {
+    const job = await addJob(leader, {
       title: 'Verify phone stock',
       category: 'Phones',
       assigneeId: member.userId,
       priority: 'high',
-    }).job
-    const month = overview.createPlan(leader, {
+    })
+    const month = await addPlan(leader, {
       periodType: 'month',
       periodStart: '2026-11-01',
       title: 'November sales readiness',
-    }).plan
-    const week = overview.createPlan(leader, {
+    })
+    const week = await addPlan(leader, {
       periodType: 'week',
       periodStart: '2026-11-30',
       parentPlanId: month.id,
       title: 'Final week',
       jobs: [{ jobId: job.id, dueDate: '2026-12-03' }],
-    }).plan
+    })
 
-    expect(() => teamJobs.updateJobStatus(admin, job.id, { status: 'failed' })).toThrow(
+    await expect(teamJobs.updateJobStatus(admin, job.id, { status: 'failed' })).rejects.toThrow(
       /Chỉ Leader phụ trách/i,
     )
-    overview.updatePlan(leader, week.id, { title: 'Final week revised' })
-    teamJobs.updateJobStatus(member, job.id, {
+    await overview.updatePlan(leader, week.id, { title: 'Final week revised' })
+    await teamJobs.updateJobStatus(member, job.id, {
       status: 'completed',
       reportNote: 'Stock verified',
     })
 
-    const report = overview.getPlanReport(admin, {
+    const report = await overview.getPlanReport(admin, {
       periodType: 'month',
       periodStart: '2026-11-01',
     })
@@ -337,7 +344,7 @@ describe('employee overview and team planning', () => {
         }),
       ],
     })
-    expect(overview.getPlanDetail(admin, week.id).history).toEqual(
+    expect((await overview.getPlanDetail(admin, week.id)).history).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ action: 'team.plan.created' }),
         expect.objectContaining({ action: 'team.plan.updated' }),

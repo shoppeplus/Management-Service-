@@ -32,7 +32,7 @@ describe('employee overview plan permissions', () => {
     return { tenantId, userId, role }
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db = openDatabase()
     now = new Date('2026-12-01T10:00:00.000Z')
     teamJobs = createTeamJobs(db, { now: () => now })
@@ -45,62 +45,70 @@ describe('employee overview plan permissions', () => {
     member = seedUser('tenant-a', 'member-a', 'staff')
     seedUser('tenant-a', 'leader-b', 'manager')
     seedUser('tenant-a', 'member-b', 'staff')
-    teamJobs.assignMemberToLeader(owner, { userId: 'member-a', leaderId: 'leader-a' })
-    teamJobs.assignMemberToLeader(owner, { userId: 'member-b', leaderId: 'leader-b' })
-    teamJobs.setUserProductScopes(owner, 'leader-a', { categories: ['Phones'] })
+    await teamJobs.assignMemberToLeader(owner, { userId: 'member-a', leaderId: 'leader-a' })
+    await teamJobs.assignMemberToLeader(owner, { userId: 'member-b', leaderId: 'leader-b' })
+    await teamJobs.setUserProductScopes(owner, 'leader-a', { categories: ['Phones'] })
   })
 
   afterEach(() => db?.close())
 
-  it('keeps plan writes restricted to the owning leader and makes Admin read-only', () => {
-    const plan = overview.createPlan(leader, {
-      periodType: 'week',
-      periodStart: '2026-11-30',
-      title: 'Team plan',
-    }).plan
+  it('keeps plan writes restricted to the owning leader and makes Admin read-only', async () => {
+    const plan = (
+      await overview.createPlan(leader, {
+        periodType: 'week',
+        periodStart: '2026-11-30',
+        title: 'Team plan',
+      })
+    ).plan
     const otherLeader = seedUser('tenant-a', 'leader-c', 'manager')
 
-    expect(overview.getPlanDetail(admin, plan.id).plan.id).toBe(plan.id)
-    expect(() =>
+    expect((await overview.getPlanDetail(admin, plan.id)).plan.id).toBe(plan.id)
+    await expect(
       overview.createPlan(admin, {
         periodType: 'week',
         periodStart: '2026-11-30',
         title: 'Admin plan',
       }),
-    ).toThrow(/Chỉ Leader/i)
-    expect(() => overview.updatePlan(admin, plan.id, { title: 'Admin edit' })).toThrow(
+    ).rejects.toThrow(/Chỉ Leader/i)
+    await expect(overview.updatePlan(admin, plan.id, { title: 'Admin edit' })).rejects.toThrow(
       /Chỉ Leader/i,
     )
-    expect(() => overview.deletePlan(admin, plan.id)).toThrow(/Chỉ Leader/i)
-    expect(() => overview.updatePlan(otherLeader, plan.id, { title: 'Other leader edit' })).toThrow(
-      /phạm vi được phép/i,
-    )
+    await expect(overview.deletePlan(admin, plan.id)).rejects.toThrow(/Chỉ Leader/i)
+    await expect(
+      overview.updatePlan(otherLeader, plan.id, { title: 'Other leader edit' }),
+    ).rejects.toThrow(/phạm vi được phép/i)
 
-    expect(overview.deletePlan(leader, plan.id)).toMatchObject({ deleted: true })
-    expect(() => overview.getPlanDetail(admin, plan.id)).toThrow(/Không tìm thấy kế hoạch/i)
+    expect(await overview.deletePlan(leader, plan.id)).toMatchObject({ deleted: true })
+    await expect(overview.getPlanDetail(admin, plan.id)).rejects.toThrow(/Không tìm thấy kế hoạch/i)
   })
 
-  it('prevents deleting plans that contain work or have child plans', () => {
-    const job = teamJobs.createJob(leader, {
-      title: 'Prepare phone campaign',
-      category: 'Phones',
-      assigneeId: member.userId,
-    }).job
-    const month = overview.createPlan(leader, {
-      periodType: 'month',
-      periodStart: '2026-11-01',
-      title: 'November plan',
-    }).plan
-    const week = overview.createPlan(leader, {
-      periodType: 'week',
-      periodStart: '2026-11-30',
-      parentPlanId: month.id,
-      title: 'Week plan',
-      jobIds: [job.id],
-    }).plan
+  it('prevents deleting plans that contain work or have child plans', async () => {
+    const job = (
+      await teamJobs.createJob(leader, {
+        title: 'Prepare phone campaign',
+        category: 'Phones',
+        assigneeId: member.userId,
+      })
+    ).job
+    const month = (
+      await overview.createPlan(leader, {
+        periodType: 'month',
+        periodStart: '2026-11-01',
+        title: 'November plan',
+      })
+    ).plan
+    const week = (
+      await overview.createPlan(leader, {
+        periodType: 'week',
+        periodStart: '2026-11-30',
+        parentPlanId: month.id,
+        title: 'Week plan',
+        jobIds: [job.id],
+      })
+    ).plan
 
-    expect(() => overview.deletePlan(leader, week.id)).toThrow(/có công việc/i)
-    expect(() => overview.deletePlan(leader, month.id)).toThrow(/kế hoạch tuần/i)
+    await expect(overview.deletePlan(leader, week.id)).rejects.toThrow(/có công việc/i)
+    await expect(overview.deletePlan(leader, month.id)).rejects.toThrow(/kế hoạch tuần/i)
   })
 
   it('registers a tenant-scoped overview API route automatically', async () => {

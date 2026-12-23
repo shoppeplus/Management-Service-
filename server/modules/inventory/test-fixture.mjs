@@ -13,7 +13,7 @@ export const test = (name, work) =>
     }
   })
 
-export function fixture(t, path = ':memory:') {
+export async function fixture(t, path = ':memory:') {
   const db = openDatabase(path)
   t.after(() => db.close())
   for (const tenantId of ['tenant-a', 'tenant-b']) {
@@ -44,21 +44,24 @@ export function fixture(t, path = ':memory:') {
   const actor = { tenantId: 'tenant-a', userId: 'tenant-a-owner', role: 'owner' }
   const command = (action, input, key = randomUUID(), as = actor) =>
     inventory.command(as, action, input, key)
-  const warehouse = command('warehouse.create', { code: 'HCM', name: 'Kho Hồ Chí Minh' }).result.id
-  const sku = command('sku.create', {
-    sku: 'LUMI-HC',
-    name: 'Bộ điều khiển trung tâm Lumi',
-    cost: 100,
-    reorderPoint: 2,
-  }).result.id
-  const document = (type, lines, extra = {}) =>
-    command('document.create', { type, warehouseId: warehouse, lines, ...extra }).result.id
-  const post = (documentId) => {
-    command('document.approve', { id: documentId })
+  const warehouse = (await command('warehouse.create', { code: 'HCM', name: 'Kho Hồ Chí Minh' }))
+    .result.id
+  const sku = (
+    await command('sku.create', {
+      sku: 'LUMI-HC',
+      name: 'Bộ điều khiển trung tâm Lumi',
+      cost: 100,
+      reorderPoint: 2,
+    })
+  ).result.id
+  const document = async (type, lines, extra = {}) =>
+    (await command('document.create', { type, warehouseId: warehouse, lines, ...extra })).result.id
+  const post = async (documentId) => {
+    await command('document.approve', { id: documentId })
     return command('document.post', { id: documentId })
   }
-  const receipt = (quantity, unitCost = 100, extra = {}) =>
-    post(document('receipt', [{ skuId: sku, quantity, unitCost, ...extra }]))
+  const receipt = async (quantity, unitCost = 100, extra = {}) =>
+    post(await document('receipt', [{ skuId: sku, quantity, unitCost, ...extra }]))
   return { db, inventory, actor, command, warehouse, sku, document, post, receipt }
 }
 

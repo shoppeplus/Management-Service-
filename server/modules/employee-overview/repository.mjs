@@ -4,26 +4,24 @@ function priorityFromMetadata(metadataJson) {
   return ['low', 'normal', 'high', 'urgent'].includes(metadata.priority) ? metadata.priority : null
 }
 
-export function listUsers(db, tenantId, userIds = null) {
+export async function listUsers(db, tenantId, userIds = null) {
   if (Array.isArray(userIds)) {
     if (!userIds.length) return []
-    return db
+    const rows = await db
       .prepare(
-        `SELECT id,name,role,active
-        FROM users
-        WHERE tenant_id=? AND id IN (${userIds.map(() => '?').join(',')})
-        ORDER BY name,id`,
+        `SELECT id,name,role,active FROM users
+        WHERE tenant_id=? AND id IN (${userIds.map(() => '?').join(',')}) ORDER BY name,id`,
       )
       .all(tenantId, ...userIds)
-      .map((row) => ({ ...row, active: Boolean(row.active) }))
+    return rows.map((row) => ({ ...row, active: Boolean(row.active) }))
   }
-  return db
+  const rows = await db
     .prepare('SELECT id,name,role,active FROM users WHERE tenant_id=? ORDER BY name,id')
     .all(tenantId)
-    .map((row) => ({ ...row, active: Boolean(row.active) }))
+  return rows.map((row) => ({ ...row, active: Boolean(row.active) }))
 }
 
-export function listAssignments(db, tenantId, userIds = null) {
+export async function listAssignments(db, tenantId, userIds = null) {
   const params = [tenantId]
   let filter = ''
   if (Array.isArray(userIds)) {
@@ -41,7 +39,7 @@ export function listAssignments(db, tenantId, userIds = null) {
     .all(...params)
 }
 
-export function listPlans(db, { tenantId, periodType, periodStart, leaderId = null }) {
+export async function listPlans(db, { tenantId, periodType, periodStart, leaderId = null }) {
   const conditions = [
     `(
       (p.period_type=? AND p.period_start=?)
@@ -69,7 +67,7 @@ export function listPlans(db, { tenantId, periodType, periodStart, leaderId = nu
     .all(tenantId, ...params)
 }
 
-export function listParentPlans(db, { tenantId, periodStart, leaderId = null }) {
+export async function listParentPlans(db, { tenantId, periodStart, leaderId = null }) {
   const conditions = ['p.tenant_id=?', "p.period_type='month'", 'p.period_start=?']
   const params = [tenantId, periodStart]
   if (leaderId) {
@@ -89,7 +87,7 @@ export function listParentPlans(db, { tenantId, periodStart, leaderId = null }) 
     .all(...params)
 }
 
-export function listPlanJobs(
+export async function listPlanJobs(
   db,
   { tenantId, periodType, periodStart, leaderId = null, userId = null },
 ) {
@@ -111,9 +109,9 @@ export function listPlanJobs(
     conditions.push('j.assignee_id=?')
     params.push(userId)
   }
-  return db
+  const rows = await db
     .prepare(
-      `      SELECT pp.id AS planJobId,pp.due_at AS dueAt,p.id AS planId,p.title AS planTitle,
+      `SELECT pp.id AS planJobId,pp.due_at AS dueAt,p.id AS planId,p.title AS planTitle,
         p.parent_plan_id AS parentPlanId,p.period_type AS planPeriodType,
         p.period_start AS planPeriodStart,
         j.id AS jobId,j.title AS jobTitle,j.description,j.category,j.assignee_id AS assigneeId,
@@ -127,13 +125,13 @@ export function listPlanJobs(
       ORDER BY pp.due_at,j.title,j.id`,
     )
     .all(tenantId, ...params)
-    .map(({ metadataJson, ...task }) => ({
-      ...task,
-      priority: priorityFromMetadata(metadataJson),
-    }))
+  return rows.map(({ metadataJson, ...task }) => ({
+    ...task,
+    priority: priorityFromMetadata(metadataJson),
+  }))
 }
 
-export function listAllJobs(db, { tenantId, userIds = null, userId = null }) {
+export async function listAllJobs(db, { tenantId, userIds = null, userId = null }) {
   const conditions = ['j.tenant_id=?']
   const params = [tenantId]
   if (Array.isArray(userIds)) {
@@ -145,13 +143,13 @@ export function listAllJobs(db, { tenantId, userIds = null, userId = null }) {
     conditions.push('j.assignee_id=?')
     params.push(userId)
   }
-  return db
+  const rows = await db
     .prepare(
       `SELECT pp.id AS planJobId,pp.due_at AS dueAt,p.id AS planId,p.title AS planTitle,
         p.parent_plan_id AS parentPlanId,p.period_type AS planPeriodType,
         p.period_start AS planPeriodStart,
         j.id AS jobId,j.title AS jobTitle,j.description,j.category,j.assignee_id AS assigneeId,
-        u.name AS assigneeName,        j.status,j.report_note AS reportNote,j.metadata_json AS metadataJson,
+        u.name AS assigneeName,j.status,j.report_note AS reportNote,j.metadata_json AS metadataJson,
         j.created_at AS createdAt,j.updated_at AS updatedAt
       FROM work_jobs j
       JOIN users u ON u.tenant_id=j.tenant_id AND u.id=j.assignee_id
@@ -161,14 +159,14 @@ export function listAllJobs(db, { tenantId, userIds = null, userId = null }) {
       ORDER BY j.created_at DESC,j.id DESC`,
     )
     .all(...params)
-    .map(({ metadataJson, ...task }) => ({
-      ...task,
-      priority: priorityFromMetadata(metadataJson),
-    }))
+  return rows.map(({ metadataJson, ...task }) => ({
+    ...task,
+    priority: priorityFromMetadata(metadataJson),
+  }))
 }
 
-export function listPerformanceJobs(db, tenantId, userId) {
-  return db
+export async function listPerformanceJobs(db, tenantId, userId) {
+  const rows = await db
     .prepare(
       `SELECT j.id AS jobId,j.title,j.status,j.category,j.assignee_id AS assigneeId,
         j.created_at AS createdAt,pp.due_at AS dueAt,j.metadata_json AS metadataJson
@@ -178,17 +176,17 @@ export function listPerformanceJobs(db, tenantId, userId) {
       ORDER BY j.created_at,j.id`,
     )
     .all(tenantId, userId)
-    .map(({ metadataJson, ...job }) => {
-      const metadata = metadataJson ? JSON.parse(metadataJson) : {}
-      return {
-        ...job,
-        metadata:
-          metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {},
-      }
-    })
+  return rows.map(({ metadataJson, ...job }) => {
+    const metadata = metadataJson ? JSON.parse(metadataJson) : {}
+    return {
+      ...job,
+      metadata:
+        metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {},
+    }
+  })
 }
 
-export function listPerformanceStatusEvents(db, tenantId, userId) {
+export async function listPerformanceStatusEvents(db, tenantId, userId) {
   return db
     .prepare(
       `SELECT e.id,e.entity_id AS jobId,e.created_at AS changedAt,e.details_json AS detailsJson
@@ -200,7 +198,7 @@ export function listPerformanceStatusEvents(db, tenantId, userId) {
     .all(tenantId, userId)
 }
 
-export function listAvailableJobs(db, { tenantId, userIds = null }) {
+export async function listAvailableJobs(db, { tenantId, userIds = null }) {
   const conditions = [
     'j.tenant_id=?',
     'NOT EXISTS (SELECT 1 FROM employee_plan_jobs pp WHERE pp.tenant_id=j.tenant_id AND pp.work_job_id=j.id)',
@@ -211,7 +209,7 @@ export function listAvailableJobs(db, { tenantId, userIds = null }) {
     conditions.push(`j.assignee_id IN (${userIds.map(() => '?').join(',')})`)
     params.push(...userIds)
   }
-  return db
+  const rows = await db
     .prepare(
       `SELECT j.id,j.title,j.category,j.assignee_id AS assigneeId,u.name AS assigneeName,
         j.status,j.metadata_json AS metadataJson
@@ -221,27 +219,26 @@ export function listAvailableJobs(db, { tenantId, userIds = null }) {
       ORDER BY j.created_at DESC,j.id DESC`,
     )
     .all(...params)
-    .map(({ metadataJson, ...job }) => ({
-      ...job,
-      priority: priorityFromMetadata(metadataJson),
-    }))
+  return rows.map(({ metadataJson, ...job }) => ({
+    ...job,
+    priority: priorityFromMetadata(metadataJson),
+  }))
 }
 
-export function findPlan(db, tenantId, planId) {
-  return (
-    db
-      .prepare(
-        `SELECT id,leader_id AS leaderId,parent_plan_id AS parentPlanId,
-          period_type AS periodType,period_start AS periodStart,period_end AS periodEnd,
-          title,note,created_at AS createdAt,updated_at AS updatedAt
-        FROM employee_plans WHERE tenant_id=? AND id=?`,
-      )
-      .get(tenantId, planId) ?? null
-  )
+export async function findPlan(db, tenantId, planId) {
+  const row = await db
+    .prepare(
+      `SELECT id,leader_id AS leaderId,parent_plan_id AS parentPlanId,
+        period_type AS periodType,period_start AS periodStart,period_end AS periodEnd,
+        title,note,created_at AS createdAt,updated_at AS updatedAt
+      FROM employee_plans WHERE tenant_id=? AND id=?`,
+    )
+    .get(tenantId, planId)
+  return row ?? null
 }
 
-export function listPlanJobsById(db, tenantId, planId) {
-  return db
+export async function listPlanJobsById(db, tenantId, planId) {
+  const rows = await db
     .prepare(
       `SELECT pp.id AS planJobId,pp.due_at AS dueAt,p.id AS planId,p.title AS planTitle,
         p.parent_plan_id AS parentPlanId,p.period_type AS planPeriodType,
@@ -257,24 +254,28 @@ export function listPlanJobsById(db, tenantId, planId) {
       ORDER BY pp.due_at,j.title,j.id`,
     )
     .all(tenantId, planId)
-    .map(({ metadataJson, ...task }) => ({
-      ...task,
-      priority: priorityFromMetadata(metadataJson),
-    }))
+  return rows.map(({ metadataJson, ...task }) => ({
+    ...task,
+    priority: priorityFromMetadata(metadataJson),
+  }))
 }
 
-export function countPlanDependencies(db, tenantId, planId) {
-  const jobs = db
-    .prepare('SELECT COUNT(*) AS count FROM employee_plan_jobs WHERE tenant_id=? AND plan_id=?')
-    .get(tenantId, planId).count
-  const children = db
-    .prepare('SELECT COUNT(*) AS count FROM employee_plans WHERE tenant_id=? AND parent_plan_id=?')
-    .get(tenantId, planId).count
-  return { jobs, children }
+export async function countPlanDependencies(db, tenantId, planId) {
+  const [jobsRow, childrenRow] = await Promise.all([
+    db
+      .prepare('SELECT COUNT(*) AS count FROM employee_plan_jobs WHERE tenant_id=? AND plan_id=?')
+      .get(tenantId, planId),
+    db
+      .prepare(
+        'SELECT COUNT(*) AS count FROM employee_plans WHERE tenant_id=? AND parent_plan_id=?',
+      )
+      .get(tenantId, planId),
+  ])
+  return { jobs: Number(jobsRow?.count ?? 0), children: Number(childrenRow?.count ?? 0) }
 }
 
-export function listPlanHistory(db, tenantId, planId) {
-  return db
+export async function listPlanHistory(db, tenantId, planId) {
+  const rows = await db
     .prepare(
       `SELECT e.id,e.actor_id AS actorId,u.name AS actorName,e.action,
         e.entity_id AS entityId,e.details_json AS detailsJson,e.created_at AS createdAt
@@ -289,24 +290,23 @@ export function listPlanHistory(db, tenantId, planId) {
       ORDER BY e.created_at DESC,e.id DESC`,
     )
     .all(tenantId, planId, tenantId, planId)
-    .map(({ detailsJson, ...event }) => ({
-      ...event,
-      details: detailsJson ? JSON.parse(detailsJson) : {},
-    }))
+  return rows.map(({ detailsJson, ...event }) => ({
+    ...event,
+    details: detailsJson ? JSON.parse(detailsJson) : {},
+  }))
 }
 
-export function findJobs(db, tenantId, jobIds) {
+export async function findJobs(db, tenantId, jobIds) {
   if (!jobIds.length) return []
   return db
     .prepare(
-      `SELECT id,category,assignee_id AS assigneeId
-      FROM work_jobs
+      `SELECT id,category,assignee_id AS assigneeId FROM work_jobs
       WHERE tenant_id=? AND id IN (${jobIds.map(() => '?').join(',')})`,
     )
     .all(tenantId, ...jobIds)
 }
 
-export function findPlanLinks(db, tenantId, jobIds) {
+export async function findPlanLinks(db, tenantId, jobIds) {
   if (!jobIds.length) return []
   return db
     .prepare(

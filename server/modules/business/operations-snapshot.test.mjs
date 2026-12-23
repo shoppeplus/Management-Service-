@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { createOperationsSnapshot } from './operations-snapshot.mjs'
+import { createTeamSnapshot } from './team-snapshot.mjs'
 
 describe('operations snapshot tenant-wide references', () => {
-  it('omits audit events outside the returned entities and clamps product stock', () => {
+  it('omits audit events outside the returned entities and clamps product stock', async () => {
     const { operationsSnapshot } = createOperationsSnapshot({
       db: { prepare: () => ({ all: () => [] }) },
       requirePermission: () => {},
@@ -55,9 +56,45 @@ describe('operations snapshot tenant-wide references', () => {
       },
     })
 
-    const result = operationsSnapshot({ tenantId: 'tenant-1', userId: 'user-1', role: 'owner' })
+    const result = await operationsSnapshot({
+      tenantId: 'tenant-1',
+      userId: 'user-1',
+      role: 'owner',
+    })
 
     expect(result.auditEvents).toEqual([])
     expect(result.products.map((product) => product.stock)).toEqual([0, 0])
+  })
+
+  it('forwards newCustomerWindowDays while omitting connections in teamOperationsSnapshot inbox', async () => {
+    const { teamOperationsSnapshot } = createTeamSnapshot({
+      requirePermission: () => {},
+      getCategoryScope: () => ({ isTenantWide: false, userIds: new Set(['leader-1']) }),
+      all: () => [],
+      operationsSnapshot: () => ({
+        orders: [],
+        tickets: [],
+        customerProfiles: [],
+        auditEvents: [],
+      }),
+      inboxSnapshot: () => ({
+        customers: [],
+        conversations: [],
+        agents: [{ id: 'leader-1', name: 'Leader', initials: 'LD', color: '#eee' }],
+        teams: [],
+        newCustomerWindowDays: 14,
+        connections: [{ id: 'conn-1', channel: 'messenger', accountName: 'Ommi-X' }],
+      }),
+      customerView: (row) => row,
+    })
+
+    const result = await teamOperationsSnapshot({
+      tenantId: 'tenant-1',
+      userId: 'leader-1',
+      role: 'manager',
+    })
+
+    expect(result.inbox.newCustomerWindowDays).toBe(14)
+    expect(result.inbox.connections).toBeUndefined()
   })
 })

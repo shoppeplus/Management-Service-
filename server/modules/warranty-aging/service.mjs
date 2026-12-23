@@ -1,5 +1,6 @@
 import { DomainError } from '../../database.mjs'
-import { productVisibility } from '../../lib/product-visibility.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
+import { productVisibilityAsync } from '../../lib/product-visibility.mjs'
 import { parseWarrantyAgingQuery } from './schema.mjs'
 import { createWarrantyAgingRepository } from './repository.mjs'
 
@@ -24,16 +25,20 @@ function classify(endAt, receivedAt, now, config) {
 }
 
 export function createWarrantyAgingService(db) {
-  const repository = createWarrantyAgingRepository(db)
+  const asyncDb = createAsyncDatabase(db)
+  const repository = createWarrantyAgingRepository(asyncDb)
 
   return {
-    list(actor, input = {}) {
+    async list(actor, input = {}) {
       const filters = parseWarrantyAgingQuery(input)
       if (!actor?.tenantId || !actor?.userId)
         throw new DomainError(401, 'UNAUTHENTICATED', 'Cần đăng nhập để xem cảnh báo bảo hành.')
-      if (!repository.activeUser(actor.tenantId, actor.userId))
+      const [activeUser, tenant] = await Promise.all([
+        repository.activeUser(actor.tenantId, actor.userId),
+        repository.tenant(actor.tenantId),
+      ])
+      if (!activeUser)
         throw new DomainError(403, 'FORBIDDEN', 'Người dùng không thuộc doanh nghiệp này.')
-      const tenant = repository.tenant(actor.tenantId)
       if (!tenant) throw new DomainError(404, 'TENANT_NOT_FOUND', 'Doanh nghiệp không tồn tại.')
       const config = JSON.parse(tenant.config_json)
       if (config.inventoryEnabled === false)
@@ -43,10 +48,14 @@ export function createWarrantyAgingService(db) {
         warrantyWarningDays: config.warrantyWarningDays ?? 60,
         warrantyWarningPercent: config.warrantyWarningPercent ?? 20,
       }
-      const { visible } = productVisibility(db, actor)
+      const [{ visible }, lots, serials] = await Promise.all([
+        productVisibilityAsync(asyncDb, actor),
+        repository.lots(actor.tenantId, filters),
+        repository.serials(actor.tenantId, filters),
+      ])
       const now = Date.now()
       const items = [
-        ...repository.lots(actor.tenantId, filters).map((row) => {
+        ...lots.map((row) => {
           const item = {
             itemType: 'lot',
             lotId: row.lot_id,
@@ -74,7 +83,7 @@ export function createWarrantyAgingService(db) {
             product: row,
           }
         }),
-        ...repository.serials(actor.tenantId, filters).map((row) => {
+        ...serials.map((row) => {
           const item = {
             itemType: 'serial',
             lotId: null,

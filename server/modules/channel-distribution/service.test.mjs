@@ -89,42 +89,44 @@ afterEach(() => {
 })
 
 describe('channel distribution service', () => {
-  it('enforces F0/F1/F2 roles, team membership, and tenant boundaries', () => {
+  it('enforces F0/F1/F2 roles, team membership, and tenant boundaries', async () => {
     const { db, owner, distribution } = fixture()
     const manager = { tenantId: 'tenant-a', userId: 'lead-a', role: 'manager' }
     const f2 = { tenantId: 'tenant-a', userId: 'sale-a', role: 'staff' }
-    distribution.updateConnectionSettings(owner, 'connection-a', {
+    await distribution.updateConnectionSettings(owner, 'connection-a', {
       categories: ['Beauty'],
       leaderIds: ['lead-a'],
     })
     expect(
-      distribution.updateConnectionSettings(
-        { tenantId: 'tenant-a', userId: 'admin-a', role: 'admin' },
-        'connection-a',
-        { categories: ['Beauty'], leaderIds: ['lead-a'] },
+      (
+        await distribution.updateConnectionSettings(
+          { tenantId: 'tenant-a', userId: 'admin-a', role: 'admin' },
+          'connection-a',
+          { categories: ['Beauty'], leaderIds: ['lead-a'] },
+        )
       ).role,
     ).toBe('admin')
 
-    expect(distribution.list(manager).connections.map((connection) => connection.id)).toEqual([
-      'connection-a',
-    ])
-    expect(() => distribution.list(f2)).toThrow('không có quyền')
-    expect(() =>
+    expect(
+      (await distribution.list(manager)).connections.map((connection) => connection.id),
+    ).toEqual(['connection-a'])
+    await expect(distribution.list(f2)).rejects.toThrow('không có quyền')
+    await expect(
       distribution.updateConnectionSettings(manager, 'connection-a', {
         categories: [],
         leaderIds: [],
       }),
-    ).toThrow('không có quyền')
-    expect(() =>
+    ).rejects.toThrow('không có quyền')
+    await expect(
       distribution.distribute(manager, 'connection-a', { saleIds: ['sale-other'] }),
-    ).toThrow('thuộc nhóm')
-    expect(() =>
+    ).rejects.toThrow('thuộc nhóm')
+    await expect(
       distribution.updateConnectionSettings(
         { tenantId: 'tenant-b', userId: 'owner-b', role: 'owner' },
         'connection-a',
         { categories: [], leaderIds: ['lead-tenant-b'] },
       ),
-    ).toThrow('Không tìm thấy')
+    ).rejects.toThrow('Không tìm thấy')
     expect(
       db
         .prepare('SELECT category FROM channel_connection_categories WHERE tenant_id=?')
@@ -137,21 +139,21 @@ describe('channel distribution service', () => {
     ).toBe(0)
   })
 
-  it('distributes open conversations evenly and removes a Lead roster atomically', () => {
+  it('distributes open conversations evenly and removes a Lead roster atomically', async () => {
     const { db, owner, distribution } = fixture()
     const manager = { tenantId: 'tenant-a', userId: 'lead-a', role: 'manager' }
-    distribution.updateConnectionSettings(owner, 'connection-a', {
+    await distribution.updateConnectionSettings(owner, 'connection-a', {
       categories: ['Beauty'],
       leaderIds: ['lead-a'],
     })
     for (let index = 1; index <= 4; index += 1)
       addConversation(db, `open-${index}`, 'tenant-a', 'connection-a')
 
-    const preview = distribution.preview(manager, 'connection-a', {
+    const preview = await distribution.preview(manager, 'connection-a', {
       saleIds: ['sale-a', 'sale-b'],
     })
     expect(preview.sales.map((sale) => sale.projectedOpenCount)).toEqual([2, 2])
-    distribution.distribute(manager, 'connection-a', { saleIds: ['sale-a', 'sale-b'] })
+    await distribution.distribute(manager, 'connection-a', { saleIds: ['sale-a', 'sale-b'] })
     expect(
       db
         .prepare(
@@ -165,9 +167,11 @@ describe('channel distribution service', () => {
       { assignee_id: 'sale-b', total: 2 },
     ])
 
-    distribution.updateConnectionSettings(owner, 'connection-a', {
+    const { removalImpact } = (await distribution.list(owner)).connections[0]
+    await distribution.updateConnectionSettings(owner, 'connection-a', {
       categories: ['Beauty'],
       leaderIds: [],
+      confirmedRemoval: removalImpact.version,
     })
     expect(
       db
@@ -190,7 +194,57 @@ describe('channel distribution service', () => {
     ).toBeGreaterThanOrEqual(3)
   })
 
-  it('rotates new Facebook conversations across the Lead roster', () => {
+  it('checks removal impact again inside the write and records prior assignees', async () => {
+    const { db, owner, distribution } = fixture()
+    const manager = { tenantId: 'tenant-a', userId: 'lead-a', role: 'manager' }
+    const update = (input) =>
+      distribution.updateConnectionSettings(owner, 'connection-a', {
+        categories: ['Beauty'],
+        ...input,
+      })
+    await update({ leaderIds: ['lead-a', 'lead-b'] })
+    await distribution.distribute(manager, 'connection-a', { saleIds: ['sale-a', 'sale-b'] })
+    for (const status of ['open', 'pending', 'resolved', 'closed']) {
+      addConversation(db, status, 'tenant-a', 'connection-a', 'sale-a')
+      db.prepare('UPDATE conversations SET status=? WHERE tenant_id=? AND id=?').run(
+        status,
+        'tenant-a',
+        status,
+      )
+    }
+    addConversation(db, 'unrelated', 'tenant-a', 'connection-a', 'sale-other')
+    const impact = async () => (await distribution.list(owner)).connections[0].removalImpact
+    const original = await impact()
+    expect(original.sales).toEqual([
+      { leaderId: 'lead-a', saleId: 'sale-a', open: 1, pending: 1, resolved: 1, closed: 1 },
+      { leaderId: 'lead-a', saleId: 'sale-b', open: 0, pending: 0, resolved: 0, closed: 0 },
+    ])
+    expect((await distribution.list(manager)).connections[0]).not.toHaveProperty('removalImpact')
+    const replacement = { leaderIds: ['lead-b'] }
+    await expect(update(replacement)).rejects.toThrow(/xác nhận/i)
+    await expect(update({ ...replacement, confirmedRemoval: 123 })).rejects.toThrow()
+    addConversation(db, 'later', 'tenant-a', 'connection-a', 'sale-b')
+    await expect(update({ ...replacement, confirmedRemoval: original.version })).rejects.toThrow(
+      /xác nhận/i,
+    )
+    expect((await distribution.list(owner)).connections[0].leaderIds).toEqual(['lead-a', 'lead-b'])
+    expect((await impact()).sales[1].open).toBe(1)
+    await update({ ...replacement, confirmedRemoval: (await impact()).version })
+    const remaining = db
+      .prepare('SELECT id FROM conversations WHERE tenant_id=? AND assignee_id IS NOT NULL')
+      .all('tenant-a')
+    expect(remaining).toEqual([{ id: 'unrelated' }])
+    const event = db
+      .prepare('SELECT details_json FROM audit_events WHERE tenant_id=? AND action=?')
+      .get('tenant-a', 'channel_distribution.lead_removed')
+    expect(JSON.parse(event.details_json).previousAssignments).toContainEqual({
+      conversationId: 'closed',
+      saleId: 'sale-a',
+      status: 'closed',
+    })
+  })
+
+  it('rotates new Facebook conversations across the Lead roster', async () => {
     const { db, owner, distribution } = fixture()
     const pageId = '123456'
     const connectionId = `fbm-${createHash('sha256')
@@ -207,17 +261,17 @@ describe('channel distribution service', () => {
         tenant_id,page_id,account_name,ciphertext,nonce,auth_tag,created_at,updated_at
       ) VALUES(?,?,'Facebook Page','cipher','nonce','tag',?,?)`,
     ).run('tenant-a', pageId, timestamp, timestamp)
-    distribution.updateConnectionSettings(owner, connectionId, {
+    await distribution.updateConnectionSettings(owner, connectionId, {
       categories: ['Beauty'],
       leaderIds: ['lead-a'],
     })
-    distribution.distribute(
+    await distribution.distribute(
       { tenantId: 'tenant-a', userId: 'lead-a', role: 'manager' },
       connectionId,
       { saleIds: ['sale-a', 'sale-b'] },
     )
 
-    importFacebookMessengerMessages(db, {
+    await importFacebookMessengerMessages(db, {
       tenantId: 'tenant-a',
       pageId,
       messages: ['customer-1', 'customer-2', 'customer-3'].map((participantId) => ({
@@ -241,14 +295,14 @@ describe('channel distribution service', () => {
     ).toEqual(['sale-a', 'sale-b', 'sale-a'])
   })
 
-  it('limits F1 and F2 Inbox snapshots to allocated channels and assigned conversations', () => {
+  it('limits F1 and F2 Inbox snapshots to allocated channels and assigned conversations', async () => {
     const { db, owner, distribution } = fixture()
     db.prepare(
       `INSERT INTO channel_connections(
         id,tenant_id,channel,account_name,status,created_at,updated_at
       ) VALUES('connection-b','tenant-a','shopee','Shopee B','connected',?,?)`,
     ).run(timestamp, timestamp)
-    distribution.updateConnectionSettings(owner, 'connection-a', {
+    await distribution.updateConnectionSettings(owner, 'connection-a', {
       categories: ['Beauty'],
       leaderIds: ['lead-a'],
     })
@@ -256,11 +310,11 @@ describe('channel distribution service', () => {
     addConversation(db, 'visible', 'tenant-a', 'connection-a', 'sale-a')
     addConversation(db, 'hidden-channel', 'tenant-a', 'connection-b', 'sale-a')
     addConversation(db, 'hidden-assignee', 'tenant-a', 'connection-a', 'sale-b')
-    distribution.distribute(manager, 'connection-a', { saleIds: ['sale-a', 'sale-b'] })
+    await distribution.distribute(manager, 'connection-a', { saleIds: ['sale-a', 'sale-b'] })
 
     const business = createBusiness(db, { inventory: createInventory(db) })
-    const leadInbox = business.inbox(manager)
-    const saleInbox = business.inbox({
+    const leadInbox = await business.inbox(manager)
+    const saleInbox = await business.inbox({
       tenantId: 'tenant-a',
       userId: 'sale-a',
       role: 'staff',

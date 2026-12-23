@@ -27,8 +27,10 @@ describe('Inventory HTTP API with migrated database', () => {
   let facebookMessengerService
   let facebookFetch
   let facebookSendCalls
+  let facebookDeleteFailureCode
 
   beforeEach(async () => {
+    facebookDeleteFailureCode = null
     db = openDatabase()
     for (const [id, name] of [
       ['tenant-a', 'Doanh nghiệp A'],
@@ -73,7 +75,7 @@ describe('Inventory HTTP API with migrated database', () => {
       if (target.pathname.endsWith('/oauth/access_token'))
         return Response.json({
           access_token:
-            target.searchParams.get('grant_type') === 'fb_exchange_token'
+            new URLSearchParams(options.body).get('grant_type') === 'fb_exchange_token'
               ? 'long-user-access-token'
               : 'short-user-access-token',
         })
@@ -81,7 +83,26 @@ describe('Inventory HTTP API with migrated database', () => {
         return Response.json({
           data: [{ id: '123', name: 'Shop Page', access_token: 'page-access-token-value' }],
         })
-      if (target.pathname.endsWith('/123/subscribed_apps')) return Response.json({ success: true })
+      if (target.pathname.endsWith('/123/subscribed_apps')) {
+        if (options.method === 'GET')
+          return Response.json({ data: [{ id: 'facebook-test-app-id' }] })
+        if (options.method === 'DELETE') {
+          if (facebookDeleteFailureCode !== null)
+            return Response.json(
+              { error: { code: facebookDeleteFailureCode, message: 'Provider rejection' } },
+              { status: 400 },
+            )
+          if (
+            options.headers.Authorization === 'Bearer facebook-test-app-id|facebook-test-app-secret'
+          )
+            return Response.json({ success: true, messaging_success: true })
+          return Response.json(
+            { error: { code: 200, message: 'App access token required' } },
+            { status: 400 },
+          )
+        }
+        return Response.json({ success: true })
+      }
       if (target.pathname.endsWith('/456'))
         return Response.json({ first_name: 'Mai', last_name: 'Anh' })
       if (target.pathname.endsWith('/123/messages')) {
@@ -146,11 +167,12 @@ describe('Inventory HTTP API with migrated database', () => {
     })
 
   it('exposes a no-store health response without authentication', async () => {
-    const { response, body } = await request('/health')
+    const { response, body } = await request('/health', { headers: { Origin: origin } })
     expect(response.status).toBe(200)
     expect(body).toEqual({ status: 'ok', module: 'inventory', apiVersion: 'v1' })
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(response.headers.get('access-control-allow-origin')).toBe(origin)
   })
 
   it('starts TikTok OAuth only for admins and serves the public callback route', async () => {
@@ -208,9 +230,37 @@ describe('Inventory HTTP API with migrated database', () => {
       expect.objectContaining({ pageId: '123', accountName: 'Shop Page', webhookSubscribed: true }),
     ])
 
+    facebookDeleteFailureCode = 100
+    const failedDisconnect = await request('/integrations/settings/facebook/pages/123', {
+      method: 'DELETE',
+      headers: authorize(),
+    })
+    expect(failedDisconnect.response.status).toBe(502)
+    expect(failedDisconnect.body.error.message).toContain('Meta error 100')
+    const retainedPages = await request('/integrations/settings/facebook/pages', {
+      headers: authorize(),
+    })
+    expect(retainedPages.body).toEqual([
+      expect.objectContaining({ pageId: '123', accountName: 'Shop Page' }),
+    ])
+
+    facebookDeleteFailureCode = null
+    const disconnected = await request('/integrations/settings/facebook/pages/123', {
+      method: 'DELETE',
+      headers: authorize(),
+    })
+    expect(disconnected.response.status).toBe(200)
+    expect(disconnected.body).toEqual([])
+    const [disconnectUrl, disconnectOptions] = facebookFetch.mock.lastCall
+    expect(new URL(disconnectUrl).pathname).toBe('/v27.0/123/subscribed_apps')
+    expect(disconnectOptions).toMatchObject({
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer facebook-test-app-id|facebook-test-app-secret' },
+    })
+
     const replay = await fetch(callbackUrl)
     expect(replay.status).toBe(400)
-    expect(facebookFetch).toHaveBeenCalledTimes(4)
+    expect(facebookFetch).toHaveBeenCalledTimes(7)
   })
 
   it('stores Facebook Messenger replies with a status before and after provider confirmation', async () => {
@@ -233,7 +283,7 @@ describe('Inventory HTTP API with migrated database', () => {
     const [profileUrl, profileOptions] = facebookFetch.mock.calls.at(-1)
     expect(new URL(profileUrl).pathname).toContain('/456')
     expect(profileOptions.headers.Authorization).toBe('Bearer page-access-token-value')
-    importFacebookMessengerMessages(db, {
+    await importFacebookMessengerMessages(db, {
       tenantId: 'tenant-a',
       pageId: '123',
       accountName: 'Shop Page',
@@ -303,6 +353,31 @@ describe('Inventory HTTP API with migrated database', () => {
       text: 'Provider rejection',
       deliveryStatus: 'failed',
     })
+
+    facebookFetch
+      .mockResolvedValueOnce(Response.json({ error: { code: 100 } }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({ data: [] }))
+    const disconnected = await request('/integrations/settings/facebook/pages/123', {
+      method: 'DELETE',
+      headers: authorize(),
+    })
+    expect(disconnected.response.status).toBe(200)
+    expect(disconnected.body).toEqual([])
+    expect(await facebookMessengerService.pageForWebhook('123')).toBeNull()
+    expect(facebookFetch.mock.lastCall[1]).toMatchObject({
+      method: 'GET',
+      headers: { Authorization: 'Bearer page-access-token-value' },
+    })
+    const history = db
+      .prepare(
+        `SELECT c.status, COUNT(m.id) AS messages
+         FROM conversations v
+         JOIN channel_connections c ON c.tenant_id=v.tenant_id AND c.id=v.connection_id
+         JOIN messages m ON m.tenant_id=v.tenant_id AND m.conversation_id=v.id
+         WHERE v.tenant_id=? AND v.id=? GROUP BY c.status`,
+      )
+      .get('tenant-a', conversation.id)
+    expect(history).toEqual({ status: 'disconnected', messages: 3 })
   })
 
   it('rejects Facebook callback if the initiating user is no longer an admin', async () => {
@@ -641,6 +716,15 @@ describe('Inventory HTTP API with migrated database', () => {
     })
     expect(response.status).toBe(401)
     expect(body.error.code).toBe('UNAUTHENTICATED')
+  })
+
+  it('rejects malformed session token types before issuing a cookie', async () => {
+    for (const token of [null, [tokens.owner], { value: tokens.owner }, 'x'.repeat(513)]) {
+      const { response, body } = await login(token)
+      expect(response.status).toBe(401)
+      expect(body.error.code).toBe('UNAUTHENTICATED')
+      expect(response.headers.get('set-cookie')).toBeNull()
+    }
   })
 
   it('rejects extra login fields and bad tokens without creating a session', async () => {

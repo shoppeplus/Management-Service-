@@ -80,9 +80,11 @@ describe('market intelligence service', () => {
       analysis: summary,
     })
     expect(result.run).not.toHaveProperty('sources')
-    expect(service.listRuns({ ...admin, tenantId: 'tenant-b', userId: 'owner-b' }).runs).toEqual([])
-    expect(service.listRuns(admin).runs).toHaveLength(1)
-    expect(service.status(admin)).toEqual({
+    expect(
+      (await service.listRuns({ ...admin, tenantId: 'tenant-b', userId: 'owner-b' })).runs,
+    ).toEqual([])
+    expect((await service.listRuns(admin)).runs).toHaveLength(1)
+    expect(await service.status(admin)).toEqual({
       ready: true,
       provider: { name: 'Google Gemini', configured: true, model: 'gemini-3.8-flash' },
     })
@@ -93,14 +95,18 @@ describe('market intelligence service', () => {
     expect(requestBody.tools).toEqual([{ google_search: {} }])
     expect(requestBody.generationConfig.maxOutputTokens).toBeLessThanOrEqual(700)
     expect(requestBody.contents[0].parts[0].text).toContain('Không tạo danh sách bài viết')
-    const [saved] = service.listRuns(admin).runs
+    const [saved] = (await service.listRuns(admin)).runs
     expect(
       JSON.parse(db.prepare('SELECT sources_json FROM market_research_runs').get().sources_json),
     ).toMatchObject([{ url: 'https://example.com/smart-home' }])
     expect(
-      JSON.stringify({ result, status: service.status(admin), runs: service.listRuns(admin) }),
+      JSON.stringify({
+        result,
+        status: await service.status(admin),
+        runs: await service.listRuns(admin),
+      }),
     ).not.toContain('server-only-ai-key')
-    expect(JSON.stringify({ result, runs: service.listRuns(admin) })).not.toContain(
+    expect(JSON.stringify({ result, runs: await service.listRuns(admin) })).not.toContain(
       'example.com/smart-home',
     )
     expect(saved.analysis).toBe(summary)
@@ -122,12 +128,12 @@ describe('market intelligence service', () => {
   })
 
   it('refuses non-admin access and reports missing provider configuration', async () => {
-    expect(() => service.status({ ...admin, role: 'staff' })).toThrow(DomainError)
+    await expect(service.status({ ...admin, role: 'staff' })).rejects.toThrow(DomainError)
     const unconfigured = createMarketIntelligence(db, {
       fetchImpl,
       geminiApiKey: '',
     })
-    expect(unconfigured.status(admin).ready).toBe(false)
+    expect((await unconfigured.status(admin)).ready).toBe(false)
     await expect(unconfigured.research(admin, topic, 'market-run-key-003')).rejects.toMatchObject({
       code: 'MARKET_PROVIDER_NOT_CONFIGURED',
     })
@@ -152,6 +158,9 @@ describe('market intelligence service', () => {
     await expect(service.research(admin, topic, 'market-run-key-005')).rejects.toMatchObject({
       code: 'MARKET_ANALYSIS_INVALID',
     })
-    expect(service.listRuns(admin).runs.map((run) => run.status)).toEqual(['failed', 'failed'])
+    expect((await service.listRuns(admin)).runs.map((run) => run.status)).toEqual([
+      'failed',
+      'failed',
+    ])
   })
 })

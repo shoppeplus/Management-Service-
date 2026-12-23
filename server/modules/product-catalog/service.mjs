@@ -1,13 +1,14 @@
 import { publicPresentation } from '../../product-presentation.mjs'
-import { productShopLinks } from '../../lib/product-shop-links.mjs'
-import { updateCategoryReferences } from './category-references.mjs'
+import { productShopLinksAsync } from '../../lib/product-shop-links.mjs'
+import { updateCategoryReferencesAsync } from './category-references.mjs'
 import { randomUUID } from 'node:crypto'
-import { transaction, DomainError } from '../../database.mjs'
-import { permissionsForUser } from '../../access-control.mjs'
-import { createBusinessDataScope } from '../../lib/business-data-scope.mjs'
+import { DomainError } from '../../database.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
+import { hasAdminCapabilityAsync, permissionsForUserAsync } from '../../access-control.mjs'
+import { getCategoryScopeAsync } from '../../lib/business-data-scope-async.mjs'
 import { categoryAliases, matchesProductScope } from '../../lib/category-scope.mjs'
-import { canViewInventoryCost, productVisibility } from '../../lib/product-visibility.mjs'
-import { createCatalogRepository } from './repository.mjs'
+import { canViewInventoryCost, productVisibilityAsync } from '../../lib/product-visibility.mjs'
+import { createAsyncCatalogRepository } from './repository.mjs'
 
 const fail = (status, code, message) => {
   throw new DomainError(status, code, message)
@@ -17,23 +18,22 @@ const forbidden = () =>
 const notFound = () => fail(404, 'NOT_FOUND', 'Không tìm thấy bản ghi trong phạm vi được phép.')
 const emptyStock = { onHand: 0, reserved: 0, quarantinedOrDamaged: 0, available: 0 }
 
-export function ensureProductCatalogSeeded(db, tenantId) {
-  createCatalogRepository(db, tenantId).ensureSeeded()
+export async function ensureProductCatalogSeededAsync(asyncDb, tenantId) {
+  await createAsyncCatalogRepository(asyncDb, tenantId).ensureSeeded()
 }
 
-export function replaceBundleComponents(db, actor, id, components) {
-  if (!permissionsForUser(db, actor.tenantId, actor.userId, actor.role).includes('sku.update'))
-    forbidden()
-  const repo = createCatalogRepository(db, actor.tenantId)
-  const { visible } = productVisibility(db, actor)
-  const skus = new Map(
-    repo
-      .skus()
-      .filter(visible)
-      .map((row) => [row.id, row]),
-  )
+export async function replaceBundleComponentsAsync(asyncDb, actor, id, components) {
+  const perms = await permissionsForUserAsync(asyncDb, actor.tenantId, actor.userId, actor.role)
+  if (!perms.includes('sku.update')) forbidden()
+  const repo = createAsyncCatalogRepository(asyncDb, actor.tenantId)
+  const [{ visible }, allSkus, existingComponents] = await Promise.all([
+    productVisibilityAsync(asyncDb, actor),
+    repo.skus(),
+    repo.components(),
+  ])
+  const skus = new Map(allSkus.filter(visible).map((row) => [row.id, row]))
   const bundle = skus.get(id) ?? notFound()
-  if (repo.components().some((row) => row.bundleSkuId === id && !skus.has(row.componentSkuId)))
+  if (existingComponents.some((row) => row.bundleSkuId === id && !skus.has(row.componentSkuId)))
     forbidden()
   if (bundle.fulfillmentMode !== 'bundle') fail(422, 'NOT_BUNDLE', 'SKU phải có loại Combo.')
   for (const { componentSkuId } of components) {
@@ -41,18 +41,17 @@ export function replaceBundleComponents(db, actor, id, components) {
     if (sku.fulfillmentMode === 'bundle')
       fail(422, 'NESTED_BUNDLE', 'Combo không thể chứa một Combo khác.')
   }
-  repo.replaceComponents(id, components)
+  await repo.replaceComponents(id, components)
   return { id, components }
 }
 
 export function createProductCatalog(db) {
-  const permissions = (actor) => permissionsForUser(db, actor.tenantId, actor.userId, actor.role)
-  const repository = (actor) => createCatalogRepository(db, actor.tenantId)
+  const asyncDb = createAsyncDatabase(db)
   return {
-    categories(actor) {
-      return transaction(db, () => {
-        const rows = repository(actor).categories()
-        const scope = createBusinessDataScope(db).getCategoryScope(actor)
+    async categories(actor) {
+      return asyncDb.tenantWriter(actor.tenantId).transaction(async (tx) => {
+        const rows = await createAsyncCatalogRepository(tx, actor.tenantId).categories()
+        const scope = await getCategoryScopeAsync(tx, actor)
         const permitted = (node) =>
           scope.isTenantWide ||
           categoryAliases(node).some((alias) => scope.productCategories.has(alias))
@@ -65,11 +64,11 @@ export function createProductCatalog(db) {
           })
       })
     },
-    saveCategory(actor, id, input) {
-      if (!['owner', 'admin'].includes(actor.role)) forbidden()
-      return transaction(db, () => {
-        const repo = repository(actor)
-        const rows = repo.categories()
+    async saveCategory(actor, id, input) {
+      if (!(await hasAdminCapabilityAsync(asyncDb, actor, 'catalog.manage'))) forbidden()
+      return asyncDb.tenantWriter(actor.tenantId).transaction(async (tx) => {
+        const repo = createAsyncCatalogRepository(tx, actor.tenantId)
+        const rows = await repo.categories()
         const current = id
           ? (rows.find((row) => row.id === id) ?? notFound())
           : {
@@ -102,29 +101,36 @@ export function createProductCatalog(db) {
         if (!next.active) {
           const branch = [current, ...rows.filter((row) => row.parentId === next.id)]
           const names = new Set([...aliases, ...branch.flatMap(categoryAliases)])
-          if (repo.activeSkuCategories().some((sku) => matchesProductScope(sku, names)))
+          if ((await repo.activeSkuCategories()).some((sku) => matchesProductScope(sku, names)))
             fail(409, 'CATEGORY_IN_USE', 'Danh mục còn SKU đang hoạt động.')
         }
         if (id) {
-          updateCategoryReferences(db, actor.tenantId, current, next, rows)
-          repo.updateCategory(next)
-        } else repo.insertCategory(next)
+          await updateCategoryReferencesAsync(tx, actor.tenantId, current, next, rows)
+          await repo.updateCategory(next)
+        } else await repo.insertCategory(next)
         return next
       })
     },
-    products(actor) {
-      return transaction(db, () => {
-        const repo = repository(actor)
-        repo.ensureSeeded()
-        const shops = productShopLinks(db, actor.tenantId)
-        const { visible, visibleShop } = productVisibility(db, actor, shops)
-        const showCost = canViewInventoryCost(actor.role, permissions(actor))
-        const skus = repo.skus()
+    async products(actor) {
+      return asyncDb.tenantWriter(actor.tenantId).transaction(async (tx) => {
+        const repo = createAsyncCatalogRepository(tx, actor.tenantId)
+        await repo.ensureSeeded()
+        const shops = await productShopLinksAsync(tx, actor.tenantId)
+        const [{ visible, visibleShop }, perms, skus, balances, componentsList] = await Promise.all(
+          [
+            productVisibilityAsync(tx, actor, shops),
+            permissionsForUserAsync(tx, actor.tenantId, actor.userId, actor.role),
+            repo.skus(),
+            repo.balances(),
+            repo.components(),
+          ],
+        )
+        const showCost = canViewInventoryCost(actor.role, perms)
         const visibleIds = new Set(skus.filter(visible).map((sku) => sku.id))
         const activeIds = new Set(skus.filter((sku) => sku.active).map((sku) => sku.id))
-        const stock = new Map(repo.balances().map(({ skuId, ...values }) => [skuId, values]))
+        const stock = new Map(balances.map(({ skuId, ...values }) => [skuId, values]))
         const recipes = new Map()
-        for (const { bundleSkuId, componentSkuId, quantity } of repo.components()) {
+        for (const { bundleSkuId, componentSkuId, quantity } of componentsList) {
           if (!recipes.has(bundleSkuId)) recipes.set(bundleSkuId, [])
           recipes.get(bundleSkuId).push({ componentSkuId, quantity })
         }
@@ -132,10 +138,10 @@ export function createProductCatalog(db) {
           .filter((sku) => visibleIds.has(sku.id))
           .map(({ cost, priceKnown, metadata, ...sku }) => {
             const components = recipes.get(sku.id) ?? []
-            const balances = stock.get(sku.id) ?? emptyStock
+            const skuBalances = stock.get(sku.id) ?? emptyStock
             const available =
               sku.fulfillmentMode !== 'bundle'
-                ? balances.available
+                ? skuBalances.available
                 : components.reduce(
                     (minimum, { componentSkuId, quantity }) => {
                       const units = activeIds.has(componentSkuId)
@@ -151,7 +157,7 @@ export function createProductCatalog(db) {
               active: Boolean(sku.active),
               price: priceKnown ? sku.price : null,
               ...(showCost ? { cost } : {}),
-              ...balances,
+              ...skuBalances,
               available,
               components: components.filter((row) => visibleIds.has(row.componentSkuId)),
               tiktokShops: [...(shops.get(sku.id) ?? [])].filter(visibleShop),
@@ -159,8 +165,10 @@ export function createProductCatalog(db) {
           })
       })
     },
-    setBundle(actor, id, components) {
-      return transaction(db, () => replaceBundleComponents(db, actor, id, components))
+    async setBundle(actor, id, components) {
+      return asyncDb
+        .tenantWriter(actor.tenantId)
+        .transaction((tx) => replaceBundleComponentsAsync(tx, actor, id, components))
     },
   }
 }

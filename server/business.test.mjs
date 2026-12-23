@@ -6,7 +6,7 @@ import { openDatabase } from './database.mjs'
 import { createInventory } from './modules/inventory/service.mjs'
 
 const fixtures = []
-function fixture() {
+async function fixture() {
   const db = openDatabase()
   fixtures.push(db)
   const tenantId = randomUUID()
@@ -24,22 +24,26 @@ function fixture() {
   )
   const actor = { tenantId, userId, role: 'owner' }
   const inventory = createInventory(db)
-  const command = (action, input) => inventory.command(actor, action, input, randomUUID()).result
-  const warehouseId = command('warehouse.create', { code: 'MAIN', name: 'Main warehouse' }).id
-  const skuId = command('sku.create', {
-    sku: 'SKU-REAL',
-    name: 'Real item',
-    price: 918000,
-    reorderPoint: 0,
-  }).id
-  const receipt = command('document.create', {
+  const command = async (action, input) =>
+    (await inventory.command(actor, action, input, randomUUID())).result
+  const warehouseId = (await command('warehouse.create', { code: 'MAIN', name: 'Main warehouse' }))
+    .id
+  const skuId = (
+    await command('sku.create', {
+      sku: 'SKU-REAL',
+      name: 'Real item',
+      price: 918000,
+      reorderPoint: 0,
+    })
+  ).id
+  const receipt = await command('document.create', {
     type: 'receipt',
     warehouseId,
     lines: [{ skuId, quantity: 5, unitCost: 500000 }],
   })
 
-  command('document.approve', { id: receipt.id })
-  command('document.post', { id: receipt.id })
+  await command('document.approve', { id: receipt.id })
+  await command('document.post', { id: receipt.id })
   const business = createBusiness(db, { inventory })
   return { db, actor, inventory, business, warehouseId, skuId }
 }
@@ -49,8 +53,8 @@ afterEach(() => {
 })
 
 describe('SQLite business data', () => {
-  it('imports TikTok Shop Customer Service messages idempotently and scopes replies to assigned Shops', () => {
-    const { db, actor, business } = fixture()
+  it('imports TikTok Shop Customer Service messages idempotently and scopes replies to assigned Shops', async () => {
+    const { db, actor, business } = await fixture()
     const timestamp = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
     db.prepare(
       `INSERT INTO tiktokshop_accounts(
@@ -58,7 +62,7 @@ describe('SQLite business data', () => {
       ) VALUES(?,?,'cipher','nonce','tag',?,?,?)`,
     ).run(actor.tenantId, 'shop-1', 'Connected Shop', timestamp, timestamp)
 
-    const imported = business.importTikTokShopMessages(actor, 'shop-1', [
+    const imported = await business.importTikTokShopMessages(actor, 'shop-1', [
       {
         conversationId: 'remote-conversation-1',
         buyerId: 'buyer-1',
@@ -89,14 +93,14 @@ describe('SQLite business data', () => {
       { external_id: 'remote-message-1', type: 'incoming', origin: 'human' },
       { external_id: 'remote-message-2', type: 'outgoing', origin: 'human' },
     ])
-    const customer = business.inbox(actor).customers.find((item) => item.name === 'Mai Anh')
+    const customer = (await business.inbox(actor)).customers.find((item) => item.name === 'Mai Anh')
     expect(customer).toMatchObject({
       firstInboundAt: timestamp,
       tenure: 'existing',
       potentialStatus: 'unrated',
     })
     expect(
-      business.updateCustomerPotential(actor, customer.id, { potentialStatus: 'potential' }),
+      await business.updateCustomerPotential(actor, customer.id, { potentialStatus: 'potential' }),
     ).toMatchObject({
       firstInboundAt: timestamp,
       potentialStatus: 'potential',
@@ -120,7 +124,7 @@ describe('SQLite business data', () => {
       'admin',
     )
     expect(
-      business.importTikTokShopMessages(
+      await business.importTikTokShopMessages(
         { tenantId: actor.tenantId, userId: adminId, role: 'admin' },
         'shop-1',
         [],
@@ -131,7 +135,7 @@ describe('SQLite business data', () => {
       skippedConversations: 0,
     })
     expect(
-      business.importTikTokShopMessages(actor, 'shop-1', [
+      await business.importTikTokShopMessages(actor, 'shop-1', [
         {
           conversationId: 'remote-conversation-1',
           buyerId: 'buyer-1',
@@ -206,16 +210,16 @@ describe('SQLite business data', () => {
     )
     const assignedMember = { tenantId: actor.tenantId, userId: memberId, role: 'staff' }
     const unassignedMember = { tenantId: actor.tenantId, userId: unassignedId, role: 'staff' }
-    expect(business.getTikTokShopReplyTarget(assignedMember, conversation.id)).toEqual({
+    expect(await business.getTikTokShopReplyTarget(assignedMember, conversation.id)).toEqual({
       shopId: 'shop-1',
       remoteConversationId: 'remote-conversation-1',
     })
-    expect(() => business.getTikTokShopReplyTarget(unassignedMember, conversation.id)).toThrow(
-      'Không tìm thấy hội thoại.',
-    )
-    business.claimTikTokShopConversation(assignedMember, conversation.id)
+    await expect(
+      business.getTikTokShopReplyTarget(unassignedMember, conversation.id),
+    ).rejects.toThrow('Không tìm thấy hội thoại.')
+    await business.claimTikTokShopConversation(assignedMember, conversation.id)
     expect(
-      business.recordTikTokShopReply(assignedMember, conversation.id, {
+      await business.recordTikTokShopReply(assignedMember, conversation.id, {
         text: 'Mình hỗ trợ bạn nhé',
         messageId: 'remote-reply-1',
         sentAt: timestamp,
@@ -223,13 +227,13 @@ describe('SQLite business data', () => {
     ).toMatchObject({ id: conversation.id })
   })
 
-  it('stores the tenant-specific customer classification window and audits the change', () => {
-    const { db, actor, business } = fixture()
+  it('stores the tenant-specific customer classification window and audits the change', async () => {
+    const { db, actor, business } = await fixture()
 
-    expect(business.updateNewCustomerWindowDays(actor, { newCustomerWindowDays: 7 })).toEqual({
-      newCustomerWindowDays: 7,
-    })
-    expect(business.inbox(actor).newCustomerWindowDays).toBe(7)
+    expect(await business.updateNewCustomerWindowDays(actor, { newCustomerWindowDays: 7 })).toEqual(
+      { newCustomerWindowDays: 7 },
+    )
+    expect((await business.inbox(actor)).newCustomerWindowDays).toBe(7)
     expect(
       JSON.parse(
         db.prepare('SELECT config_json FROM tenants WHERE id=?').get(actor.tenantId).config_json,
@@ -241,9 +245,9 @@ describe('SQLite business data', () => {
       action: 'tenant.customer_classification_window.updated',
       entity_id: actor.tenantId,
     })
-    expect(() =>
+    await expect(
       business.updateNewCustomerWindowDays(actor, { newCustomerWindowDays: 366 }),
-    ).toThrow('số nguyên')
+    ).rejects.toThrow('số nguyên')
     const adminId = randomUUID()
     db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
       adminId,
@@ -252,7 +256,7 @@ describe('SQLite business data', () => {
       'admin',
     )
     expect(
-      business.updateNewCustomerWindowDays(
+      await business.updateNewCustomerWindowDays(
         { tenantId: actor.tenantId, userId: adminId, role: 'admin' },
         { newCustomerWindowDays: 8 },
       ),
@@ -264,17 +268,17 @@ describe('SQLite business data', () => {
       'Test Manager',
       'manager',
     )
-    expect(() =>
+    await expect(
       business.updateNewCustomerWindowDays(
         { tenantId: actor.tenantId, userId: managerId, role: 'manager' },
         { newCustomerWindowDays: 9 },
       ),
-    ).toThrow('Chỉ F0')
+    ).rejects.toThrow('Chỉ F0')
   })
 
-  it('creates a canonical customer and stock-backed order atomically', () => {
-    const { db, actor, inventory, business, warehouseId, skuId } = fixture()
-    const customer = business.createCustomer(actor, {
+  it('creates a canonical customer and stock-backed order atomically', async () => {
+    const { db, actor, inventory, business, warehouseId, skuId } = await fixture()
+    const customer = await business.createCustomer(actor, {
       name: 'Customer One',
       phone: '+84 903 456 789',
       email: 'customer@example.com',
@@ -295,7 +299,7 @@ describe('SQLite business data', () => {
       note: '',
     }
 
-    const created = business.createOrder(actor, input)
+    const created = await business.createOrder(actor, input)
     expect(created.orders).toHaveLength(1)
     expect(created.orders[0]).toMatchObject({
       customerId: customer.id,
@@ -306,12 +310,13 @@ describe('SQLite business data', () => {
     })
     expect(created.products.find((product) => product.id === skuId)?.stock).toBe(5)
 
-    const confirmed = business.changeOrderStatus(actor, created.orders[0].id, {
+    const confirmed = await business.changeOrderStatus(actor, created.orders[0].id, {
       status: 'confirmed',
     })
     expect(confirmed.orders[0].status).toBe('confirmed')
     expect(
-      inventory.snapshot(actor).balances.find((balance) => balance.skuId === skuId)?.reserved,
+      (await inventory.snapshot(actor)).balances.find((balance) => balance.skuId === skuId)
+        ?.reserved,
     ).toBe(2)
     expect(
       db.prepare('SELECT COUNT(*) AS count FROM audit_events WHERE tenant_id=?').get(actor.tenantId)
@@ -320,8 +325,8 @@ describe('SQLite business data', () => {
   })
 
   it('persists internal notes and ticket comments while rejecting unsent live replies', async () => {
-    const { db, actor, business } = fixture()
-    const customer = business.createCustomer(actor, {
+    const { db, actor, business } = await fixture()
+    const customer = await business.createCustomer(actor, {
       name: 'Customer Two',
       phone: '',
       email: '',
@@ -337,7 +342,7 @@ describe('SQLite business data', () => {
       ) VALUES(?,?,?,'livechat','Question',?,?,?,?)`,
     ).run('conversation-one', actor.tenantId, customer.id, now, now, now, now)
 
-    business.updateConversation(actor, 'conversation-one', {
+    await business.updateConversation(actor, 'conversation-one', {
       status: 'pending',
       tags: ['Follow up'],
     })
@@ -354,7 +359,7 @@ describe('SQLite business data', () => {
       }),
     ).rejects.toThrow(/Chưa có adapter gửi tin thật/)
 
-    const snapshot = business.createTicket(actor, {
+    const snapshot = await business.createTicket(actor, {
       customerId: customer.id,
       orderId: null,
       conversationId: 'conversation-one',
@@ -365,15 +370,15 @@ describe('SQLite business data', () => {
       assigneeId: actor.userId,
     })
     const ticketId = snapshot.tickets[0].id
-    const commented = business.addTicketComment(actor, ticketId, {
+    const commented = await business.addTicketComment(actor, ticketId, {
       text: 'Checking carrier details.',
     })
     expect(commented.tickets[0].comments).toHaveLength(1)
   })
 
-  it('keeps Facebook messages visible as pending and failed until provider delivery is confirmed', async () => {
-    const { db, actor, business } = fixture()
-    const customer = business.createCustomer(actor, {
+  it('keeps unconfirmed Messenger sends pending and marks explicit rejections failed', async () => {
+    const { db, actor, business } = await fixture()
+    const customer = await business.createCustomer(actor, {
       name: 'Messenger customer',
       phone: '',
       email: '',
@@ -409,25 +414,32 @@ describe('SQLite business data', () => {
     )
 
     let confirmSend
+    let sendStarted
+    const started = new Promise((resolve) => (sendStarted = resolve))
     const sending = business.sendMessage(
       actor,
       'messenger-conversation',
       { type: 'outgoing', text: 'Hello' },
       'human',
-      { sendMessage: () => new Promise((resolve) => (confirmSend = resolve)) },
+      {
+        sendMessage: () => {
+          sendStarted()
+          return new Promise((resolve) => (confirmSend = resolve))
+        },
+      },
     )
+    await started
     expect(
-      business
-        .inbox(actor)
-        .conversations.find((conversation) => conversation.id === 'messenger-conversation')
-        .messages[0],
+      (await business.inbox(actor)).conversations.find(
+        (conversation) => conversation.id === 'messenger-conversation',
+      ).messages[0],
     ).toMatchObject({ text: 'Hello', deliveryStatus: 'pending' })
 
     confirmSend({ messageId: 'facebook-message-1', sentAt: timestamp })
     await sending
-    let messages = business
-      .inbox(actor)
-      .conversations.find((conversation) => conversation.id === 'messenger-conversation').messages
+    let messages = (await business.inbox(actor)).conversations.find(
+      (conversation) => conversation.id === 'messenger-conversation',
+    ).messages
     expect(messages[0]).toMatchObject({ text: 'Hello', deliveryStatus: 'sent' })
 
     await expect(
@@ -438,16 +450,35 @@ describe('SQLite business data', () => {
         'human',
         { sendMessage: async () => Promise.reject(new Error('provider unavailable')) },
       ),
-    ).rejects.toThrow('provider unavailable')
-    messages = business
-      .inbox(actor)
-      .conversations.find((conversation) => conversation.id === 'messenger-conversation').messages
-    expect(messages[1]).toMatchObject({ text: 'Try again', deliveryStatus: 'failed' })
+    ).rejects.toMatchObject({ status: 409, code: 'MESSAGE_DELIVERY_UNCERTAIN' })
+    await expect(
+      business.sendMessage(
+        actor,
+        'messenger-conversation',
+        { type: 'outgoing', text: 'Denied' },
+        'human',
+        {
+          sendMessage: async () => {
+            throw Object.assign(new Error('provider rejected'), { code: 'FACEBOOK_API_FAILED' })
+          },
+        },
+      ),
+    ).rejects.toThrow('provider rejected')
+    messages = (await business.inbox(actor)).conversations.find(
+      (conversation) => conversation.id === 'messenger-conversation',
+    ).messages
+    expect(messages).toHaveLength(3)
+    expect(messages).toContainEqual(
+      expect.objectContaining({ text: 'Try again', deliveryStatus: 'pending' }),
+    )
+    expect(messages).toContainEqual(
+      expect.objectContaining({ text: 'Denied', deliveryStatus: 'failed' }),
+    )
   })
 
-  it('requires explicit manual logistics and records shipment progress without marking payment paid', () => {
-    const { actor, business, warehouseId, skuId } = fixture()
-    const customer = business.createCustomer(actor, {
+  it('requires explicit manual logistics and records shipment progress without marking payment paid', async () => {
+    const { actor, business, warehouseId, skuId } = await fixture()
+    const customer = await business.createCustomer(actor, {
       name: 'Customer Three',
       phone: '0903456789',
       email: '',
@@ -455,29 +486,31 @@ describe('SQLite business data', () => {
       membership: 'Standard',
       location: 'Hanoi',
     })
-    const orderId = business.createOrder(actor, {
-      customerId: customer.id,
-      warehouseId,
-      items: [{ productId: skuId, quantity: 1 }],
-      discount: 0,
-      shippingFee: 0,
-      paymentMethod: 'cod',
-      shippingAddress: '12 Cầu Giấy, Hà Nội',
-      recipientName: customer.name,
-      recipientPhone: customer.phone,
-      note: '',
-    }).orders[0].id
-    business.changeOrderStatus(actor, orderId, { status: 'confirmed' })
-    business.changeOrderStatus(actor, orderId, { status: 'packing' })
+    const orderId = (
+      await business.createOrder(actor, {
+        customerId: customer.id,
+        warehouseId,
+        items: [{ productId: skuId, quantity: 1 }],
+        discount: 0,
+        shippingFee: 0,
+        paymentMethod: 'cod',
+        shippingAddress: '12 Cầu Giấy, Hà Nội',
+        recipientName: customer.name,
+        recipientPhone: customer.phone,
+        note: '',
+      })
+    ).orders[0].id
+    await business.changeOrderStatus(actor, orderId, { status: 'confirmed' })
+    await business.changeOrderStatus(actor, orderId, { status: 'packing' })
 
-    expect(() => business.createShipment(actor, { orderId, carrierId: 'demo-express' })).toThrow(
-      /Chưa cấu hình hãng vận chuyển thật/,
-    )
-    const created = business.createShipment(actor, { orderId, carrierId: 'manual' })
+    await expect(
+      business.createShipment(actor, { orderId, carrierId: 'demo-express' }),
+    ).rejects.toThrow(/Chưa cấu hình hãng vận chuyển thật/)
+    const created = await business.createShipment(actor, { orderId, carrierId: 'manual' })
     const shipment = created.shipments[0]
     expect(shipment).toMatchObject({ carrierId: 'manual', status: 'ready' })
 
-    const moving = business.advanceShipment(actor, shipment.id, {
+    const moving = await business.advanceShipment(actor, shipment.id, {
       status: 'in_transit',
       description: 'Handed to carrier by warehouse staff.',
     })
@@ -486,15 +519,15 @@ describe('SQLite business data', () => {
     expect(moving.shipments[0].events).toHaveLength(2)
   })
 
-  it('snapshots customer warranty months on sale and starts coverage on a recorded delivery date', () => {
-    const { db, actor, business, inventory, warehouseId, skuId } = fixture()
+  it('snapshots customer warranty months on sale and starts coverage on a recorded delivery date', async () => {
+    const { db, actor, business, inventory, warehouseId, skuId } = await fixture()
     const actualDeliveredAt = new Date(Date.now() - 86400000).toISOString()
     const supplierWarrantyEndsAt = new Date(Date.now() + 2 * 365 * 86400000).toISOString()
     db.prepare(
       'UPDATE stock_lots SET supplier_warranty_ends_at=? WHERE tenant_id=? AND sku_id=?',
     ).run(supplierWarrantyEndsAt, actor.tenantId, skuId)
-    inventory.command(actor, 'sku.update', { id: skuId, warrantyMonths: 12 }, randomUUID())
-    const customer = business.createCustomer(actor, {
+    await inventory.command(actor, 'sku.update', { id: skuId, warrantyMonths: 12 }, randomUUID())
+    const customer = await business.createCustomer(actor, {
       name: 'Warranty Customer',
       phone: '0903456788',
       email: '',
@@ -502,19 +535,21 @@ describe('SQLite business data', () => {
       membership: 'Standard',
       location: 'Hanoi',
     })
-    const orderId = business.createOrder(actor, {
-      customerId: customer.id,
-      warehouseId,
-      items: [{ productId: skuId, quantity: 1, customerWarrantyMonths: 18 }],
-      discount: 0,
-      shippingFee: 0,
-      paymentMethod: 'cod',
-      shippingAddress: '12 Cầu Giấy, Hà Nội',
-      recipientName: customer.name,
-      recipientPhone: customer.phone,
-      note: '',
-    }).orders[0].id
-    inventory.command(actor, 'sku.update', { id: skuId, warrantyMonths: 6 }, randomUUID())
+    const orderId = (
+      await business.createOrder(actor, {
+        customerId: customer.id,
+        warehouseId,
+        items: [{ productId: skuId, quantity: 1, customerWarrantyMonths: 18 }],
+        discount: 0,
+        shippingFee: 0,
+        paymentMethod: 'cod',
+        shippingAddress: '12 Cầu Giấy, Hà Nội',
+        recipientName: customer.name,
+        recipientPhone: customer.phone,
+        note: '',
+      })
+    ).orders[0].id
+    await inventory.command(actor, 'sku.update', { id: skuId, warrantyMonths: 6 }, randomUUID())
     const line = db
       .prepare(
         'SELECT id,customer_warranty_months FROM sales_order_lines WHERE tenant_id=? AND sales_order_id=?',
@@ -522,17 +557,18 @@ describe('SQLite business data', () => {
       .get(actor.tenantId, orderId)
     expect(line.customer_warranty_months).toBe(18)
 
-    business.changeOrderStatus(actor, orderId, { status: 'confirmed' })
-    business.changeOrderStatus(actor, orderId, { status: 'packing' })
-    const shipment = business.createShipment(actor, { orderId, carrierId: 'manual' }).shipments[0]
-    business.advanceShipment(actor, shipment.id, { status: 'in_transit' })
-    expect(() =>
+    await business.changeOrderStatus(actor, orderId, { status: 'confirmed' })
+    await business.changeOrderStatus(actor, orderId, { status: 'packing' })
+    const shipment = (await business.createShipment(actor, { orderId, carrierId: 'manual' }))
+      .shipments[0]
+    await business.advanceShipment(actor, shipment.id, { status: 'in_transit' })
+    await expect(
       business.advanceShipment(actor, shipment.id, {
         status: 'delivered',
         actualDeliveredAt: '2999-01-15',
       }),
-    ).toThrow(/không ở tương lai/)
-    business.advanceShipment(actor, shipment.id, {
+    ).rejects.toThrow(/không ở tương lai/)
+    await business.advanceShipment(actor, shipment.id, {
       status: 'delivered',
       actualDeliveredAt,
     })
@@ -548,16 +584,18 @@ describe('SQLite business data', () => {
       customer_warranty_ends_at: supplierWarrantyEndsAt,
       customer_warranty_status: 'active',
     })
-    const warrantyId = inventory.command(
-      actor,
-      'warranty.create',
-      {
-        salesOrderLineId: line.id,
-        quantity: 1,
-        customerName: customer.name,
-        issue: 'Thiết bị không hoạt động',
-      },
-      randomUUID(),
+    const warrantyId = (
+      await inventory.command(
+        actor,
+        'warranty.create',
+        {
+          salesOrderLineId: line.id,
+          quantity: 1,
+          customerName: customer.name,
+          issue: 'Thiết bị không hoạt động',
+        },
+        randomUUID(),
+      )
     ).result.id
     expect(
       db
@@ -574,26 +612,30 @@ describe('SQLite business data', () => {
       reconciliation_status: 'verified',
     })
 
-    const pendingOrderId = business.createOrder(actor, {
-      customerId: customer.id,
-      warehouseId,
-      items: [{ productId: skuId, quantity: 1 }],
-      discount: 0,
-      shippingFee: 0,
-      paymentMethod: 'cod',
-      shippingAddress: '12 Cầu Giấy, Hà Nội',
-      recipientName: customer.name,
-      recipientPhone: customer.phone,
-      note: '',
-    }).orders[0].id
-    business.changeOrderStatus(actor, pendingOrderId, { status: 'confirmed' })
-    business.changeOrderStatus(actor, pendingOrderId, { status: 'packing' })
-    const pendingShipment = business.createShipment(actor, {
-      orderId: pendingOrderId,
-      carrierId: 'manual',
-    }).shipments[0]
-    business.advanceShipment(actor, pendingShipment.id, { status: 'in_transit' })
-    business.advanceShipment(actor, pendingShipment.id, { status: 'delivered' })
+    const pendingOrderId = (
+      await business.createOrder(actor, {
+        customerId: customer.id,
+        warehouseId,
+        items: [{ productId: skuId, quantity: 1 }],
+        discount: 0,
+        shippingFee: 0,
+        paymentMethod: 'cod',
+        shippingAddress: '12 Cầu Giấy, Hà Nội',
+        recipientName: customer.name,
+        recipientPhone: customer.phone,
+        note: '',
+      })
+    ).orders[0].id
+    await business.changeOrderStatus(actor, pendingOrderId, { status: 'confirmed' })
+    await business.changeOrderStatus(actor, pendingOrderId, { status: 'packing' })
+    const pendingShipment = (
+      await business.createShipment(actor, {
+        orderId: pendingOrderId,
+        carrierId: 'manual',
+      })
+    ).shipments[0]
+    await business.advanceShipment(actor, pendingShipment.id, { status: 'in_transit' })
+    await business.advanceShipment(actor, pendingShipment.id, { status: 'delivered' })
     const pendingLine = db
       .prepare(
         'SELECT id,customer_warranty_started_at,customer_warranty_ends_at,customer_warranty_status FROM sales_order_lines WHERE tenant_id=? AND sales_order_id=?',
@@ -604,15 +646,17 @@ describe('SQLite business data', () => {
       customer_warranty_ends_at: null,
       customer_warranty_status: 'reconciliation_required',
     })
-    const pendingWarrantyId = inventory.command(
-      actor,
-      'warranty.create',
-      {
-        salesOrderLineId: pendingLine.id,
-        customerName: customer.name,
-        issue: 'Công tắc chập chờn',
-      },
-      randomUUID(),
+    const pendingWarrantyId = (
+      await inventory.command(
+        actor,
+        'warranty.create',
+        {
+          salesOrderLineId: pendingLine.id,
+          customerName: customer.name,
+          issue: 'Công tắc chập chờn',
+        },
+        randomUUID(),
+      )
     ).result.id
     expect(
       db
@@ -626,9 +670,9 @@ describe('SQLite business data', () => {
     })
   })
 
-  it('keeps customer data tenant-scoped and rejects duplicate normalized phone numbers', () => {
-    const { actor, business } = fixture()
-    business.createCustomer(actor, {
+  it('keeps customer data tenant-scoped and rejects duplicate normalized phone numbers', async () => {
+    const { actor, business } = await fixture()
+    await business.createCustomer(actor, {
       name: 'First Customer',
       phone: '+84 903 456 789',
       email: '',
@@ -636,7 +680,7 @@ describe('SQLite business data', () => {
       membership: 'Standard',
       location: '',
     })
-    expect(() =>
+    await expect(
       business.createCustomer(actor, {
         name: 'Duplicate Customer',
         phone: '0903456789',
@@ -645,20 +689,22 @@ describe('SQLite business data', () => {
         membership: 'Standard',
         location: '',
       }),
-    ).toThrow(/số điện thoại này đã tồn tại/)
-    expect(() => business.updateCustomer(actor, 'not-this-tenant', { name: 'Other' })).toThrow(
-      /Không tìm thấy khách hàng/,
-    )
+    ).rejects.toThrow(/số điện thoại này đã tồn tại/)
+    await expect(
+      business.updateCustomer(actor, 'not-this-tenant', { name: 'Other' }),
+    ).rejects.toThrow(/Không tìm thấy khách hàng/)
   })
 
   it('limits non-admin inbox and operations snapshots to assigned product categories', async () => {
-    const { db, actor, business, inventory, warehouseId, skuId } = fixture()
+    const { db, actor, business, inventory, warehouseId, skuId } = await fixture()
     const allowedSkuId = skuId
-    const otherSkuId = inventory.command(
-      actor,
-      'sku.create',
-      { sku: 'SKU-HOME', name: 'Home item', price: 250000, reorderPoint: 0 },
-      randomUUID(),
+    const otherSkuId = (
+      await inventory.command(
+        actor,
+        'sku.create',
+        { sku: 'SKU-HOME', name: 'Home item', price: 250000, reorderPoint: 0 },
+        randomUUID(),
+      )
     ).result.id
     db.prepare('UPDATE inventory_skus SET category=? WHERE tenant_id=? AND id=?').run(
       'Camera & An ninh',
@@ -671,7 +717,7 @@ describe('SQLite business data', () => {
       otherSkuId,
     )
 
-    const allowedCustomer = business.createCustomer(actor, {
+    const allowedCustomer = await business.createCustomer(actor, {
       name: 'Electronics Customer',
       phone: '',
       email: '',
@@ -679,7 +725,7 @@ describe('SQLite business data', () => {
       membership: 'Standard',
       location: '',
     })
-    const otherCustomer = business.createCustomer(actor, {
+    const otherCustomer = await business.createCustomer(actor, {
       name: 'Home Customer',
       phone: '',
       email: '',
@@ -705,9 +751,9 @@ describe('SQLite business data', () => {
       'conversation-custom-category',
     )
 
-    const makeOrder = (customerId, items) =>
-      business
-        .createOrder(actor, {
+    const makeOrder = async (customerId, items) =>
+      (
+        await business.createOrder(actor, {
           customerId,
           items,
           discount: 0,
@@ -719,10 +765,12 @@ describe('SQLite business data', () => {
           note: '',
           warehouseId,
         })
-        .orders.at(-1)
-    const allowedOrder = makeOrder(allowedCustomer.id, [{ productId: allowedSkuId, quantity: 1 }])
-    makeOrder(otherCustomer.id, [{ productId: otherSkuId, quantity: 1 }])
-    makeOrder(allowedCustomer.id, [
+      ).orders.at(-1)
+    const allowedOrder = await makeOrder(allowedCustomer.id, [
+      { productId: allowedSkuId, quantity: 1 },
+    ])
+    await makeOrder(otherCustomer.id, [{ productId: otherSkuId, quantity: 1 }])
+    await makeOrder(allowedCustomer.id, [
       { productId: allowedSkuId, quantity: 1 },
       { productId: otherSkuId, quantity: 1 },
     ])
@@ -746,13 +794,13 @@ describe('SQLite business data', () => {
       allowedCustomer.id,
     )
     const scopedActor = { tenantId: actor.tenantId, userId: scopedUserId, role: 'staff' }
-    expect(() =>
+    await expect(
       business.updateCustomerPotential(scopedActor, otherCustomer.id, {
         potentialStatus: 'potential',
       }),
-    ).toThrow('ngoài phạm vi')
+    ).rejects.toThrow('ngoài phạm vi')
     expect(
-      business.updateCustomerPotential(scopedActor, allowedCustomer.id, {
+      await business.updateCustomerPotential(scopedActor, allowedCustomer.id, {
         potentialStatus: 'non_potential',
       }),
     ).toMatchObject({
@@ -761,9 +809,9 @@ describe('SQLite business data', () => {
     })
 
     expect(
-      business.inbox(scopedActor).conversations.map((conversation) => conversation.id),
+      (await business.inbox(scopedActor)).conversations.map((conversation) => conversation.id),
     ).toEqual(['conversation-custom-category', 'conversation-electronics'])
-    const scopedSnapshot = business.operations(scopedActor)
+    const scopedSnapshot = await business.operations(scopedActor)
     expect(scopedSnapshot.products.map((product) => product.id)).toEqual([allowedSkuId])
     expect(scopedSnapshot.orders.map((order) => order.id)).toEqual([allowedOrder.id])
     expect(scopedSnapshot.customerProfiles.map((profile) => profile.customerId)).toEqual([
@@ -782,31 +830,33 @@ describe('SQLite business data', () => {
     ).run(randomUUID(), actor.tenantId, scopedUserId, managerId, actor.userId, now)
     const managerActor = { tenantId: actor.tenantId, userId: managerId, role: 'manager' }
     expect(
-      business.inbox(managerActor).conversations.map((conversation) => conversation.id),
+      (await business.inbox(managerActor)).conversations.map((conversation) => conversation.id),
     ).toEqual(['conversation-custom-category', 'conversation-electronics'])
     expect(
-      business.updateConversation(managerActor, 'conversation-electronics', {
-        tags: ['Ngắt chuỗi'],
-      }).tags,
+      (
+        await business.updateConversation(managerActor, 'conversation-electronics', {
+          tags: ['Ngắt chuỗi'],
+        })
+      ).tags,
     ).toEqual(['Ngắt chuỗi'])
-    expect(() =>
+    await expect(
       business.updateConversation(managerActor, 'conversation-electronics', { status: 'pending' }),
-    ).toThrow('Bạn không có quyền')
+    ).rejects.toThrow('Bạn không có quyền')
     await expect(
       business.sendMessage(managerActor, 'conversation-electronics', {
         type: 'outgoing',
         text: 'I should not be able to send this.',
       }),
     ).rejects.toThrow('Chưa có adapter gửi tin thật')
-    expect(business.operations(managerActor).products.map((product) => product.id)).toEqual([
-      allowedSkuId,
-    ])
-    expect(business.operations(managerActor).orders.map((order) => order.id)).toEqual([
+    expect((await business.operations(managerActor)).products.map((product) => product.id)).toEqual(
+      [allowedSkuId],
+    )
+    expect((await business.operations(managerActor)).orders.map((order) => order.id)).toEqual([
       allowedOrder.id,
     ])
 
-    const scopedOrder = business
-      .createOrder(scopedActor, {
+    const scopedOrder = (
+      await business.createOrder(scopedActor, {
         customerId: allowedCustomer.id,
         conversationId: 'conversation-electronics',
         warehouseId,
@@ -819,7 +869,7 @@ describe('SQLite business data', () => {
         recipientPhone: '0903456789',
         note: '',
       })
-      .orders.find((order) => order.id !== allowedOrder.id)
+    ).orders.find((order) => order.id !== allowedOrder.id)
     expect(scopedOrder).toBeDefined()
     const updatedConversation = await business.sendMessage(
       scopedActor,
@@ -827,9 +877,9 @@ describe('SQLite business data', () => {
       { type: 'note', text: 'Customer also asked about serum.' },
     )
     expect(updatedConversation.id).toBe('conversation-electronics')
-    expect(() =>
+    await expect(
       business.updateConversation(scopedActor, 'conversation-home', { status: 'pending' }),
-    ).toThrow('Không tìm thấy hội thoại.')
+    ).rejects.toThrow('Không tìm thấy hội thoại.')
     await expect(
       business.sendMessage(scopedActor, 'conversation-home', {
         type: 'note',
@@ -842,8 +892,8 @@ describe('SQLite business data', () => {
         .get(actor.tenantId, 'conversation-home').count,
     ).toBe(0)
 
-    expect(business.inbox(actor).conversations).toHaveLength(3)
-    expect(business.operations(actor).products).toHaveLength(2)
+    expect((await business.inbox(actor)).conversations).toHaveLength(3)
+    expect((await business.operations(actor)).products).toHaveLength(2)
 
     const unscopedUserId = randomUUID()
     db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
@@ -853,11 +903,11 @@ describe('SQLite business data', () => {
       'staff',
     )
     const unscopedActor = { tenantId: actor.tenantId, userId: unscopedUserId, role: 'staff' }
-    expect(business.inbox(unscopedActor).conversations).toEqual([])
-    expect(business.operations(unscopedActor).products).toEqual([])
-    expect(business.operations(unscopedActor).orders).toEqual([])
+    expect((await business.inbox(unscopedActor)).conversations).toEqual([])
+    expect((await business.operations(unscopedActor)).products).toEqual([])
+    expect((await business.operations(unscopedActor)).orders).toEqual([])
 
-    const teamSnapshot = business.teamOperations(managerActor)
+    const teamSnapshot = await business.teamOperations(managerActor)
     expect(teamSnapshot.inbox.conversations.map((conversation) => conversation.id).sort()).toEqual([
       'conversation-custom-category',
     ])
@@ -873,11 +923,11 @@ describe('SQLite business data', () => {
     expect(
       teamSnapshot.operations.orders.find((order) => order.id === scopedOrder.id),
     ).not.toHaveProperty('conversationId')
-    expect(() => business.teamOperations(actor)).toThrow('Chỉ Leader')
+    await expect(business.teamOperations(actor)).rejects.toThrow('Chỉ Leader')
   })
 
   it('scopes Inbox snapshots and mutations by assigned product names and SKUs', async () => {
-    const { db, actor, business, skuId } = fixture()
+    const { db, actor, business, skuId } = await fixture()
     db.prepare('UPDATE inventory_skus SET sku=?,name=?,category=? WHERE tenant_id=? AND id=?').run(
       'RICE-001',
       'Gạo hữu cơ sạch',
@@ -885,7 +935,7 @@ describe('SQLite business data', () => {
       actor.tenantId,
       skuId,
     )
-    const customer = business.createCustomer(actor, {
+    const customer = await business.createCustomer(actor, {
       name: 'Food Customer',
       phone: '',
       email: '',
@@ -920,10 +970,10 @@ describe('SQLite business data', () => {
     const scopedActor = { tenantId: actor.tenantId, userId: scopedUserId, role: 'staff' }
 
     expect(
-      business.inbox(scopedActor).conversations.map((conversation) => conversation.id),
+      (await business.inbox(scopedActor)).conversations.map((conversation) => conversation.id),
     ).toEqual(['conversation-by-name', 'conversation-by-sku'])
     expect(
-      business.updateConversation(scopedActor, 'conversation-by-sku', { priority: 'high' }),
+      await business.updateConversation(scopedActor, 'conversation-by-sku', { priority: 'high' }),
     ).toMatchObject({ id: 'conversation-by-sku', priority: 'high' })
     await expect(
       business.sendMessage(scopedActor, 'conversation-by-name', {
@@ -931,17 +981,17 @@ describe('SQLite business data', () => {
         text: 'Product-related internal note.',
       }),
     ).resolves.toMatchObject({ id: 'conversation-by-name' })
-    expect(() =>
+    await expect(
       business.updateConversation(scopedActor, 'conversation-out-of-scope', {
         priority: 'high',
       }),
-    ).toThrow('Không tìm thấy hội thoại.')
+    ).rejects.toThrow('Không tìm thấy hội thoại.')
   })
 
-  it('limits TikTok conversations to explicitly assigned Shop accounts', () => {
-    const { db, actor, business } = fixture()
+  it('limits TikTok conversations to explicitly assigned Shop accounts', async () => {
+    const { db, actor, business } = await fixture()
     const timestamp = new Date().toISOString()
-    const customer = business.createCustomer(actor, {
+    const customer = await business.createCustomer(actor, {
       name: 'TikTok Customer',
       phone: '+84 901 234 567',
       email: '',
@@ -991,16 +1041,16 @@ describe('SQLite business data', () => {
     insertConversation('conversation-other-shop', 'shop-unassigned')
     const member = { tenantId: actor.tenantId, userId: memberId, role: 'staff' }
 
-    expect(business.inbox(member).conversations.map((conversation) => conversation.shopId)).toEqual(
-      ['shop-assigned'],
-    )
-    expect(() =>
+    expect(
+      (await business.inbox(member)).conversations.map((conversation) => conversation.shopId),
+    ).toEqual(['shop-assigned'])
+    await expect(
       business.updateConversation(member, 'conversation-other-shop', { status: 'pending' }),
-    ).toThrow('Không tìm thấy hội thoại.')
+    ).rejects.toThrow('Không tìm thấy hội thoại.')
   })
 
-  it('scopes Shop products and orders to assigned Shops and their tagged categories', () => {
-    const { db, actor, business, skuId, warehouseId } = fixture()
+  it('scopes Shop products and orders to assigned Shops and their tagged categories', async () => {
+    const { db, actor, business, skuId, warehouseId } = await fixture()
     const timestamp = new Date().toISOString()
     const memberId = randomUUID()
     const otherSkuId = randomUUID()
@@ -1062,7 +1112,7 @@ describe('SQLite business data', () => {
         ) VALUES(?,?,?,?,?)`,
       ).run(actor.tenantId, shopId, productId, actor.userId, timestamp)
 
-    const customer = business.createCustomer(actor, {
+    const customer = await business.createCustomer(actor, {
       name: 'TikTok Shop Customer',
       phone: '+84 901 234 567',
       email: '',
@@ -1087,7 +1137,9 @@ describe('SQLite business data', () => {
       timestamp,
       timestamp,
     )
-    expect(business.operations(member).products.map((product) => product.id)).toEqual([skuId])
+    expect((await business.operations(member)).products.map((product) => product.id)).toEqual([
+      skuId,
+    ])
     const createShopOrder = (orderActor, sourceShopId, productId, conversationId = undefined) =>
       business.createOrder(orderActor, {
         customerId: customer.id,
@@ -1103,21 +1155,24 @@ describe('SQLite business data', () => {
         recipientPhone: customer.phone,
         note: '',
       })
-    const memberOrder = createShopOrder(member, undefined, skuId, 'shop-one-conversation').orders[0]
-    const otherOrder = createShopOrder(actor, 'shop-two', otherSkuId).orders[0]
+    const memberOrder = (await createShopOrder(member, undefined, skuId, 'shop-one-conversation'))
+      .orders[0]
+    const otherOrder = (await createShopOrder(actor, 'shop-two', otherSkuId)).orders[0]
 
     expect(memberOrder).toMatchObject({ sourceShopId: 'shop-one' })
-    expect(business.operations(member).orders.map((order) => order.id)).toEqual([memberOrder.id])
-    expect(() =>
+    expect((await business.operations(member)).orders.map((order) => order.id)).toEqual([
+      memberOrder.id,
+    ])
+    await expect(
       business.changeOrderStatus(member, otherOrder.id, { status: 'confirmed' }),
-    ).toThrow('Không tìm thấy đơn hàng.')
-    expect(() => createShopOrder(member, 'shop-two', otherSkuId)).toThrow(
+    ).rejects.toThrow('Không tìm thấy đơn hàng.')
+    await expect(createShopOrder(member, 'shop-two', otherSkuId)).rejects.toThrow(
       'Đơn hàng không thuộc Shop được giao.',
     )
   })
 
-  it('uses the same assignment scope for inventory orders, operations orders, and payment updates', () => {
-    const { db, actor, business, inventory, skuId, warehouseId } = fixture()
+  it('uses the same assignment scope for inventory orders, operations orders, and payment updates', async () => {
+    const { db, actor, business, inventory, skuId, warehouseId } = await fixture()
     const timestamp = new Date().toISOString()
     const staffAId = randomUUID()
     const staffBId = randomUUID()
@@ -1134,11 +1189,13 @@ describe('SQLite business data', () => {
       'Staff B',
       'staff',
     )
-    const otherSkuId = inventory.command(
-      actor,
-      'sku.create',
-      { sku: 'SKU-HOME', name: 'Home item', price: 250000, reorderPoint: 0 },
-      randomUUID(),
+    const otherSkuId = (
+      await inventory.command(
+        actor,
+        'sku.create',
+        { sku: 'SKU-HOME', name: 'Home item', price: 250000, reorderPoint: 0 },
+        randomUUID(),
+      )
     ).result.id
     db.prepare('UPDATE inventory_skus SET category=? WHERE tenant_id=? AND id=?').run(
       'Điện tử',
@@ -1154,8 +1211,8 @@ describe('SQLite business data', () => {
       'INSERT INTO user_product_scopes(id,tenant_id,user_id,category,assigned_by,created_at) VALUES(?,?,?,?,?,?)',
     ).run(randomUUID(), actor.tenantId, staffAId, 'Điện tử', actor.userId, timestamp)
 
-    const createCustomer = (name, ownerId) => {
-      const customer = business.createCustomer(actor, {
+    const createCustomer = async (name, ownerId) => {
+      const customer = await business.createCustomer(actor, {
         name,
         phone: '',
         email: '',
@@ -1170,23 +1227,25 @@ describe('SQLite business data', () => {
       )
       return customer
     }
-    const assignedCustomer = createCustomer('Customer A', staffAId)
-    const otherCustomer = createCustomer('Customer B', staffBId)
-    const createOrder = (customerId, productId) =>
-      business.createOrder(actor, {
-        customerId,
-        warehouseId,
-        items: [{ productId, quantity: 1 }],
-        discount: 0,
-        shippingFee: 0,
-        paymentMethod: 'cod',
-        shippingAddress: '1 Hanoi Street',
-        recipientName: 'Customer',
-        recipientPhone: '0903456789',
-        note: '',
-      }).orders[0]
-    const assignedOrder = createOrder(assignedCustomer.id, skuId)
-    const otherOrder = createOrder(otherCustomer.id, otherSkuId)
+    const assignedCustomer = await createCustomer('Customer A', staffAId)
+    const otherCustomer = await createCustomer('Customer B', staffBId)
+    const createOrder = async (customerId, productId) =>
+      (
+        await business.createOrder(actor, {
+          customerId,
+          warehouseId,
+          items: [{ productId, quantity: 1 }],
+          discount: 0,
+          shippingFee: 0,
+          paymentMethod: 'cod',
+          shippingAddress: '1 Hanoi Street',
+          recipientName: 'Customer',
+          recipientPhone: '0903456789',
+          note: '',
+        })
+      ).orders[0]
+    const assignedOrder = await createOrder(assignedCustomer.id, skuId)
+    const otherOrder = await createOrder(otherCustomer.id, otherSkuId)
     db.prepare(
       'UPDATE sales_order_contexts SET fulfillment_status=? WHERE tenant_id=? AND sales_order_id=?',
     ).run('confirmed', actor.tenantId, assignedOrder.id)
@@ -1194,14 +1253,16 @@ describe('SQLite business data', () => {
       'UPDATE sales_order_contexts SET fulfillment_status=? WHERE tenant_id=? AND sales_order_id=?',
     ).run('confirmed', actor.tenantId, otherOrder.id)
 
-    expect(business.operations(staffA).orders.map((order) => order.id)).toEqual([assignedOrder.id])
-    expect(inventory.snapshot(staffA).salesOrders.map((order) => order.id)).toEqual([
+    expect((await business.operations(staffA)).orders.map((order) => order.id)).toEqual([
       assignedOrder.id,
     ])
-    business.changePaymentStatus(staffA, assignedOrder.id, { status: 'paid' })
-    expect(() => business.changePaymentStatus(staffA, otherOrder.id, { status: 'paid' })).toThrow(
-      'Không tìm thấy đơn hàng.',
-    )
+    expect((await inventory.snapshot(staffA)).salesOrders.map((order) => order.id)).toEqual([
+      assignedOrder.id,
+    ])
+    await business.changePaymentStatus(staffA, assignedOrder.id, { status: 'paid' })
+    await expect(
+      business.changePaymentStatus(staffA, otherOrder.id, { status: 'paid' }),
+    ).rejects.toThrow('Không tìm thấy đơn hàng.')
     expect(
       db
         .prepare(
@@ -1211,8 +1272,8 @@ describe('SQLite business data', () => {
     ).toBe('unpaid')
   })
 
-  it('restricts CRM profile edits and owner assignment to the current data scope', () => {
-    const { db, actor, business } = fixture()
+  it('restricts CRM profile edits and owner assignment to the current data scope', async () => {
+    const { db, actor, business } = await fixture()
     const managerId = randomUUID()
     const staffAId = randomUUID()
     const staffBId = randomUUID()
@@ -1233,7 +1294,7 @@ describe('SQLite business data', () => {
       db.prepare(
         'INSERT INTO user_assignments(id,tenant_id,user_id,leader_id,assigned_by,created_at) VALUES(?,?,?,?,?,?)',
       ).run(randomUUID(), actor.tenantId, userId, managerId, actor.userId, timestamp)
-    const customer = business.createCustomer(actor, {
+    const customer = await business.createCustomer(actor, {
       name: 'Assigned Customer',
       phone: '',
       email: '',
@@ -1249,28 +1310,28 @@ describe('SQLite business data', () => {
     const staffA = { tenantId: actor.tenantId, userId: staffAId, role: 'staff' }
     const manager = { tenantId: actor.tenantId, userId: managerId, role: 'manager' }
 
-    expect(() =>
+    await expect(
       business.updateCustomerProfile(staffA, customer.id, { ownerId: staffBId }),
-    ).toThrow('ngoài phạm vi')
+    ).rejects.toThrow('ngoài phạm vi')
     expect(
       db
         .prepare('SELECT owner_id FROM customer_profiles WHERE tenant_id=? AND customer_id=?')
         .get(actor.tenantId, customer.id).owner_id,
     ).toBe(staffAId)
 
-    business.updateCustomerProfile(manager, customer.id, { ownerId: staffBId })
+    await business.updateCustomerProfile(manager, customer.id, { ownerId: staffBId })
     expect(
       db
         .prepare('SELECT owner_id FROM customer_profiles WHERE tenant_id=? AND customer_id=?')
         .get(actor.tenantId, customer.id).owner_id,
     ).toBe(staffBId)
-    expect(() => business.updateCustomerProfile(staffA, customer.id, { status: 'active' })).toThrow(
-      'ngoài phạm vi',
-    )
+    await expect(
+      business.updateCustomerProfile(staffA, customer.id, { status: 'active' }),
+    ).rejects.toThrow('ngoài phạm vi')
   })
 
-  it('rejects edits to tickets outside the assigned scope without changing their status', () => {
-    const { db, actor, business } = fixture()
+  it('rejects edits to tickets outside the assigned scope without changing their status', async () => {
+    const { db, actor, business } = await fixture()
     const staffAId = randomUUID()
     const staffBId = randomUUID()
     for (const [userId, name] of [
@@ -1283,7 +1344,7 @@ describe('SQLite business data', () => {
         name,
         'staff',
       )
-    const customer = business.createCustomer(actor, {
+    const customer = await business.createCustomer(actor, {
       name: 'No Conversation Customer',
       phone: '',
       email: '',
@@ -1291,34 +1352,36 @@ describe('SQLite business data', () => {
       membership: 'Standard',
       location: '',
     })
-    const ticketId = business.createTicket(actor, {
-      customerId: customer.id,
-      orderId: null,
-      conversationId: null,
-      subject: 'Delivery question',
-      description: 'The customer needs a delivery update.',
-      category: 'delivery',
-      priority: 'normal',
-      assigneeId: staffBId,
-    }).tickets[0].id
+    const ticketId = (
+      await business.createTicket(actor, {
+        customerId: customer.id,
+        orderId: null,
+        conversationId: null,
+        subject: 'Delivery question',
+        description: 'The customer needs a delivery update.',
+        category: 'delivery',
+        priority: 'normal',
+        assigneeId: staffBId,
+      })
+    ).tickets[0].id
     const staffA = { tenantId: actor.tenantId, userId: staffAId, role: 'staff' }
     const staffB = { tenantId: actor.tenantId, userId: staffBId, role: 'staff' }
 
-    expect(() => business.updateTicket(staffA, ticketId, { status: 'in_progress' })).toThrow(
-      'Không tìm thấy yêu cầu chăm sóc.',
-    )
+    await expect(
+      business.updateTicket(staffA, ticketId, { status: 'in_progress' }),
+    ).rejects.toThrow('Không tìm thấy yêu cầu chăm sóc.')
     expect(
       db
         .prepare('SELECT status FROM tickets WHERE tenant_id=? AND id=?')
         .get(actor.tenantId, ticketId).status,
     ).toBe('open')
     expect(
-      business.updateTicket(staffB, ticketId, { status: 'in_progress' }).tickets[0].status,
+      (await business.updateTicket(staffB, ticketId, { status: 'in_progress' })).tickets[0].status,
     ).toBe('in_progress')
   })
 
-  it('includes a minimal customer summary for an assigned ticket without a conversation', () => {
-    const { db, actor, business } = fixture()
+  it('includes a minimal customer summary for an assigned ticket without a conversation', async () => {
+    const { db, actor, business } = await fixture()
     const staffId = randomUUID()
     db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
       staffId,
@@ -1326,7 +1389,7 @@ describe('SQLite business data', () => {
       'Assigned Staff',
       'staff',
     )
-    const customer = business.createCustomer(actor, {
+    const customer = await business.createCustomer(actor, {
       name: 'Ticket Customer',
       phone: '0903456789',
       email: '',
@@ -1334,7 +1397,7 @@ describe('SQLite business data', () => {
       membership: 'Standard',
       location: '',
     })
-    business.createTicket(actor, {
+    await business.createTicket(actor, {
       customerId: customer.id,
       orderId: null,
       conversationId: null,
@@ -1345,7 +1408,7 @@ describe('SQLite business data', () => {
       assigneeId: staffId,
     })
 
-    const snapshot = business.operations({
+    const snapshot = await business.operations({
       tenantId: actor.tenantId,
       userId: staffId,
       role: 'staff',

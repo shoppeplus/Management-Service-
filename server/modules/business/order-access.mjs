@@ -1,5 +1,18 @@
 import { fail } from './helpers.mjs'
 
+export function fulfillmentStatus(row) {
+  let status = row.fulfillment_status
+  if (row.inventory_status === 'cancelled') status = 'cancelled'
+  else if (row.inventory_status === 'returned') status = 'returned'
+  else if (row.inventory_status === 'confirmed' && status === 'draft') status = 'confirmed'
+  else if (
+    row.inventory_status === 'fulfilled' &&
+    ['draft', 'confirmed', 'packing'].includes(status)
+  )
+    status = 'shipped'
+  return status
+}
+
 export function createOrderAccess({
   get,
   all,
@@ -8,8 +21,8 @@ export function createOrderAccess({
   conversationIsInScope,
   ticketIsInScope,
 }) {
-  const requireOrder = (actor, id) => {
-    const row = get(
+  const requireOrder = async (actor, id, ops = { get, all }) => {
+    const row = await ops.get(
       `SELECT c.*,s.status AS inventory_status,s.fulfillment_document_id,s.number,
           s.created_by,
           source.shop_id AS source_shop_id
@@ -22,12 +35,12 @@ export function createOrderAccess({
       id,
     )
     if (!row) fail(404, 'NOT_FOUND', 'Không tìm thấy đơn hàng.')
-    const items = all(
+    const items = await ops.all(
       'SELECT sku_id AS productId FROM sales_order_lines WHERE tenant_id=? AND sales_order_id=?',
       actor.tenantId,
       id,
     )
-    const visibleOrders = visibleOrderIds(
+    const visibleOrders = await visibleOrderIds(
       actor,
       [
         {
@@ -39,13 +52,13 @@ export function createOrderAccess({
           items,
         },
       ],
-      getCategoryScope(actor),
+      await getCategoryScope(actor),
     )
     if (!visibleOrders.has(id)) fail(404, 'NOT_FOUND', 'Không tìm thấy đơn hàng.')
-    return row
+    return { ...row, fulfillment_status: fulfillmentStatus(row) }
   }
-  const isOrderInScope = (actor, orderId, scope) => {
-    const row = get(
+  const isOrderInScope = async (actor, orderId, scope) => {
+    const row = await get(
       `SELECT s.id,s.created_by AS createdBy,c.customer_id AS customerId,
           c.conversation_id AS conversationId,source.shop_id AS sourceShopId
        FROM sales_orders s
@@ -58,26 +71,26 @@ export function createOrderAccess({
       orderId,
     )
     if (!row) return false
-    const items = all(
+    const items = await all(
       'SELECT sku_id AS productId FROM sales_order_lines WHERE tenant_id=? AND sales_order_id=?',
       actor.tenantId,
       orderId,
     )
-    return visibleOrderIds(actor, [{ ...row, items }], scope).has(orderId)
+    return (await visibleOrderIds(actor, [{ ...row, items }], scope)).has(orderId)
   }
-  const requireTicketScope = (actor, ticket) => {
-    const scope = getCategoryScope(actor)
+  const requireTicketScope = async (actor, ticket) => {
+    const scope = await getCategoryScope(actor)
     const orderIds = new Set()
-    if (ticket.sales_order_id && isOrderInScope(actor, ticket.sales_order_id, scope))
+    if (ticket.sales_order_id && (await isOrderInScope(actor, ticket.sales_order_id, scope)))
       orderIds.add(ticket.sales_order_id)
     const conversationIds = new Set()
     if (ticket.conversation_id) {
-      const conversation = get(
+      const conversation = await get(
         'SELECT * FROM conversations WHERE tenant_id=? AND id=?',
         actor.tenantId,
         ticket.conversation_id,
       )
-      if (conversation && conversationIsInScope(scope, conversation, actor.tenantId))
+      if (conversation && (await conversationIsInScope(scope, conversation, actor.tenantId)))
         conversationIds.add(ticket.conversation_id)
     }
     if (

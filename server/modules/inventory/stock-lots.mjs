@@ -23,7 +23,7 @@ export function createStockLots(helpers) {
       createdAt,
     )
 
-  const insertLot = (
+  const insertLot = async (
     actor,
     {
       product,
@@ -42,7 +42,7 @@ export function createStockLots(helpers) {
     },
   ) => {
     const lotId = id()
-    run(
+    await run(
       `INSERT INTO stock_lots(
         id,tenant_id,sku_id,warehouse_id,location_id,source_document_id,source_line_id,
         received_at,warranty_months,warranty_ends_at,supplier_warranty_ends_at,
@@ -82,10 +82,10 @@ export function createStockLots(helpers) {
       quantity,
     )
 
-  const consumeLots = (actor, input) => {
+  const consumeLots = async (actor, input) => {
     const warehouseId = input.document?.warehouse_id ?? input.count?.warehouse_id
     const locationId = input.line?.location_id ?? input.locationId
-    const lots = all(
+    const lots = await all(
       `SELECT * FROM stock_lots
        WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=? AND quantity_remaining>0
        ORDER BY warranty_ends_at IS NULL ASC,warranty_ends_at ASC,received_at ASC,id ASC`,
@@ -98,7 +98,7 @@ export function createStockLots(helpers) {
     for (const lot of lots) {
       if (!remaining) break
       const quantity = Math.min(remaining, lot.quantity_remaining)
-      run(
+      await run(
         `UPDATE stock_lots SET quantity_remaining=quantity_remaining-?
          WHERE tenant_id=? AND id=? AND quantity_remaining>=?`,
         quantity,
@@ -106,7 +106,7 @@ export function createStockLots(helpers) {
         lot.id,
         quantity,
       )
-      insertMovement(actor, {
+      await insertMovement(actor, {
         lotId: lot.id,
         ledgerId: input.ledgerId,
         documentId: input.document?.id,
@@ -132,8 +132,8 @@ export function createStockLots(helpers) {
       )
   }
 
-  const receiveTransfer = (actor, input) => {
-    const dispatches = all(
+  const receiveTransfer = async (actor, input) => {
+    const dispatches = await all(
       `SELECT movement.id AS movement_id,movement.quantity,lot.*
        FROM stock_lot_movements movement
        JOIN ledger source_ledger
@@ -157,7 +157,7 @@ export function createStockLots(helpers) {
       )
     for (const dispatch of dispatches) {
       const quantity = -dispatch.quantity
-      const lotId = insertLot(actor, {
+      const lotId = await insertLot(actor, {
         product: input.product,
         warehouseId: input.document.target_warehouse_id,
         locationId: input.line.target_location_id,
@@ -172,7 +172,7 @@ export function createStockLots(helpers) {
         warrantyEndsAt: dispatch.warranty_ends_at,
         supplierWarrantyEndsAt: dispatch.supplier_warranty_ends_at,
       })
-      insertMovement(actor, {
+      await insertMovement(actor, {
         lotId,
         ledgerId: input.ledgerId,
         documentId: input.document.id,
@@ -184,15 +184,17 @@ export function createStockLots(helpers) {
     }
   }
 
-  const returnToStock = (actor, input) => {
-    const sourceDocumentId = get(
-      'SELECT source_document_id FROM stock_document_returns WHERE tenant_id=? AND document_id=?',
-      actor.tenantId,
-      input.document.id,
+  const returnToStock = async (actor, input) => {
+    const sourceDocumentId = (
+      await get(
+        'SELECT source_document_id FROM stock_document_returns WHERE tenant_id=? AND document_id=?',
+        actor.tenantId,
+        input.document.id,
+      )
     )?.source_document_id
     if (!sourceDocumentId)
       fail('INVALID_RETURN_SOURCE', 'Phiếu trả hàng chưa liên kết phiếu xuất gốc.', 409)
-    const issues = all(
+    const issues = await all(
       `SELECT movement.id AS movement_id,movement.quantity,movement.lot_id,lot.*
        FROM stock_lot_movements movement
        JOIN ledger source_ledger
@@ -207,12 +209,14 @@ export function createStockLots(helpers) {
     )
     let remaining = input.quantity
     for (const issue of issues) {
-      const returned = get(
-        `SELECT COALESCE(SUM(quantity),0) AS quantity
+      const returned = (
+        await get(
+          `SELECT COALESCE(SUM(quantity),0) AS quantity
          FROM stock_lot_movements
          WHERE tenant_id=? AND source_movement_id=? AND kind='return'`,
-        actor.tenantId,
-        issue.movement_id,
+          actor.tenantId,
+          issue.movement_id,
+        )
       ).quantity
       const returnable = -issue.quantity - returned
       if (returnable <= 0) continue
@@ -221,8 +225,8 @@ export function createStockLots(helpers) {
         issue.warehouse_id === input.document.warehouse_id &&
         issue.location_id === input.line.location_id
       ) {
-        increaseLot(actor, issue, quantity)
-        insertMovement(actor, {
+        await increaseLot(actor, issue, quantity)
+        await insertMovement(actor, {
           lotId: issue.lot_id,
           ledgerId: input.ledgerId,
           documentId: input.document.id,
@@ -232,7 +236,7 @@ export function createStockLots(helpers) {
           createdAt: input.postedAt,
         })
       } else {
-        const lotId = insertLot(actor, {
+        const lotId = await insertLot(actor, {
           product: input.product,
           warehouseId: input.document.warehouse_id,
           locationId: input.line.location_id,
@@ -247,7 +251,7 @@ export function createStockLots(helpers) {
           warrantyEndsAt: issue.warranty_ends_at,
           supplierWarrantyEndsAt: issue.supplier_warranty_ends_at,
         })
-        insertMovement(actor, {
+        await insertMovement(actor, {
           lotId,
           ledgerId: input.ledgerId,
           documentId: input.document.id,
@@ -268,18 +272,18 @@ export function createStockLots(helpers) {
       )
   }
 
-  return (actor, input) => {
+  return async (actor, input) => {
     if (input.product.serial_tracked) return
     if (input.document?.type === 'transfer' && input.quantity > 0) {
-      receiveTransfer(actor, input)
+      await receiveTransfer(actor, input)
       return
     }
     if (input.document?.return_to_stock) {
-      returnToStock(actor, input)
+      await returnToStock(actor, input)
       return
     }
     if (input.quantity < 0) {
-      consumeLots(actor, input)
+      await consumeLots(actor, input)
       return
     }
     if (input.quantity <= 0) return
@@ -293,7 +297,7 @@ export function createStockLots(helpers) {
       : input.document?.type === 'adjustment'
         ? 'adjustment'
         : 'receipt'
-    const lotId = insertLot(actor, {
+    const lotId = await insertLot(actor, {
       product: input.product,
       warehouseId: input.document?.warehouse_id ?? input.count.warehouse_id,
       locationId: input.line?.location_id ?? input.locationId,
@@ -304,7 +308,7 @@ export function createStockLots(helpers) {
       quantity: input.quantity,
       provenance,
     })
-    insertMovement(actor, {
+    await insertMovement(actor, {
       lotId,
       ledgerId: input.ledgerId,
       documentId: input.document?.id,

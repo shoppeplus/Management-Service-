@@ -3,14 +3,16 @@ import { describe, it } from 'vitest'
 import { errorCode, fixture } from './test-fixture.mjs'
 
 describe('stock lot accounting', () => {
-  it('stores supplier warranty expiration independently for received lots and serials', () => {
-    const f = fixture({ after() {} })
+  it('stores supplier warranty expiration independently for received lots and serials', async () => {
+    const f = await fixture({ after() {} })
     try {
-      const lotSku = f.command('sku.create', {
-        sku: 'LOT-WARRANTY',
-        name: 'Lot warranty item',
-      }).result.id
-      assert.throws(
+      const lotSku = (
+        await f.command('sku.create', {
+          sku: 'LOT-WARRANTY',
+          name: 'Lot warranty item',
+        })
+      ).result.id
+      await assert.rejects(
         () =>
           f.document('receipt', [
             {
@@ -22,7 +24,7 @@ describe('stock lot accounting', () => {
           ]),
         errorCode('INVALID_INPUT'),
       )
-      const receipt = f.document('receipt', [
+      const receipt = await f.document('receipt', [
         {
           skuId: lotSku,
           quantity: 2,
@@ -30,7 +32,7 @@ describe('stock lot accounting', () => {
           supplierWarrantyEndsAt: '2027-06-30T00:00:00.000Z',
         },
       ])
-      f.post(receipt)
+      await f.post(receipt)
       assert.equal(
         f.db
           .prepare(
@@ -40,12 +42,14 @@ describe('stock lot accounting', () => {
         '2027-06-30T00:00:00.000Z',
       )
 
-      const serialSku = f.command('sku.create', {
-        sku: 'SERIAL-WARRANTY',
-        name: 'Serial warranty item',
-        serialTracked: true,
-      }).result.id
-      const serialReceipt = f.document('receipt', [
+      const serialSku = (
+        await f.command('sku.create', {
+          sku: 'SERIAL-WARRANTY',
+          name: 'Serial warranty item',
+          serialTracked: true,
+        })
+      ).result.id
+      const serialReceipt = await f.document('receipt', [
         {
           skuId: serialSku,
           quantity: 1,
@@ -54,7 +58,7 @@ describe('stock lot accounting', () => {
           supplierWarrantyEndsAt: '2027-09-30T00:00:00.000Z',
         },
       ])
-      f.post(serialReceipt)
+      await f.post(serialReceipt)
       assert.equal(
         f.db
           .prepare(
@@ -68,25 +72,27 @@ describe('stock lot accounting', () => {
     }
   })
 
-  it('uses FEFO once for sales issues and preserves provenance through transfers and partial returns', () => {
-    const f = fixture({ after() {} })
+  it('uses FEFO once for sales issues and preserves provenance through transfers and partial returns', async () => {
+    const f = await fixture({ after() {} })
     try {
-      const skuId = f.command('sku.create', {
-        sku: 'CAM-4K',
-        name: 'Camera An Ninh AI 4K',
-        warrantyMonths: 12,
-        cost: 100,
-      }).result.id
-      const receive = (quantity, supplierWarrantyEndsAt) => {
-        const documentId = f.document('receipt', [
+      const skuId = (
+        await f.command('sku.create', {
+          sku: 'CAM-4K',
+          name: 'Camera An Ninh AI 4K',
+          warrantyMonths: 12,
+          cost: 100,
+        })
+      ).result.id
+      const receive = async (quantity, supplierWarrantyEndsAt) => {
+        const documentId = await f.document('receipt', [
           { skuId, quantity, unitCost: 100, supplierWarrantyEndsAt },
         ])
-        f.post(documentId)
+        await f.post(documentId)
         return documentId
       }
 
-      const olderReceipt = receive(3, '2027-03-01T00:00:00.000Z')
-      const newerReceipt = receive(7, '2027-11-20T00:00:00.000Z')
+      const olderReceipt = await receive(3, '2027-03-01T00:00:00.000Z')
+      const newerReceipt = await receive(7, '2027-11-20T00:00:00.000Z')
       const lots = f.db.prepare(
         'SELECT id,source_document_id,received_at,warranty_ends_at FROM stock_lots WHERE tenant_id=? AND sku_id=? ORDER BY created_at,id',
       )
@@ -103,8 +109,8 @@ describe('stock lot accounting', () => {
         )
         .run('2026-11-20T00:00:00.000Z', '2027-11-20T00:00:00.000Z', f.actor.tenantId, secondLot.id)
 
-      const issueId = f.document('issue', [{ skuId, quantity: 3, unitCost: 0 }])
-      f.post(issueId)
+      const issueId = await f.document('issue', [{ skuId, quantity: 3, unitCost: 0 }])
+      await f.post(issueId)
       assert.equal(
         f.db
           .prepare('SELECT quantity_remaining FROM stock_lots WHERE tenant_id=? AND id=?')
@@ -118,13 +124,13 @@ describe('stock lot accounting', () => {
         7,
       )
 
-      const returnId = f.document('receipt', [{ skuId, quantity: 2, unitCost: 100 }], {
+      const returnId = await f.document('receipt', [{ skuId, quantity: 2, unitCost: 100 }], {
         returnToStock: true,
         sourceDocumentId: issueId,
         reference: 'return-1',
         reason: 'Customer return',
       })
-      f.post(returnId)
+      await f.post(returnId)
       assert.equal(
         f.db
           .prepare(
@@ -135,14 +141,16 @@ describe('stock lot accounting', () => {
         1,
       )
 
-      const warehouse = f.command('warehouse.create', {
-        code: 'DST',
-        name: 'Destination',
-      }).result.id
+      const warehouse = (
+        await f.command('warehouse.create', {
+          code: 'DST',
+          name: 'Destination',
+        })
+      ).result.id
       const targetLocation = f.db
         .prepare('SELECT id FROM locations WHERE tenant_id=? AND warehouse_id=?')
         .get(f.actor.tenantId, warehouse).id
-      const transferId = f.document(
+      const transferId = await f.document(
         'transfer',
         [
           {
@@ -154,8 +162,8 @@ describe('stock lot accounting', () => {
         ],
         { targetWarehouseId: warehouse },
       )
-      f.post(transferId)
-      f.command('document.transfer_receive', { id: transferId })
+      await f.post(transferId)
+      await f.command('document.transfer_receive', { id: transferId })
 
       const destinationLot = f.db
         .prepare(
@@ -209,27 +217,35 @@ describe('stock lot accounting', () => {
     }
   })
 
-  it('rejects a partial return that exceeds the unreturned source lot quantity', () => {
-    const f = fixture({ after() {} })
+  it('rejects a partial return that exceeds the unreturned source lot quantity', async () => {
+    const f = await fixture({ after() {} })
     try {
-      f.receipt(2)
-      const issue = f.document('issue', [{ skuId: f.sku, quantity: 2, unitCost: 0 }])
-      f.post(issue)
-      const partialReturn = f.document('receipt', [{ skuId: f.sku, quantity: 1, unitCost: 100 }], {
-        returnToStock: true,
-        sourceDocumentId: issue,
-        reference: 'return-first',
-        reason: 'Customer return',
-      })
-      f.post(partialReturn)
-      const excessReturn = f.document('receipt', [{ skuId: f.sku, quantity: 2, unitCost: 100 }], {
-        returnToStock: true,
-        sourceDocumentId: issue,
-        reference: 'return-excess',
-        reason: 'Customer return',
-      })
-      f.command('document.approve', { id: excessReturn })
-      assert.throws(
+      await f.receipt(2)
+      const issue = await f.document('issue', [{ skuId: f.sku, quantity: 2, unitCost: 0 }])
+      await f.post(issue)
+      const partialReturn = await f.document(
+        'receipt',
+        [{ skuId: f.sku, quantity: 1, unitCost: 100 }],
+        {
+          returnToStock: true,
+          sourceDocumentId: issue,
+          reference: 'return-first',
+          reason: 'Customer return',
+        },
+      )
+      await f.post(partialReturn)
+      const excessReturn = await f.document(
+        'receipt',
+        [{ skuId: f.sku, quantity: 2, unitCost: 100 }],
+        {
+          returnToStock: true,
+          sourceDocumentId: issue,
+          reference: 'return-excess',
+          reason: 'Customer return',
+        },
+      )
+      await f.command('document.approve', { id: excessReturn })
+      await assert.rejects(
         () => f.command('document.post', { id: excessReturn }),
         errorCode('RETURN_QUANTITY_EXCEEDED'),
       )

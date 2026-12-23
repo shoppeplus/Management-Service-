@@ -10,55 +10,79 @@ export function createInboxSnapshot({
   tenantClassificationSettings,
   customerView,
 }) {
-  const inboxCursor = (actor) => {
-    requirePermission(actor, 'inbox.read')
-    const watermark = get(
-      `SELECT
-        (SELECT COUNT(*) FROM conversations WHERE tenant_id=?) AS conversation_count,
-        (SELECT MAX(last_message_at) FROM conversations WHERE tenant_id=?) AS conversation_last_message_at,
-        (SELECT MAX(updated_at) FROM conversations WHERE tenant_id=?) AS conversation_updated_at,
-        (SELECT COUNT(*) FROM messages WHERE tenant_id=?) AS message_count,
-        (SELECT MAX(sent_at) FROM messages WHERE tenant_id=?) AS message_sent_at,
-        (SELECT MAX(updated_at) FROM customers WHERE tenant_id=?) AS customer_updated_at,
-        (SELECT MAX(updated_at) FROM channel_connections WHERE tenant_id=?) AS connection_updated_at,
-        (SELECT MAX(updated_at) FROM customer_profiles WHERE tenant_id=?) AS profile_updated_at,
-        (SELECT MAX(updated_at) FROM users WHERE tenant_id=?) AS user_updated_at`,
-      actor.tenantId,
-      actor.tenantId,
-      actor.tenantId,
-      actor.tenantId,
-      actor.tenantId,
-      actor.tenantId,
-      actor.tenantId,
-      actor.tenantId,
-      actor.tenantId,
-    )
-    return JSON.stringify(watermark)
+  const inboxCursor = async (actor) => {
+    await requirePermission(actor, 'inbox.read')
+    const [watermark, { newCustomerWindowDays }] = await Promise.all([
+      get(
+        `SELECT
+          (SELECT COUNT(*) FROM conversations WHERE tenant_id=?) AS conversation_count,
+          (SELECT MAX(last_message_at) FROM conversations WHERE tenant_id=?) AS conversation_last_message_at,
+          (SELECT MAX(updated_at) FROM conversations WHERE tenant_id=?) AS conversation_updated_at,
+          (SELECT COUNT(*) FROM messages WHERE tenant_id=?) AS message_count,
+          (SELECT MAX(sent_at) FROM messages WHERE tenant_id=?) AS message_sent_at,
+          (SELECT MAX(updated_at) FROM customers WHERE tenant_id=?) AS customer_updated_at,
+          (SELECT MAX(updated_at) FROM channel_connections WHERE tenant_id=?) AS connection_updated_at,
+          (SELECT MAX(updated_at) FROM customer_profiles WHERE tenant_id=?) AS profile_updated_at,
+          (SELECT MAX(updated_at) FROM users WHERE tenant_id=?) AS user_updated_at`,
+        actor.tenantId,
+        actor.tenantId,
+        actor.tenantId,
+        actor.tenantId,
+        actor.tenantId,
+        actor.tenantId,
+        actor.tenantId,
+        actor.tenantId,
+        actor.tenantId,
+      ),
+      tenantClassificationSettings(actor.tenantId),
+    ])
+    return JSON.stringify({ ...watermark, newCustomerWindowDays })
   }
 
-  const inboxSnapshot = (
+  const inboxSnapshot = async (
     actor,
     includeConversationId = null,
     scopeOverride = null,
     internalScopeCheck = false,
   ) => {
-    if (!internalScopeCheck) requirePermission(actor, 'inbox.read')
-    const scope = scopeOverride ?? getCategoryScope(actor)
-    const newCustomerWindowDays = tenantClassificationSettings(actor.tenantId).newCustomerWindowDays
+    if (!internalScopeCheck) await requirePermission(actor, 'inbox.read')
+    const [
+      scope,
+      settings,
+      profileRows,
+      customers,
+      userRows,
+      teams,
+      connectionRowsRaw,
+      messageRows,
+      conversationRows,
+    ] = await Promise.all([
+      scopeOverride ? Promise.resolve(scopeOverride) : getCategoryScope(actor),
+      tenantClassificationSettings(actor.tenantId),
+      all(
+        'SELECT customer_id,first_inbound_at,potential_status,potential_updated_by,potential_updated_at FROM customer_profiles WHERE tenant_id=?',
+        actor.tenantId,
+      ),
+      all('SELECT * FROM customers WHERE tenant_id=? ORDER BY name,id', actor.tenantId),
+      all('SELECT id,name,active FROM users WHERE tenant_id=? ORDER BY name,id', actor.tenantId),
+      all(
+        'SELECT id,name FROM teams WHERE tenant_id=? AND active=1 ORDER BY name,id',
+        actor.tenantId,
+      ),
+      all(
+        'SELECT * FROM channel_connections WHERE tenant_id=? ORDER BY channel,account_name,id',
+        actor.tenantId,
+      ),
+      all('SELECT * FROM messages WHERE tenant_id=? ORDER BY sent_at,id', actor.tenantId),
+      all(
+        'SELECT * FROM conversations WHERE tenant_id=? ORDER BY last_message_at DESC,id',
+        actor.tenantId,
+      ),
+    ])
+    const { newCustomerWindowDays } = settings
     const snapshotAt = stamp()
-    const profileRows = all(
-      'SELECT customer_id,first_inbound_at,potential_status,potential_updated_by,potential_updated_at FROM customer_profiles WHERE tenant_id=?',
-      actor.tenantId,
-    )
     const profilesByCustomer = new Map(profileRows.map((profile) => [profile.customer_id, profile]))
-    const customers = all(
-      'SELECT * FROM customers WHERE tenant_id=? ORDER BY name,id',
-      actor.tenantId,
-    )
-    const agents = all(
-      'SELECT id,name,active FROM users WHERE tenant_id=? ORDER BY name,id',
-      actor.tenantId,
-    ).map((row, index) => ({
+    const agents = userRows.map((row, index) => ({
       id: row.id,
       name: row.name,
       initials: row.name
@@ -70,26 +94,16 @@ export function createInboxSnapshot({
         .toUpperCase(),
       color: avatarColors[index % avatarColors.length],
     }))
-    const teams = all(
-      'SELECT id,name FROM teams WHERE tenant_id=? AND active=1 ORDER BY name,id',
-      actor.tenantId,
-    )
-    const connectionRows = all(
-      'SELECT * FROM channel_connections WHERE tenant_id=? ORDER BY channel,account_name,id',
-      actor.tenantId,
-    ).filter((row) => channelIds.includes(row.channel))
-    const connections = connectionRows.map((row) => ({
-      id: row.id,
-      channel: row.channel,
-      accountName: row.account_name,
-      status: row.status,
-      lastSyncedAt: row.last_synced_at,
-      detail: row.detail,
-    }))
-    const messageRows = all(
-      'SELECT * FROM messages WHERE tenant_id=? ORDER BY sent_at,id',
-      actor.tenantId,
-    )
+    const connections = connectionRowsRaw
+      .filter((row) => channelIds.includes(row.channel))
+      .map((row) => ({
+        id: row.id,
+        channel: row.channel,
+        accountName: row.account_name,
+        status: row.status,
+        lastSyncedAt: row.last_synced_at,
+        detail: row.detail,
+      }))
     const messages = new Map()
     for (const row of messageRows) {
       const list = messages.get(row.conversation_id) ?? []
@@ -106,10 +120,7 @@ export function createInboxSnapshot({
       })
       messages.set(row.conversation_id, list)
     }
-    const conversations = all(
-      'SELECT * FROM conversations WHERE tenant_id=? ORDER BY last_message_at DESC,id',
-      actor.tenantId,
-    )
+    const conversations = conversationRows
       .filter((row) => channelIds.includes(row.channel))
       .map((row) => ({
         id: row.id,
@@ -132,30 +143,34 @@ export function createInboxSnapshot({
         bot: Boolean(row.bot),
         messages: messages.get(row.id) ?? [],
       }))
-    const visibleConversations = conversations.filter(
-      (conversation) =>
-        conversationIsInScope(
-          scope,
-          {
-            id: conversation.id,
-            assignee_id: conversation.assigneeId,
-            channel: conversation.channel,
-            connection_id: conversation.connectionId,
-            shop_id: conversation.shopId,
-            subject: conversation.subject,
-            tags_json: JSON.stringify(conversation.tags),
-          },
-          actor.tenantId,
-          conversation.messages,
-        ) ||
+    const visibleConversations = []
+    for (const conversation of conversations) {
+      const inScope = await conversationIsInScope(
+        scope,
+        {
+          id: conversation.id,
+          assignee_id: conversation.assigneeId,
+          channel: conversation.channel,
+          connection_id: conversation.connectionId,
+          shop_id: conversation.shopId,
+          subject: conversation.subject,
+          tags_json: JSON.stringify(conversation.tags),
+        },
+        actor.tenantId,
+        conversation.messages,
+      )
+      if (
+        inScope ||
         (conversation.id === includeConversationId &&
-          (!['F1', 'F2'].includes(scope.tier) || !conversation.connectionId)),
-    )
+          (!['F1', 'F2'].includes(scope.tier) || !conversation.connectionId))
+      )
+        visibleConversations.push(conversation)
+    }
     const visibleCustomerIds = new Set(
       visibleConversations.map((conversation) => conversation.customerId),
     )
-    return {
-      customers: customers
+    const visibleCustomers = await Promise.all(
+      customers
         .filter((customer) => scope.isTenantWide || visibleCustomerIds.has(customer.id))
         .map((customer) =>
           customerView(
@@ -165,6 +180,9 @@ export function createInboxSnapshot({
             snapshotAt,
           ),
         ),
+    )
+    return {
+      customers: visibleCustomers,
       conversations: visibleConversations,
       agents,
       teams,

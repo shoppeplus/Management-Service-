@@ -13,6 +13,6 @@ export async function handleRoute({ request, url, actor, quotationCatalog, send,
       'Chỉ chấp nhận một bộ lọc warehouseId; doanh nghiệp lấy từ phiên đăng nhập.',
     )
   }
-  send(200, quotationCatalog.load(actor, Object.fromEntries(url.searchParams)))
+  send(200, await quotationCatalog.load(actor, Object.fromEntries(url.searchParams)))
   return true
 }

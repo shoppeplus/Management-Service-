@@ -72,7 +72,7 @@ export async function handleRoute({
   )
 
   if (url.pathname === `${basePath}/escalations` && method === 'GET') {
-    send(200, assistant.listEscalations(actor))
+    send(200, await assistant.listEscalations(actor))
     return true
   }
 
@@ -81,18 +81,21 @@ export async function handleRoute({
   )
   if (resolveEscalationMatch && method === 'POST') {
     parseEmptyAssistantInput(await readJson())
-    send(200, assistant.resolveEscalation(actor, decodeEscalationId(resolveEscalationMatch[1])))
+    send(
+      200,
+      await assistant.resolveEscalation(actor, decodeEscalationId(resolveEscalationMatch[1])),
+    )
     return true
   }
 
   if (url.pathname === `${basePath}/settings` && method === 'GET') {
-    send(200, assistant.getSettings(actor))
+    send(200, await assistant.getSettings(actor))
     return true
   }
 
   if (url.pathname === `${basePath}/settings` && method === 'PUT') {
     const input = parseAssistantSettings(await readJson())
-    send(200, assistant.updateSettings(actor, input))
+    send(200, await assistant.updateSettings(actor, input))
     return true
   }
 
@@ -110,13 +113,16 @@ export async function handleRoute({
     /^\/api\/v1\/inbox-assistant\/conversations\/([^/]+)\/settings$/,
   )
   if (settingsMatch && method === 'GET') {
-    send(200, assistant.getConversationSettings(actor, decodeConversationId(settingsMatch[1])))
+    send(
+      200,
+      await assistant.getConversationSettings(actor, decodeConversationId(settingsMatch[1])),
+    )
     return true
   }
   if (settingsMatch && method === 'PUT') {
     const conversationId = decodeConversationId(settingsMatch[1])
     const input = parseConversationAssistantSettings(await readJson())
-    send(200, assistant.setConversationEnabled(actor, conversationId, input))
+    send(200, await assistant.setConversationEnabled(actor, conversationId, input))
     return true
   }
 

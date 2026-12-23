@@ -10,22 +10,33 @@ import {
   parse,
 } from './schema.mjs'
 
+const serviceCache = new WeakMap()
+const getCatalogService = (db) => {
+  let service = serviceCache.get(db)
+  if (!service) {
+    service = createProductCatalog(db)
+    serviceCache.set(db, service)
+  }
+  return service
+}
+
 export async function handleRoute({ request, url, db, actor, pathId, readJson, send }) {
   const prefix = '/api/v1/catalog/'
   if (!url.pathname.startsWith(prefix)) return false
   const path = url.pathname.slice(prefix.length)
   const method = request.method
   parse(noFilters, Object.fromEntries(url.searchParams))
-  const catalog = createProductCatalog(db)
+  const catalog = getCatalogService(db)
   if (method === 'GET' && path === 'categories')
-    send(200, { categories: catalog.categories(actor) })
-  else if (method === 'GET' && path === 'products') send(200, { products: catalog.products(actor) })
+    send(200, { categories: await catalog.categories(actor) })
+  else if (method === 'GET' && path === 'products')
+    send(200, { products: await catalog.products(actor) })
   else if (method === 'POST' && path === 'categories') {
-    send(201, catalog.saveCategory(actor, null, parse(categorySchema, await readJson())))
+    send(201, await catalog.saveCategory(actor, null, parse(categorySchema, await readJson())))
   } else if (method === 'PATCH' && /^categories\/[^/]+$/.test(path)) {
     send(
       200,
-      catalog.saveCategory(
+      await catalog.saveCategory(
         actor,
         parse(idSchema, pathId(path.split('/')[1])),
         parse(categoryPatch, await readJson()),
@@ -34,7 +45,7 @@ export async function handleRoute({ request, url, db, actor, pathId, readJson, s
   } else if (method === 'PUT' && /^products\/[^/]+\/bundle$/.test(path)) {
     send(
       200,
-      catalog.setBundle(
+      await catalog.setBundle(
         actor,
         parse(idSchema, pathId(path.split('/')[1])),
         parse(bundleSchema, await readJson()).components,
@@ -44,7 +55,7 @@ export async function handleRoute({ request, url, db, actor, pathId, readJson, s
     const parts = path.split('/')
     send(
       200,
-      setProductShop(
+      await setProductShop(
         db,
         actor,
         parse(idSchema, pathId(parts[1])),

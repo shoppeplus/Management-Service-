@@ -2,13 +2,25 @@ import { openDatabase } from './database.mjs'
 import { createAccounts } from './modules/accounts/service.mjs'
 import { createTeamJobs } from './modules/team-jobs/service.mjs'
 
-if (process.env.NODE_ENV === 'production') {
-  console.error('Refusing to run local test seed script in production.')
-  process.exit(1)
-}
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { z } from 'zod'
 
-const dbPath = process.env.INVENTORY_DB_PATH || 'var/inventory.sqlite'
-const testPassword = process.env.SEED_TEST_PASSWORD || 'TestPass1234!'
+const config = z
+  .object({
+    NODE_ENV: z.literal('test'),
+    DATABASE_URL: z.undefined().optional(),
+    INVENTORY_DB_PATH: z.undefined().optional(),
+    SEED_TEST_PASSWORD: z.string().min(16).max(128),
+  })
+  .safeParse(process.env)
+if (!config.success)
+  throw new Error(
+    'Seed requires NODE_ENV=test, a private SEED_TEST_PASSWORD (16–128 characters) and no configured database.',
+  )
+const testPassword = config.data.SEED_TEST_PASSWORD
+const dbPath = join(mkdtempSync(join(tmpdir(), 'smartsales-team-')), 'team.db')
 const seedAccounts = [
   { key: 'owner', name: 'F0 Admin Owner', email: 'f0.admin@smartsales.local', role: 'owner' },
   {
@@ -32,79 +44,54 @@ try {
   const accounts = createAccounts(db)
   const teamJobs = createTeamJobs(db)
 
-  let ownerAccount
-  const existingOwner = db
-    .prepare(
-      `SELECT u.id AS userId, u.tenant_id AS tenantId, u.role
-      FROM account_credentials c JOIN users u ON u.id=c.user_id AND u.tenant_id=c.tenant_id
-      WHERE c.email=?`,
-    )
-    .get(seedAccounts[0].email)
-
-  if (existingOwner) {
-    ownerAccount = accounts.identity(existingOwner)
-  } else {
-    ownerAccount = await accounts.register({
-      companyName: 'SmartSales RBAC Test Co',
-      name: seedAccounts[0].name,
-      email: seedAccounts[0].email,
-      password: testPassword,
-    })
-  }
-
+  const ownerAccount = await accounts.register({
+    companyName: 'SmartSales RBAC Test Co',
+    name: seedAccounts[0].name,
+    email: seedAccounts[0].email,
+    password: testPassword,
+  })
   const usersByKey = { owner: ownerAccount.user }
   for (const spec of seedAccounts.slice(1)) {
-    const existing = db
-      .prepare(
-        `SELECT u.id, u.name, u.role, c.email
-        FROM account_credentials c JOIN users u ON u.id=c.user_id AND u.tenant_id=c.tenant_id
-        WHERE c.email=? AND u.tenant_id=?`,
-      )
-      .get(spec.email, ownerAccount.tenant.id)
-    if (existing) {
-      usersByKey[spec.key] = existing
-    } else {
-      const created = await accounts.createUser(ownerAccount.actor, {
-        name: spec.name,
-        email: spec.email,
-        password: testPassword,
-        role: spec.role,
-      })
-      usersByKey[spec.key] = created.user
-    }
+    const created = await accounts.createUser(ownerAccount.actor, {
+      name: spec.name,
+      email: spec.email,
+      password: testPassword,
+      role: spec.role,
+    })
+    usersByKey[spec.key] = created.user
   }
 
-  teamJobs.assignMemberToLeader(ownerAccount.actor, {
+  await teamJobs.assignMemberToLeader(ownerAccount.actor, {
     userId: usersByKey.member1.id,
     leaderId: usersByKey.leader1.id,
   })
-  teamJobs.assignMemberToLeader(ownerAccount.actor, {
+  await teamJobs.assignMemberToLeader(ownerAccount.actor, {
     userId: usersByKey.member2.id,
     leaderId: usersByKey.leader2.id,
   })
 
-  teamJobs.setUserProductScopes(ownerAccount.actor, usersByKey.leader1.id, {
+  await teamJobs.setUserProductScopes(ownerAccount.actor, usersByKey.leader1.id, {
     categories: ['Điện tử', 'Đồ gia dụng'],
   })
-  teamJobs.setUserProductScopes(ownerAccount.actor, usersByKey.leader2.id, {
+  await teamJobs.setUserProductScopes(ownerAccount.actor, usersByKey.leader2.id, {
     categories: ['Mỹ phẩm', 'Thời trang'],
   })
-  teamJobs.setUserProductScopes(ownerAccount.actor, usersByKey.member1.id, {
+  await teamJobs.setUserProductScopes(ownerAccount.actor, usersByKey.member1.id, {
     categories: ['Điện tử'],
   })
-  teamJobs.setUserProductScopes(ownerAccount.actor, usersByKey.member2.id, {
+  await teamJobs.setUserProductScopes(ownerAccount.actor, usersByKey.member2.id, {
     categories: ['Mỹ phẩm'],
   })
 
-  const existingJobs = teamJobs.listJobs(ownerAccount.actor).jobs
+  const existingJobs = (await teamJobs.listJobs(ownerAccount.actor)).jobs
   if (existingJobs.length === 0) {
-    teamJobs.createJob(ownerAccount.actor, {
+    await teamJobs.createJob(ownerAccount.actor, {
       title: 'Kiểm tra bảng giá ngành hàng Điện tử',
       description: 'Cập nhật giá Camera An Ninh AI 4K và Khóa Vân Tay SmartLock Pro.',
       category: 'Điện tử',
       assigneeId: usersByKey.member1.id,
     })
-    teamJobs.createJob(ownerAccount.actor, {
+    await teamJobs.createJob(ownerAccount.actor, {
       title: 'Đối soát tồn kho ngành hàng Mỹ phẩm',
       description: 'Kiểm kê Serum Vitamin C và Kem Chống Nắng SPF50+.',
       category: 'Mỹ phẩm',
@@ -114,7 +101,6 @@ try {
 
   console.log('\nSeeded local F0 / F1 / F2 test accounts successfully!')
   console.log(`Database: ${dbPath}`)
-  console.log(`Password for all test accounts: ${testPassword}\n`)
   console.table([
     {
       Tier: 'F0 (Admin)',

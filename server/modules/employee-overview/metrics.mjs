@@ -1,5 +1,9 @@
 import { DomainError } from '../../database.mjs'
-import { getUserDataScope, hasPermission, hierarchyTierForRole } from '../../access-control.mjs'
+import {
+  getUserDataScopeAsync,
+  hasPermissionAsync,
+  hierarchyTierForRole,
+} from '../../access-control.mjs'
 import { parseOverviewViewMode, parsePeriodQuery } from './schema.mjs'
 import * as repo from './repository.mjs'
 
@@ -32,19 +36,23 @@ export function firstDayOfMonth(value) {
   return `${value.slice(0, 7)}-01`
 }
 
-export function scopeFor(db, actor) {
-  const scope = getUserDataScope(db, actor.tenantId, actor.userId, actor.role)
+export async function scopeFor(db, actor) {
+  const [scope, canReadJobs] = await Promise.all([
+    getUserDataScopeAsync(db, actor.tenantId, actor.userId, actor.role),
+    hasPermissionAsync(db, actor.tenantId, actor.userId, actor.role, 'jobs.read'),
+  ])
   if (scope.tier !== 'F0' && scope.tier !== 'F1')
     fail(403, 'FORBIDDEN', 'Chỉ Admin và Leader mới được xem tổng quan nhân viên.')
-  if (!hasPermission(db, actor.tenantId, actor.userId, actor.role, 'jobs.read'))
-    fail(403, 'FORBIDDEN', 'Bạn không có quyền xem thống kê công việc.')
+  if (!canReadJobs) fail(403, 'FORBIDDEN', 'Bạn không có quyền xem thống kê công việc.')
   const userIds = scope.isTenantWide ? null : [...new Set([actor.userId, ...scope.teamMemberIds])]
   return { ...scope, userIds }
 }
 
-function visibleUsers(db, actor, scope) {
-  const users = repo.listUsers(db, actor.tenantId, scope.userIds)
-  const assignments = repo.listAssignments(db, actor.tenantId, scope.userIds)
+async function visibleUsers(db, actor, scope) {
+  const [users, assignments] = await Promise.all([
+    repo.listUsers(db, actor.tenantId, scope.userIds),
+    repo.listAssignments(db, actor.tenantId, scope.userIds),
+  ])
   const leaderByUserId = new Map(assignments.map((item) => [item.userId, item]))
   return users
     .filter((user) => hierarchyTierForRole(user.role) !== 'F0')
@@ -129,11 +137,11 @@ function summarizePlanTasks(tasks, now) {
 
 export function createEmployeeMetrics(db, { now = () => new Date() } = {}) {
   const readPeriod = (periodType, periodStart) => parsePeriodQuery(periodType, periodStart)
-  const readTasks = (actor, scope, period, userId, viewMode) => {
+  const readTasks = async (actor, scope, period, userId, viewMode) => {
     const tasks =
       viewMode === 'general'
-        ? repo.listAllJobs(db, { tenantId: actor.tenantId, userIds: scope.userIds, userId })
-        : repo.listPlanJobs(db, {
+        ? await repo.listAllJobs(db, { tenantId: actor.tenantId, userIds: scope.userIds, userId })
+        : await repo.listPlanJobs(db, {
             tenantId: actor.tenantId,
             ...period,
             leaderId: scope.isTenantWide ? null : actor.userId,
@@ -143,36 +151,33 @@ export function createEmployeeMetrics(db, { now = () => new Date() } = {}) {
   }
 
   return {
-    getOverview(actor, query) {
-      const scope = scopeFor(db, actor)
+    async getOverview(actor, query) {
+      const scope = await scopeFor(db, actor)
       const period = readPeriod(query.periodType, query.periodStart)
       const viewMode = parseOverviewViewMode(query.viewMode)
-      const users = visibleUsers(db, actor, scope)
-      const plans =
+      const leaderId = scope.isTenantWide ? null : actor.userId
+      const [users, plans, parentPlans, tasks] = await Promise.all([
+        visibleUsers(db, actor, scope),
         viewMode === 'plan'
-          ? repo.listPlans(db, {
-              tenantId: actor.tenantId,
-              ...period,
-              leaderId: scope.isTenantWide ? null : actor.userId,
-            })
-          : []
-      const parentPlans =
+          ? repo.listPlans(db, { tenantId: actor.tenantId, ...period, leaderId })
+          : [],
         viewMode === 'plan' && period.periodType === 'week'
           ? repo.listParentPlans(db, {
               tenantId: actor.tenantId,
               periodStart: firstDayOfMonth(period.periodStart),
-              leaderId: scope.isTenantWide ? null : actor.userId,
+              leaderId,
             })
-          : []
-      const tasks = readTasks(actor, scope, period, null, viewMode)
+          : [],
+        readTasks(actor, scope, period, null, viewMode),
+      ])
       const employeeSummaries = summarize(users, tasks, now(), viewMode === 'plan')
       return {
         viewMode,
         period,
-        groups: [...new Set(users.map((user) => user.leaderId ?? 'unassigned'))].map((leaderId) => {
-          const members = users.filter((user) => (user.leaderId ?? 'unassigned') === leaderId)
+        groups: [...new Set(users.map((user) => user.leaderId ?? 'unassigned'))].map((lid) => {
+          const members = users.filter((user) => (user.leaderId ?? 'unassigned') === lid)
           return {
-            leaderId: leaderId === 'unassigned' ? null : leaderId,
+            leaderId: lid === 'unassigned' ? null : lid,
             leaderName: members[0]?.leaderName ?? 'Chưa có trưởng nhóm',
             employees: members.map((member) =>
               employeeSummaries.find((employee) => employee.userId === member.id),
@@ -201,39 +206,35 @@ export function createEmployeeMetrics(db, { now = () => new Date() } = {}) {
         ),
       }
     },
-    getEmployeeDetail(actor, userId, query) {
-      const scope = scopeFor(db, actor)
+    async getEmployeeDetail(actor, userId, query) {
+      const scope = await scopeFor(db, actor)
       const period = readPeriod(query.periodType, query.periodStart)
       const viewMode = parseOverviewViewMode(query.viewMode)
-      const employee = visibleUsers(db, actor, scope).find((user) => user.id === userId)
+      const users = await visibleUsers(db, actor, scope)
+      const employee = users.find((user) => user.id === userId)
       if (!employee) fail(404, 'NOT_FOUND', 'Không tìm thấy nhân viên trong phạm vi được phép.')
-      const tasks = readTasks(actor, scope, period, userId, viewMode)
-      const plans =
+      const [tasks, plans] = await Promise.all([
+        readTasks(actor, scope, period, userId, viewMode),
         viewMode === 'plan'
           ? repo.listPlans(db, {
               tenantId: actor.tenantId,
               ...period,
               leaderId: scope.isTenantWide ? null : actor.userId,
             })
-          : []
+          : [],
+      ])
       const employeeSummary = summarize([employee], tasks, now(), viewMode === 'plan')[0]
       return { employee, summary: employeeSummary, tasks, plans, parentPlans: [], period, viewMode }
     },
-    getPlanReport(actor, query) {
-      const scope = scopeFor(db, actor)
+    async getPlanReport(actor, query) {
+      const scope = await scopeFor(db, actor)
       const period = readPeriod(query.periodType, query.periodStart)
-      const plans = repo.listPlans(db, {
-        tenantId: actor.tenantId,
-        ...period,
-        leaderId: scope.isTenantWide ? null : actor.userId,
-      })
-      const tasks = repo
-        .listPlanJobs(db, {
-          tenantId: actor.tenantId,
-          ...period,
-          leaderId: scope.isTenantWide ? null : actor.userId,
-        })
-        .filter((task) => withinCategoryScope(task, scope))
+      const leaderId = scope.isTenantWide ? null : actor.userId
+      const [plans, rawTasks] = await Promise.all([
+        repo.listPlans(db, { tenantId: actor.tenantId, ...period, leaderId }),
+        repo.listPlanJobs(db, { tenantId: actor.tenantId, ...period, leaderId }),
+      ])
+      const tasks = rawTasks.filter((task) => withinCategoryScope(task, scope))
       const planReports = plans.map((plan) => {
         const planTasks =
           plan.periodType === 'month'
@@ -244,29 +245,32 @@ export function createEmployeeMetrics(db, { now = () => new Date() } = {}) {
       const distinctTasks = [...new Map(tasks.map((task) => [task.jobId, task])).values()]
       return { period, plans: planReports, summary: summarizePlanTasks(distinctTasks, now()) }
     },
-    getPlanDetail(actor, planId) {
-      const scope = scopeFor(db, actor)
-      const plan = repo.findPlan(db, actor.tenantId, planId)
+    async getPlanDetail(actor, planId) {
+      const scope = await scopeFor(db, actor)
+      const plan = await repo.findPlan(db, actor.tenantId, planId)
       if (!plan) fail(404, 'PLAN_NOT_FOUND', 'Không tìm thấy kế hoạch.')
       if (!scope.isTenantWide && plan.leaderId !== actor.userId)
         fail(404, 'PLAN_NOT_FOUND', 'Không tìm thấy kế hoạch trong phạm vi được phép.')
-      const tasks = repo
-        .listPlanJobsById(db, actor.tenantId, planId)
-        .filter((task) => withinCategoryScope(task, scope))
-      const history = repo.listPlanHistory(db, actor.tenantId, planId)
+      const [rawTasks, history] = await Promise.all([
+        repo.listPlanJobsById(db, actor.tenantId, planId),
+        repo.listPlanHistory(db, actor.tenantId, planId),
+      ])
+      const tasks = rawTasks.filter((task) => withinCategoryScope(task, scope))
       return { plan, tasks, summary: summarizePlanTasks(tasks, now()), history }
     },
-    getPerformanceAnalytics(actor, userId) {
-      const scope = scopeFor(db, actor)
-      const employee = visibleUsers(db, actor, scope).find((user) => user.id === userId)
+    async getPerformanceAnalytics(actor, userId) {
+      const scope = await scopeFor(db, actor)
+      const employee = (await visibleUsers(db, actor, scope)).find((user) => user.id === userId)
       if (!employee) fail(404, 'NOT_FOUND', 'Không tìm thấy nhân viên trong phạm vi được phép.')
-      const jobs = repo
-        .listPerformanceJobs(db, actor.tenantId, userId)
-        .filter((job) => withinCategoryScope(job, scope))
+      const [rawJobs, statusEvents] = await Promise.all([
+        repo.listPerformanceJobs(db, actor.tenantId, userId),
+        repo.listPerformanceStatusEvents(db, actor.tenantId, userId),
+      ])
+      const jobs = rawJobs.filter((job) => withinCategoryScope(job, scope))
       const jobsById = new Map(jobs.map((job) => [job.jobId, job]))
       const latestStatusByJob = new Map()
       const completionEvents = []
-      for (const event of repo.listPerformanceStatusEvents(db, actor.tenantId, userId)) {
+      for (const event of statusEvents) {
         const job = jobsById.get(event.jobId)
         if (!job) continue
         const parsedDetails = event.detailsJson ? JSON.parse(event.detailsJson) : {}
@@ -316,9 +320,12 @@ export function createEmployeeMetrics(db, { now = () => new Date() } = {}) {
         completionEvents,
       }
     },
-    listAvailableJobs(actor) {
-      const scope = scopeFor(db, actor)
-      const jobs = repo.listAvailableJobs(db, { tenantId: actor.tenantId, userIds: scope.userIds })
+    async listAvailableJobs(actor) {
+      const scope = await scopeFor(db, actor)
+      const jobs = await repo.listAvailableJobs(db, {
+        tenantId: actor.tenantId,
+        userIds: scope.userIds,
+      })
       return { jobs: jobs.filter((job) => withinCategoryScope(job, scope)) }
     },
   }

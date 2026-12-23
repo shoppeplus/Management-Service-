@@ -60,41 +60,50 @@ describe('Authenticated inventory quotation catalog', () => {
       )
     }
     inventory = createInventory(db)
-    warehouseId = command('warehouse.create', { code: 'MAIN', name: 'Kho chính' }).result.id
-    secondWarehouseId = command('warehouse.create', { code: 'SECOND', name: 'Kho phụ' }).result.id
-    inactiveWarehouseId = command('warehouse.create', {
-      code: 'CLOSED',
-      name: 'Kho ngừng hoạt động',
-      active: false,
-    }).result.id
-    otherWarehouseId = inventory.command(
-      { tenantId: 'tenant-b', userId: 'owner-b', role: 'owner' },
-      'warehouse.create',
-      { code: 'OTHER', name: 'Kho doanh nghiệp khác' },
-      randomUUID(),
+    warehouseId = (await command('warehouse.create', { code: 'MAIN', name: 'Kho chính' })).result.id
+    secondWarehouseId = (await command('warehouse.create', { code: 'SECOND', name: 'Kho phụ' }))
+      .result.id
+    inactiveWarehouseId = (
+      await command('warehouse.create', {
+        code: 'CLOSED',
+        name: 'Kho ngừng hoạt động',
+        active: false,
+      })
     ).result.id
-    pricedId = command('sku.create', {
-      sku: 'DEVICE-01',
-      name: 'Thiết bị thông minh',
-      price: 250000,
-      warrantyMonths: 24,
-      metadata: {
-        imageUrl: '/products/mug.svg',
-        description: 'Mô tả công khai',
-        sourceUrl: 'https://manufacturer.example/device',
-        specifications: [{ label: 'Kết nối', value: 'Zigbee' }],
-        supplierSecret: 'private-supplier-terms',
-        internalMargin: 35,
-      },
-    }).result.id
-    unknownId = command('sku.create', { sku: 'UNKNOWN', name: 'Chưa có giá bán' }).result.id
-    freeId = command('sku.create', { sku: 'FREE', name: 'Quà tặng', price: 0 }).result.id
-    inactiveSkuId = command('sku.create', {
-      sku: 'ARCHIVED',
-      name: 'Sản phẩm đã ngừng bán',
-      price: 100,
-      active: false,
-    }).result.id
+    otherWarehouseId = (
+      await inventory.command(
+        { tenantId: 'tenant-b', userId: 'owner-b', role: 'owner' },
+        'warehouse.create',
+        { code: 'OTHER', name: 'Kho doanh nghiệp khác' },
+        randomUUID(),
+      )
+    ).result.id
+    pricedId = (
+      await command('sku.create', {
+        sku: 'DEVICE-01',
+        name: 'Thiết bị thông minh',
+        price: 250000,
+        warrantyMonths: 24,
+        metadata: {
+          imageUrl: '/products/mug.svg',
+          description: 'Mô tả công khai',
+          sourceUrl: 'https://manufacturer.example/device',
+          specifications: [{ label: 'Kết nối', value: 'Zigbee' }],
+          supplierSecret: 'private-supplier-terms',
+          internalMargin: 35,
+        },
+      })
+    ).result.id
+    unknownId = (await command('sku.create', { sku: 'UNKNOWN', name: 'Chưa có giá bán' })).result.id
+    freeId = (await command('sku.create', { sku: 'FREE', name: 'Quà tặng', price: 0 })).result.id
+    inactiveSkuId = (
+      await command('sku.create', {
+        sku: 'ARCHIVED',
+        name: 'Sản phẩm đã ngừng bán',
+        price: 100,
+        active: false,
+      })
+    ).result.id
     // Seed projections for this read contract, including retained historical stock
     // in an inactive warehouse. Such stock must never be advertised as available.
     for (const [warehouse, quantity, reserved, damaged, warranty] of [
@@ -194,9 +203,9 @@ describe('Authenticated inventory quotation catalog', () => {
     expect(products.find((item) => item.id === unknownId).price).toBeNull()
     expect(products.find((item) => item.id === freeId).price).toBe(0)
     expect(products.find((item) => item.id === pricedId).price).toBe(250000)
-    command('sku.update', { id: freeId, name: 'Quà tặng đổi tên' })
-    command('sku.update', { id: unknownId, price: 0 })
-    command('sku.update', { id: pricedId, price: null })
+    await command('sku.update', { id: freeId, name: 'Quà tặng đổi tên' })
+    await command('sku.update', { id: unknownId, price: 0 })
+    await command('sku.update', { id: pricedId, price: null })
     products = (await request()).body.products
     expect(products.find((item) => item.id === freeId).price).toBe(0)
     expect(products.find((item) => item.id === unknownId).price).toBe(0)
@@ -227,7 +236,7 @@ describe('Authenticated inventory quotation catalog', () => {
   })
 
   it('omits malformed or unsafe presentation fields stored in arbitrary legacy metadata', async () => {
-    command('sku.update', {
+    await command('sku.update', {
       id: pricedId,
       metadata: {
         imageUrl: '//untrusted.example/image.jpg',
@@ -239,7 +248,7 @@ describe('Authenticated inventory quotation catalog', () => {
     const product = (await request()).body.products.find((item) => item.id === pricedId)
     for (const key of ['imageUrl', 'sourceUrl', 'description', 'specifications'])
       expect(Object.hasOwn(product, key)).toBe(false)
-    command('sku.update', {
+    await command('sku.update', {
       id: pricedId,
       imageUrl: '/products/tea.svg',
       description: 'Thông tin đã kiểm tra',
@@ -271,22 +280,22 @@ describe('Authenticated inventory quotation catalog', () => {
       expect(result.response.status).toBe(404)
       expect(result.body.error.code).toBe('NOT_FOUND')
     }
-    command('config.update', { config: { inventoryEnabled: false } })
+    await command('config.update', { config: { inventoryEnabled: false } })
     expect((await request()).body.error.code).toBe('MODULE_DISABLED')
     expect((await request('', tokens.viewer)).response.status).toBe(403)
     db.prepare('UPDATE users SET active=0 WHERE id=?').run('owner-a')
     expect((await request()).response.status).toBe(401)
   })
 
-  it('rechecks actor scope and role in the catalog service', () => {
+  it('rechecks actor scope and role in the catalog service', async () => {
     const catalog = createQuotationCatalog(db)
-    expect(() => catalog.load(null)).toThrow(expect.objectContaining({ status: 401 }))
-    expect(() => catalog.load({ ...actor, tenantId: 'tenant-b' })).toThrow(
+    await expect(catalog.load(null)).rejects.toThrow(expect.objectContaining({ status: 401 }))
+    await expect(catalog.load({ ...actor, tenantId: 'tenant-b' })).rejects.toThrow(
       expect.objectContaining({ status: 403 }),
     )
-    expect(() => catalog.load({ ...actor, role: 'viewer' })).toThrow(
+    await expect(catalog.load({ ...actor, role: 'viewer' })).rejects.toThrow(
       expect.objectContaining({ status: 403 }),
     )
-    expect(catalog.load(actor).products).toHaveLength(3)
+    expect((await catalog.load(actor)).products).toHaveLength(3)
   })
 })

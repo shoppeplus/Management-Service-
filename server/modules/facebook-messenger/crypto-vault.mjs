@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { hasAdminCapabilityAsync } from '../../access-control.mjs'
 import { DomainError } from '../../database.mjs'
 
 export const graphVersionPattern = /^v\d+\.\d+$/
@@ -7,8 +8,8 @@ export const fail = (status, code, message) => {
   throw new DomainError(status, code, message)
 }
 
-export const requireFacebookAdmin = (actor) => {
-  if (!actor?.tenantId || !actor?.userId || !['owner', 'admin'].includes(actor.role))
+export const requireFacebookAdmin = async (asyncDb, actor) => {
+  if (!(await hasAdminCapabilityAsync(asyncDb, actor, 'integrations.manage')))
     fail(403, 'FORBIDDEN', 'Chỉ owner/admin có thể quản lý kết nối Facebook.')
 }
 

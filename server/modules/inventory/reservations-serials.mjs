@@ -19,8 +19,8 @@ export function createInventoryReservationsSerials(helpers) {
     balance,
     audit,
   } = helpers
-  const returnValuation = (actor, product, line, document) => {
-    const source = get(
+  const returnValuation = async (actor, product, line, document) => {
+    const source = await get(
       `SELECT d.* FROM stock_document_returns r JOIN stock_documents d ON d.tenant_id=r.tenant_id AND d.id=r.source_document_id
       WHERE r.tenant_id=? AND r.document_id=? AND d.type='issue' AND d.status='posted'`,
       actor.tenantId,
@@ -35,7 +35,7 @@ export function createInventoryReservationsSerials(helpers) {
     let value = 0
     if (product.serial_tracked) {
       for (const serialNumber of JSON.parse(line.serial_numbers_json)) {
-        const provenance = get(
+        const provenance = await get(
           `SELECT p.* FROM serial_issues p JOIN serials s ON s.tenant_id=p.tenant_id AND s.id=p.serial_id
           WHERE p.tenant_id=? AND p.document_id=? AND s.sku_id=? AND s.serial_number=? AND p.returned_by_document_id IS NULL
           ORDER BY p.sequence DESC LIMIT 1`,
@@ -51,7 +51,7 @@ export function createInventoryReservationsSerials(helpers) {
             409,
           )
         value = add(value, provenance.unit_value)
-        run(
+        await run(
           'UPDATE serial_issues SET returned_by_document_id=? WHERE sequence=? AND tenant_id=?',
           document.id,
           provenance.sequence,
@@ -59,7 +59,7 @@ export function createInventoryReservationsSerials(helpers) {
         )
       }
     } else {
-      const issuedLines = all(
+      const issuedLines = await all(
         'SELECT quantity,inventory_value FROM stock_document_lines WHERE tenant_id=? AND document_id=? AND sku_id=?',
         actor.tenantId,
         source.id,
@@ -67,7 +67,7 @@ export function createInventoryReservationsSerials(helpers) {
       )
       const sourceQuantity = issuedLines.reduce((total, row) => add(total, row.quantity), 0)
       const sourceValue = issuedLines.reduce((total, row) => add(total, row.inventory_value), 0)
-      const prior = all(
+      const prior = await all(
         `SELECT l.quantity,l.inventory_value FROM stock_document_returns r JOIN stock_documents d ON d.tenant_id=r.tenant_id AND d.id=r.document_id
         JOIN stock_document_lines l ON l.tenant_id=d.tenant_id AND l.document_id=d.id
         WHERE r.tenant_id=? AND r.source_document_id=? AND l.sku_id=? AND (d.status='posted' OR (d.id=? AND l.inventory_value IS NOT NULL))`,
@@ -92,8 +92,31 @@ export function createInventoryReservationsSerials(helpers) {
       )
     return value
   }
-  const consumeReservations = (actor, document, line) => {
-    const allocations = all(
+  // Called inside the same write transaction as the reservation and its balance.
+  const logReservation = async (actor, reservationId, kind, delta, documentId = null) => {
+    const result = await run(
+      `INSERT INTO ledger (
+        id,tenant_id,warehouse_id,location_id,sku_id,document_id,kind,quantity,value_change,
+        on_hand_after,value_after,actor_id,created_at,reservation_id,reserved_delta,reserved_after
+      )
+      SELECT ?,r.tenant_id,r.warehouse_id,r.location_id,r.sku_id,?,?,0,0,
+        b.on_hand,b.inventory_value,?,b.updated_at,r.id,?,b.reserved
+      FROM reservations r JOIN balances b ON b.tenant_id=r.tenant_id
+        AND b.warehouse_id=r.warehouse_id AND b.location_id=r.location_id AND b.sku_id=r.sku_id
+      WHERE r.tenant_id=? AND r.id=?`,
+      id(),
+      documentId,
+      kind,
+      actor.userId,
+      delta,
+      actor.tenantId,
+      reservationId,
+    )
+    if (result.changes !== 1)
+      fail('RESERVATION_BALANCE_MISMATCH', 'Không thể đối chiếu số dư giữ hàng.', 409)
+  }
+  const consumeReservations = async (actor, document, line) => {
+    const allocations = await all(
       'SELECT * FROM reservation_allocations WHERE tenant_id=? AND document_line_id=?',
       actor.tenantId,
       line.id,
@@ -103,7 +126,7 @@ export function createInventoryReservationsSerials(helpers) {
       fail('INVALID_RESERVATION_ALLOCATION', 'Chỉ phiếu xuất được tiêu thụ giữ hàng.')
     let total = 0
     for (const allocation of allocations) {
-      const reservation = requireRecord(
+      const reservation = await requireRecord(
         'reservations',
         actor.tenantId,
         allocation.reservation_id,
@@ -126,7 +149,7 @@ export function createInventoryReservationsSerials(helpers) {
       if (total > line.quantity)
         fail('INVALID_RESERVATION_ALLOCATION', 'Tổng lượng giữ được tiêu thụ vượt lượng xuất.')
       const remaining = reservation.quantity_remaining - allocation.quantity
-      run(
+      await run(
         'UPDATE reservations SET quantity_remaining=?,consumed_quantity=consumed_quantity+?,status=?,consumed_at=? WHERE tenant_id=? AND id=?',
         remaining,
         allocation.quantity,
@@ -135,7 +158,7 @@ export function createInventoryReservationsSerials(helpers) {
         actor.tenantId,
         reservation.id,
       )
-      run(
+      await run(
         'UPDATE balances SET reserved=reserved-?,updated_at=? WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=?',
         allocation.quantity,
         now(),
@@ -144,7 +167,14 @@ export function createInventoryReservationsSerials(helpers) {
         line.location_id,
         line.sku_id,
       )
-      run(
+      await logReservation(
+        actor,
+        reservation.id,
+        'reservation_consumed',
+        -allocation.quantity,
+        document.id,
+      )
+      await run(
         'UPDATE reservation_allocations SET consumed_at=? WHERE tenant_id=? AND document_line_id=? AND reservation_id=?',
         now(),
         actor.tenantId,
@@ -157,24 +187,24 @@ export function createInventoryReservationsSerials(helpers) {
   return {
     returnValuation,
     consumeReservations,
-    execute(actor, action, input) {
+    async execute(actor, action, input) {
       const tenantId = actor.tenantId
       if (action === 'reservation.create') {
         keys(input, ['warehouseId', 'locationId', 'skuId', 'quantity', 'reference'])
-        warehouse(actor, input.warehouseId)
-        sku(actor, input.skuId)
-        const position = location(actor, input.warehouseId, input.locationId)
+        await warehouse(actor, input.warehouseId)
+        await sku(actor, input.skuId)
+        const position = await location(actor, input.warehouseId, input.locationId)
         const quantity = integer(input.quantity, 'Số lượng giữ', 1)
         const reference = text(input.reference, 'Tham chiếu', 1, 200)
-        const current = balance(actor, input.warehouseId, position.id, input.skuId)
+        const current = await balance(actor, input.warehouseId, position.id, input.skuId)
         if (current.on_hand - current.reserved - current.damaged - current.warranty < quantity)
           fail('INSUFFICIENT_STOCK', 'Tồn khả dụng không đủ để giữ hàng.', 409)
         const entityId = id()
         const createdAt = now()
         const expiresAt = new Date(
-          Date.parse(createdAt) + configuration(tenantId).reservationExpiryHours * 3600000,
+          Date.parse(createdAt) + (await configuration(tenantId)).reservationExpiryHours * 3600000,
         ).toISOString()
-        run(
+        await run(
           'INSERT INTO reservations(id,tenant_id,warehouse_id,location_id,sku_id,quantity,quantity_remaining,reference,status,created_at,expires_at,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
           entityId,
           tenantId,
@@ -189,7 +219,7 @@ export function createInventoryReservationsSerials(helpers) {
           expiresAt,
           actor.userId,
         )
-        run(
+        await run(
           'UPDATE balances SET reserved=reserved+?,updated_at=? WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=?',
           quantity,
           now(),
@@ -198,12 +228,13 @@ export function createInventoryReservationsSerials(helpers) {
           position.id,
           input.skuId,
         )
+        await logReservation(actor, entityId, 'reserved', quantity)
         return { id: entityId }
       }
       if (action === 'reservation.expireStale') {
         keys(input, [])
         const expiredAt = now()
-        const stale = all(
+        const stale = await all(
           `SELECT * FROM reservations WHERE tenant_id=? AND status IN ('active','partial')
             AND expires_at<=? ORDER BY expires_at,id`,
           tenantId,
@@ -211,7 +242,7 @@ export function createInventoryReservationsSerials(helpers) {
         )
         for (const reservation of stale) {
           const quantity = reservation.quantity_remaining
-          const updated = run(
+          const updated = await run(
             `UPDATE reservations SET status='expired',released_at=?,
               released_quantity=released_quantity+quantity_remaining,quantity_remaining=0
               WHERE tenant_id=? AND id=? AND status IN ('active','partial') AND expires_at<=?`,
@@ -226,7 +257,7 @@ export function createInventoryReservationsSerials(helpers) {
               'Giữ hàng đã thay đổi; hãy tải lại và thử lại.',
               409,
             )
-          const released = run(
+          const released = await run(
             `UPDATE balances SET reserved=reserved-?,updated_at=?
               WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=? AND reserved>=?`,
             quantity,
@@ -239,7 +270,8 @@ export function createInventoryReservationsSerials(helpers) {
           )
           if (released.changes !== 1)
             fail('RESERVATION_BALANCE_MISMATCH', 'Số tồn giữ không khớp với reservation.', 409)
-          audit(actor, action, reservation.id, {
+          await logReservation(actor, reservation.id, 'reservation_expired', -quantity)
+          await audit(actor, action, reservation.id, {
             warehouseId: reservation.warehouse_id,
             locationId: reservation.location_id,
             skuId: reservation.sku_id,
@@ -252,16 +284,16 @@ export function createInventoryReservationsSerials(helpers) {
       }
       if (action === 'reservation.release') {
         keys(input, ['id'])
-        const row = requireRecord('reservations', tenantId, input.id, 'Giữ hàng')
+        const row = await requireRecord('reservations', tenantId, input.id, 'Giữ hàng')
         if (!['active', 'partial'].includes(row.status))
           fail('INVALID_TRANSITION', 'Giữ hàng đã được giải phóng hoặc tiêu thụ.', 409)
-        run(
+        await run(
           "UPDATE reservations SET status='released',released_at=?,released_quantity=released_quantity+quantity_remaining,quantity_remaining=0 WHERE tenant_id=? AND id=?",
           now(),
           tenantId,
           row.id,
         )
-        run(
+        await run(
           'UPDATE balances SET reserved=reserved-?,updated_at=? WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=?',
           row.quantity_remaining,
           now(),
@@ -270,6 +302,7 @@ export function createInventoryReservationsSerials(helpers) {
           row.location_id,
           row.sku_id,
         )
+        await logReservation(actor, row.id, 'released', -row.quantity_remaining)
         return { id: row.id }
       }
       return null

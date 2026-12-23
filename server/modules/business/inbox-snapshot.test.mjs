@@ -3,7 +3,23 @@ import { describe, expect, it } from 'vitest'
 import { createInboxSnapshot } from './inbox-snapshot.mjs'
 
 describe('inbox snapshot cursor', () => {
-  it('uses tenant-scoped aggregate watermarks without loading snapshot rows', () => {
+  it('invalidates only the affected tenant cursor after a classification window change', async () => {
+    const windows = new Map([
+      ['a', 14],
+      ['b', 14],
+    ])
+    const { inboxCursor } = createInboxSnapshot({
+      requirePermission: () => {},
+      get: () => ({ message_count: 0 }),
+      tenantClassificationSettings: (id) => ({ newCustomerWindowDays: windows.get(id) }),
+    })
+    const before = await inboxCursor({ tenantId: 'a' })
+    windows.set('a', 47)
+    expect(await inboxCursor({ tenantId: 'a' })).not.toBe(before)
+    expect(await inboxCursor({ tenantId: 'b' })).toBe(before)
+  })
+
+  it('uses tenant-scoped aggregate watermarks without loading snapshot rows', async () => {
     const db = new DatabaseSync(':memory:')
     db.exec(`
       CREATE TABLE conversations (tenant_id TEXT, last_message_at TEXT, updated_at TEXT);
@@ -30,7 +46,7 @@ describe('inbox snapshot cursor', () => {
       customerView: () => ({}),
     })
 
-    const cursor = JSON.parse(inboxCursor({ tenantId: 'tenant-a' }))
+    const cursor = JSON.parse(await inboxCursor({ tenantId: 'tenant-a' }))
 
     expect(cursor).toMatchObject({
       conversation_count: 1,
@@ -41,7 +57,7 @@ describe('inbox snapshot cursor', () => {
     db.close()
   })
 
-  it('omits legacy Telegram records from the current Inbox API snapshot without deleting them', () => {
+  it('omits legacy Telegram records from the current Inbox API snapshot without deleting them', async () => {
     const connectionRows = [
       {
         id: 'legacy-telegram',
@@ -95,7 +111,7 @@ describe('inbox snapshot cursor', () => {
       customerView: (customer) => customer,
     })
 
-    const snapshot = inboxSnapshot({ tenantId: 'tenant-a' })
+    const snapshot = await inboxSnapshot({ tenantId: 'tenant-a' })
 
     expect(snapshot.connections.map((item) => item.channel)).toEqual(['messenger'])
     expect(snapshot.conversations.map((item) => item.channel)).toEqual(['messenger'])

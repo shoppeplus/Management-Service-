@@ -50,17 +50,17 @@ export function createFacebookMessenger(
     completeOAuthCallback: oauthSync.completeOAuthCallback,
     listPages: oauthSync.listPages,
     syncPage: oauthSync.syncPage,
-    async sendMessage(actor, pageId, recipientId, text) {
+    async sendMessage(actor, pageId, recipientId, text, metadata) {
       const page = cleanId(pageId, 'Facebook Page ID')
       const recipient = cleanId(recipientId, 'Facebook PSID')
       const message = cleanText(text, 'Tin nhắn', 2000)
-      const { credentials } = graphApi.pageToken(actor, page, true)
+      const { credentials } = await graphApi.pageToken(actor, page, true)
       const result = await graphApi.requestGraph(`${page}/messages`, credentials.pageAccessToken, {
         method: 'POST',
         body: {
           recipient: { id: recipient },
           messaging_type: 'RESPONSE',
-          message: { text: message },
+          message: { text: message, ...(metadata ? { metadata } : {}) },
         },
       })
       if (typeof result?.message_id !== 'string' || !result.message_id)
@@ -69,29 +69,20 @@ export function createFacebookMessenger(
     },
     async disconnectPage(actor, pageId) {
       const page = cleanId(pageId, 'Facebook Page ID')
-      const { credentials } = graphApi.pageToken(actor, page)
-      let response
-      try {
-        response = await fetchImpl(graphApi.graphUrl(`${page}/subscribed_apps`), {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${credentials.pageAccessToken}` },
-          signal: AbortSignal.timeout(10000),
-        })
-      } catch {
-        fail(502, 'FACEBOOK_DISCONNECT_FAILED', 'Không thể ngắt webhook Facebook. Hãy thử lại.')
-      }
-      if (!response.ok)
-        fail(502, 'FACEBOOK_DISCONNECT_FAILED', 'Facebook từ chối ngắt quyền webhook của Trang.')
+      const { credentials } = await graphApi.pageToken(actor, page)
+      // A legacy duplicate must not unsubscribe the remaining workspace.
+      if ((await repository.findPageForWebhook(page)).length === 1)
+        await graphApi.unsubscribePage(page, credentials.pageAccessToken)
       const connectionId = `fbm-${createHash('sha256')
         .update(`${actor.tenantId}:${page}`)
         .digest('hex')
         .slice(0, 32)}`
-      repository.removePage(actor.tenantId, page, connectionId)
+      await repository.removePage(actor.tenantId, page, connectionId, now().toISOString())
       return this.listPages(actor)
     },
-    pageForWebhook(pageId) {
+    async pageForWebhook(pageId) {
       const page = cleanId(pageId, 'Facebook Page ID')
-      const rows = repository.findPageForWebhook(page)
+      const rows = await repository.findPageForWebhook(page)
       if (rows.length > 1)
         fail(
           409,
@@ -106,15 +97,15 @@ export function createFacebookMessenger(
     async participantNameForWebhook(pageId, participantId) {
       const page = cleanId(pageId, 'Facebook Page ID')
       const participant = cleanId(participantId, 'Facebook PSID')
-      const webhookPage = this.pageForWebhook(page)
+      const webhookPage = await this.pageForWebhook(page)
       if (!webhookPage) return null
-      const row = repository.findPage(webhookPage.tenantId, page)
+      const row = await repository.findPage(webhookPage.tenantId, page)
       if (!row) return null
       const customerId = `fbmc-${createHash('sha256')
         .update(`${webhookPage.tenantId}:${page}:${participant}`)
         .digest('hex')
         .slice(0, 32)}`
-      const existing = repository.findCustomerName(webhookPage.tenantId, customerId)
+      const existing = await repository.findCustomerName(webhookPage.tenantId, customerId)
       if (existing && !existing.name.startsWith('Facebook customer ')) return existing.name
       const credentials = vault.decrypt(
         `${webhookPage.tenantId}:facebook:${page}`,

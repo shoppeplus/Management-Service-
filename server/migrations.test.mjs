@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { openDatabase } from './database.mjs'
 
 function withDatabaseEnvironment(nodeEnv, work, allowSqlite = false) {
@@ -68,35 +68,18 @@ describe('Inventory schema upgrades', () => {
     })
   })
 
-  it('allows production SQLite when the single-node environment flag is enabled', () => {
+  it.each(['production', 'staging'])('rejects legacy SQLite overrides in %s', (mode) => {
     withDatabaseEnvironment(
-      'production',
+      mode,
       () => {
-        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
-        const db = openDatabase()
-        try {
-          expect(db.prepare('SELECT 1 AS ready').get()).toEqual({ ready: 1 })
-          expect(warning).toHaveBeenCalledWith(expect.stringContaining('Single-Node SQLite Volume'))
-        } finally {
-          db.close()
-          warning.mockRestore()
-        }
+        expect(() => openDatabase().close()).toThrow(/PostgreSQL/)
       },
       true,
     )
-  })
-
-  it('allows production SQLite when explicitly enabled in options', () => {
-    withDatabaseEnvironment('production', () => {
-      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      const db = openDatabase(':memory:', { allowSqliteInProduction: true })
-      try {
-        expect(db.prepare('SELECT 1 AS ready').get()).toEqual({ ready: 1 })
-        expect(warning).toHaveBeenCalledWith(expect.stringContaining('Single-Node SQLite Volume'))
-      } finally {
-        db.close()
-        warning.mockRestore()
-      }
+    withDatabaseEnvironment(mode, () => {
+      expect(() => openDatabase(':memory:', { allowSqliteInProduction: true }).close()).toThrow(
+        /PostgreSQL/,
+      )
     })
   })
 
@@ -229,6 +212,7 @@ describe('Inventory schema upgrades', () => {
         INSERT INTO inventory_skus(id,tenant_id,sku,name,created_at) VALUES('sku','tenant','OLD-SKU','Existing item','2026-01-01T00:00:00Z');
         INSERT INTO inventory_skus(id,tenant_id,sku,name,price,created_at) VALUES('priced-sku','tenant','PRICED-SKU','Existing priced item',150000,'2026-01-01T00:00:00Z');
         INSERT INTO stock_documents(id,tenant_id,number,type,status,warehouse_id,created_by,created_at) VALUES('document','tenant','PN-OLD','receipt','posted','warehouse','user','2026-01-01T00:00:00Z');
+        INSERT INTO stock_document_lines(id,tenant_id,document_id,sku_id,location_id,quantity,unit_cost) VALUES('immutable-line','tenant','document','sku','location',7,100);
         INSERT INTO balances(tenant_id,warehouse_id,location_id,sku_id,on_hand,reserved,inventory_value,updated_at) VALUES('tenant','warehouse','location','sku',7,2,700,'2026-01-01T00:00:00Z');
         INSERT INTO reservations(id,tenant_id,warehouse_id,location_id,sku_id,quantity,reference,status,created_at,created_by) VALUES('active-reservation','tenant','warehouse','location','sku',2,'SO-EXISTING','active','2026-01-01T00:00:00Z','user');
         INSERT INTO reservations(id,tenant_id,warehouse_id,location_id,sku_id,quantity,reference,status,created_at,released_at,created_by) VALUES('released-reservation','tenant','warehouse','location','sku',3,'SO-RELEASED','released','2026-01-01T00:00:00Z','2026-01-02T00:00:00Z','user');
@@ -237,6 +221,43 @@ describe('Inventory schema upgrades', () => {
       `)
       db.close()
       db = openDatabase(path)
+      expect(() =>
+        db
+          .prepare("UPDATE stock_documents SET status='draft' WHERE tenant_id=? AND id=?")
+          .run('tenant', 'document'),
+      ).toThrow(/immutable/)
+      expect(() =>
+        db
+          .prepare('DELETE FROM stock_documents WHERE tenant_id=? AND id=?')
+          .run('tenant', 'document'),
+      ).toThrow(/immutable/)
+      expect(() =>
+        db
+          .prepare('UPDATE stock_document_lines SET quantity=1 WHERE tenant_id=? AND id=?')
+          .run('tenant', 'immutable-line'),
+      ).toThrow(/immutable/)
+      expect(() =>
+        db
+          .prepare('DELETE FROM stock_document_lines WHERE tenant_id=? AND id=?')
+          .run('tenant', 'immutable-line'),
+      ).toThrow(/immutable/)
+      expect(() =>
+        db
+          .prepare(
+            'INSERT INTO stock_document_lines(id,tenant_id,document_id,sku_id,location_id,quantity,unit_cost) VALUES(?,?,?,?,?,?,?)',
+          )
+          .run('another-line', 'tenant', 'document', 'sku', 'location', 1, 100),
+      ).toThrow(/immutable/)
+      for (const table of ['sales_orders', 'customers']) {
+        expect(db.prepare(`PRAGMA table_info(${table})`).all()).toContainEqual(
+          expect.objectContaining({
+            name: 'metadata_json',
+            type: 'TEXT',
+            notnull: 1,
+            dflt_value: "'{}'",
+          }),
+        )
+      }
       expect(
         db.prepare('SELECT on_hand,reserved,inventory_value,damaged,warranty FROM balances').get(),
       ).toMatchObject({ on_hand: 7, reserved: 2, inventory_value: 700, damaged: 0, warranty: 0 })
@@ -343,7 +364,16 @@ describe('Inventory schema upgrades', () => {
       ).toThrow('immutable')
       db.close()
       db = openDatabase(path)
-      expect(db.prepare('SELECT COUNT(*) AS total FROM ledger').get().total).toBe(1)
+      const journal = db
+        .prepare('SELECT * FROM ledger WHERE tenant_id=? ORDER BY sequence')
+        .all('tenant')
+      expect(journal).toHaveLength(2)
+      expect(journal[0]).toMatchObject({ id: 'ledger-original', quantity: 7, reserved_delta: 0 })
+      const opening = journal[1]
+      expect(opening.kind).toBe('reservation_opening')
+      expect(opening.reservation_id).toBe('active-reservation')
+      expect(opening).toMatchObject({ quantity: 0, value_change: 0 })
+      expect(opening).toMatchObject({ reserved_delta: 2, reserved_after: 2 })
     } finally {
       db.close()
       rmSync(directory, { recursive: true, force: true })

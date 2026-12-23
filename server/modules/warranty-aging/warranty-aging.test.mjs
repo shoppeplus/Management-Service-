@@ -4,20 +4,22 @@ import { createWarrantyAgingService } from './service.mjs'
 import { fixture } from '../inventory/test-fixture.mjs'
 
 describe('warranty aging service', () => {
-  it('classifies and sorts lots by earliest warranty end and summarizes before limiting', () => {
-    const f = fixture({ after() {} })
+  it('classifies and sorts lots by earliest warranty end and summarizes before limiting', async () => {
+    const f = await fixture({ after() {} })
     try {
       const service = createWarrantyAgingService(f.db)
       const offsets = [-1, 10, 40, 100]
       for (const [index, days] of offsets.entries()) {
-        const skuId = f.command('sku.create', {
-          sku: `CAM-${index}`,
-          name: `Camera ${index}`,
-          category: 'Camera',
-          warrantyMonths: 12,
-        }).result.id
-        const receipt = f.document('receipt', [{ skuId, quantity: index + 1, unitCost: 100 }])
-        f.post(receipt)
+        const skuId = (
+          await f.command('sku.create', {
+            sku: `CAM-${index}`,
+            name: `Camera ${index}`,
+            category: 'Camera',
+            warrantyMonths: 12,
+          })
+        ).result.id
+        const receipt = await f.document('receipt', [{ skuId, quantity: index + 1, unitCost: 100 }])
+        await f.post(receipt)
         const lot = f.db
           .prepare('SELECT id FROM stock_lots WHERE tenant_id=? AND source_document_id=?')
           .get(f.actor.tenantId, receipt)
@@ -30,7 +32,7 @@ describe('warranty aging service', () => {
           .run(receivedAt, endsAt, f.actor.tenantId, lot.id)
       }
 
-      const result = service.list(f.actor, { limit: 1 })
+      const result = await service.list(f.actor, { limit: 1 })
       assert.deepEqual(
         result.items.map((item) => item.level),
         ['expired'],
@@ -54,15 +56,15 @@ describe('warranty aging service', () => {
     }
   })
 
-  it('rejects invalid query parameters and applies category and warehouse filters', () => {
-    const f = fixture({ after() {} })
+  it('rejects invalid query parameters and applies category and warehouse filters', async () => {
+    const f = await fixture({ after() {} })
     try {
       const service = createWarrantyAgingService(f.db)
-      assert.throws(
+      await assert.rejects(
         () => service.list(f.actor, { level: 'unknown' }),
         (error) => error.code === 'INVALID_INPUT',
       )
-      const result = service.list(f.actor, { category: 'Missing', warehouseId: f.warehouse })
+      const result = await service.list(f.actor, { category: 'Missing', warehouseId: f.warehouse })
       assert.deepEqual(result.items, [])
     } finally {
       f.db.close()

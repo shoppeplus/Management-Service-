@@ -25,16 +25,16 @@ export function createInventoryStockDocumentPosting(
     movement,
   } = helpers
 
-  return function postStockDocument(actor, action, input) {
+  return async function postStockDocument(actor, action, input) {
     const tenantId = actor.tenantId
     keys(input, ['id'])
-    const document = requireRecord('stock_documents', tenantId, input.id, 'Phiếu kho')
-    authorizePurchaseReceipt(actor, document)
+    const document = await requireRecord('stock_documents', tenantId, input.id, 'Phiếu kho')
+    await authorizePurchaseReceipt(actor, document)
     if (actor.role === 'receiver' && !['receipt', 'transfer'].includes(document.type))
       fail('FORBIDDEN', 'Nhân viên nhận hàng chỉ duyệt/ghi sổ phiếu nhập hoặc chuyển kho.', 403)
     if (action === 'document.approve') {
       if (document.status !== 'draft') fail('INVALID_TRANSITION', 'Chỉ phiếu nháp được duyệt.', 409)
-      run(
+      await run(
         "UPDATE stock_documents SET status='approved',approved_by=?,approved_at=? WHERE tenant_id=? AND id=?",
         actor.userId,
         now(),
@@ -50,7 +50,7 @@ export function createInventoryStockDocumentPosting(
           'Phiếu đã ghi sổ không được hủy. Hãy lập phiếu đảo/điều chỉnh có lý do.',
           409,
         )
-      run(
+      await run(
         "UPDATE stock_documents SET status='cancelled' WHERE tenant_id=? AND id=?",
         tenantId,
         document.id,
@@ -63,22 +63,22 @@ export function createInventoryStockDocumentPosting(
       fail('INVALID_TRANSITION', 'Chỉ nhận phiếu chuyển kho đang vận chuyển.', 409)
     if (!receiving && document.status !== 'approved')
       fail('INVALID_TRANSITION', 'Phiếu phải được duyệt trước khi ghi sổ.', 409)
-    warehouse(actor, document.warehouse_id)
-    if (document.target_warehouse_id) warehouse(actor, document.target_warehouse_id)
-    const lines = all(
+    await warehouse(actor, document.warehouse_id)
+    if (document.target_warehouse_id) await warehouse(actor, document.target_warehouse_id)
+    const lines = await all(
       'SELECT * FROM stock_document_lines WHERE tenant_id=? AND document_id=? ORDER BY id',
       tenantId,
       document.id,
     )
     const postedAt = now()
     for (const line of lines) {
-      const product = sku(actor, line.sku_id)
-      const purchaseOrderId = applyPurchaseReceipt(actor, document, line)
-      consumeReservations(actor, document, line)
+      const product = await sku(actor, line.sku_id)
+      const purchaseOrderId = await applyPurchaseReceipt(actor, document, line)
+      await consumeReservations(actor, document, line)
       const returningValue = document.return_to_stock
-        ? returnValuation(actor, product, line, document)
+        ? await returnValuation(actor, product, line, document)
         : null
-      serialMovement(actor, product, line, document, receiving, postedAt)
+      await serialMovement(actor, product, line, document, receiving, postedAt)
       const quantity =
         receiving || document.type === 'receipt'
           ? Math.abs(line.quantity)
@@ -92,7 +92,7 @@ export function createInventoryStockDocumentPosting(
           : quantity > 0
             ? multiply(line.quantity, line.unit_cost)
             : undefined)
-      const movementResult = movement(actor, {
+      const movementResult = await movement(actor, {
         warehouseId: receiving ? document.target_warehouse_id : document.warehouse_id,
         locationId: receiving ? line.target_location_id : line.location_id,
         skuId: line.sku_id,
@@ -106,7 +106,7 @@ export function createInventoryStockDocumentPosting(
         incomingValue,
         createdAt: postedAt,
       })
-      stockLots(actor, {
+      await stockLots(actor, {
         ledgerId: movementResult.ledgerId,
         product,
         line,
@@ -114,21 +114,23 @@ export function createInventoryStockDocumentPosting(
         quantity,
         postedAt,
       })
-      recordSerialIssue(actor, product, line, document, movementResult.value, postedAt)
+      await recordSerialIssue(actor, product, line, document, movementResult.value, postedAt)
       if (!receiving)
-        run(
+        await run(
           'UPDATE stock_document_lines SET inventory_value=? WHERE tenant_id=? AND id=?',
           movementResult.value,
           tenantId,
           line.id,
         )
       if (purchaseOrderId) {
-        const outstanding = get(
-          'SELECT COALESCE(SUM(quantity-received_quantity),0) AS quantity FROM purchase_order_lines WHERE tenant_id=? AND purchase_order_id=?',
-          tenantId,
-          purchaseOrderId,
+        const outstanding = (
+          await get(
+            'SELECT COALESCE(SUM(quantity-received_quantity),0) AS quantity FROM purchase_order_lines WHERE tenant_id=? AND purchase_order_id=?',
+            tenantId,
+            purchaseOrderId,
+          )
         ).quantity
-        run(
+        await run(
           'UPDATE purchase_orders SET status=?,completed_at=? WHERE tenant_id=? AND id=?',
           outstanding ? 'partial' : 'received',
           outstanding ? null : postedAt,
@@ -138,14 +140,14 @@ export function createInventoryStockDocumentPosting(
       }
     }
     if (receiving)
-      run(
+      await run(
         "UPDATE stock_documents SET status='received',received_at=? WHERE tenant_id=? AND id=?",
         postedAt,
         tenantId,
         document.id,
       )
     else
-      run(
+      await run(
         'UPDATE stock_documents SET status=?,posted_by=?,posted_at=? WHERE tenant_id=? AND id=?',
         document.type === 'transfer' ? 'in_transit' : 'posted',
         actor.userId,

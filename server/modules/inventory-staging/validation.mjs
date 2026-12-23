@@ -1,5 +1,7 @@
+import { hasAdminCapabilityAsync } from '../../access-control.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
 import { categoryAliases, normalizeCategory } from '../../lib/category-scope.mjs'
-import { productVisibility } from '../../lib/product-visibility.mjs'
+import { productVisibilityAsync } from '../../lib/product-visibility.mjs'
 import { DomainError } from '../../database.mjs'
 
 const aliases = (row) => categoryAliases(row)
@@ -19,29 +21,37 @@ function categoryMatches(row, categories) {
   )
 }
 
-export function validateBatchRows(db, actor, repository, batch) {
-  const warehouse = repository.warehouse(batch.warehouseId)
+export async function validateBatchRows(db, actor, repository, batch) {
+  const asyncDb = createAsyncDatabase(db)
+  const warehouse = await repository.warehouse(batch.warehouseId)
   if (!warehouse)
     throw new DomainError(422, 'WAREHOUSE_INVALID', 'Kho không tồn tại hoặc đã ngừng hoạt động.')
-  const categories = repository.categories()
-  const visible = productVisibility(db, actor).visible
+  const [categories, visibility] = await Promise.all([
+    repository.categories(),
+    productVisibilityAsync(asyncDb, actor),
+  ])
+  const { visible } = visibility
   const seen = new Set()
   const seenMarketplaceSkus = new Set()
   const stagedRows = []
   const errors = []
 
-  batch.rows.forEach((row, index) => {
+  for (let index = 0; index < batch.rows.length; index += 1) {
+    const row = batch.rows[index]
     const rowNumber = index + 2
     const sku = row.sku.toUpperCase()
     const normalizedSku = sku.toLocaleLowerCase()
-    const existing = repository.sku(sku)
+    const existing = await repository.sku(sku)
     const warnings = []
     if (row.marketplaceSkus?.length) {
-      if (batch.importMode !== 'opening_stock' || !['owner', 'admin'].includes(actor.role))
+      if (
+        batch.importMode !== 'opening_stock' ||
+        !(await hasAdminCapabilityAsync(asyncDb, actor, 'catalog.manage'))
+      )
         errors.push(`Dòng ${rowNumber}: chỉ quản trị viên được liên kết SKU TikTok Shop.`)
       for (const reference of row.marketplaceSkus) {
         const key = `${reference.shopId}:${reference.productId}:${reference.externalSkuId}`
-        const remote = db
+        const remote = await asyncDb
           .prepare(
             `SELECT seller_sku,internal_sku_id FROM tiktokshop_catalog_skus
              WHERE tenant_id=? AND shop_id=? AND product_id=? AND external_sku_id=?`,
@@ -74,7 +84,7 @@ export function validateBatchRows(db, actor, repository, batch) {
       errors.push(`Dòng ${rowNumber}: SKU không tồn tại hoặc nằm ngoài phạm vi được cấp.`)
     }
     if (batch.importMode === 'reconcile_stock' && existing?.serial_tracked) {
-      const current = repository.balances(batch.warehouseId, existing.id)
+      const current = await repository.balances(batch.warehouseId, existing.id)
       if (row.quantity !== current)
         errors.push(`Dòng ${rowNumber}: SKU theo dõi serial cần kiểm kê serial riêng.`)
     }
@@ -85,7 +95,7 @@ export function validateBatchRows(db, actor, repository, batch) {
       warnings.push('Giá bán thấp hơn giá vốn.')
     if (row.quantity > row.maxStock) warnings.push('Số lượng vượt tồn tối đa.')
     if (batch.importMode === 'reconcile_stock' && existing) {
-      const current = repository.balances(batch.warehouseId, existing.id)
+      const current = await repository.balances(batch.warehouseId, existing.id)
       if (Math.abs(row.quantity - current) > Math.max(1, row.maxStock))
         warnings.push('Độ lệch kiểm kê vượt ngưỡng tồn tối đa.')
     }
@@ -96,7 +106,7 @@ export function validateBatchRows(db, actor, repository, batch) {
       severity: warnings.length ? 'warning' : 'valid',
       warnings,
     })
-  })
+  }
 
   if (errors.length)
     throw new DomainError(422, 'IMPORT_ROWS_INVALID', errors.slice(0, 20).join(' '))

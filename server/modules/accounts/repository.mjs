@@ -1,7 +1,10 @@
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
+
 export function createAccountsRepository(db) {
-  const get = (sql, ...values) => db.prepare(sql).get(...values)
-  const all = (sql, ...values) => db.prepare(sql).all(...values)
-  const run = (sql, ...values) => db.prepare(sql).run(...values)
+  const asyncDb = createAsyncDatabase(db)
+  const get = (sql, ...values) => asyncDb.prepare(sql).get(...values)
+  const all = (sql, ...values) => asyncDb.prepare(sql).all(...values)
+  const run = (sql, ...values) => asyncDb.prepare(sql).run(...values)
 
   return {
     findIdentity(userId, tenantId) {
@@ -14,8 +17,8 @@ export function createAccountsRepository(db) {
         tenantId,
       )
     },
-    hasEmail(email) {
-      return Boolean(get('SELECT user_id FROM account_credentials WHERE email=?', email))
+    async hasEmail(email) {
+      return Boolean(await get('SELECT user_id FROM account_credentials WHERE email=?', email))
     },
     insertAudit({ id, tenantId, actorId, action, entityId, detailsJson, createdAt }) {
       return run(

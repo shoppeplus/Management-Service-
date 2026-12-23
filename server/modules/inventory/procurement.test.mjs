@@ -3,13 +3,15 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, fixture, errorCode } from './test-fixture.mjs'
 
-test('purchase orders freeze supplier costs, receive partially through linked drafts, and close only on posted quantities', (t) => {
-  const f = fixture(t)
-  const supplier = f.command('supplier.create', { code: 'LUMI-DIST', name: 'Nhà phân phối Lumi' })
-    .result.id
-  const secondSku = f.command('sku.create', { sku: 'LUMI-SENSOR', name: 'Cảm biến chuyển động' })
-    .result.id
-  const created = f.command('purchaseOrder.create', {
+test('purchase orders freeze supplier costs, receive partially through linked drafts, and close only on posted quantities', async (t) => {
+  const f = await fixture(t)
+  const supplier = (
+    await f.command('supplier.create', { code: 'LUMI-DIST', name: 'Nhà phân phối Lumi' })
+  ).result.id
+  const secondSku = (
+    await f.command('sku.create', { sku: 'LUMI-SENSOR', name: 'Cảm biến chuyển động' })
+  ).result.id
+  const created = await f.command('purchaseOrder.create', {
     warehouseId: f.warehouse,
     supplierId: supplier,
     reference: 'SUPPLIER-PO-445',
@@ -30,7 +32,7 @@ test('purchase orders freeze supplier costs, receive partially through linked dr
       [3, 0, 3],
     ],
   )
-  const approved = f.command('purchaseOrder.approve', { id: orderId })
+  const approved = await f.command('purchaseOrder.approve', { id: orderId })
   assert.equal(approved.purchaseOrders.find((item) => item.id === orderId).status, 'approved')
   assert.equal(approved.metrics.onHand, 0)
   assert.equal(
@@ -43,8 +45,8 @@ test('purchase orders freeze supplier costs, receive partially through linked dr
     lines: [{ purchaseOrderLineId: firstLine.id, quantity: 2 }],
   }
   const receiveKey = randomUUID()
-  const staged = f.command('purchaseOrder.receive', receivingInput, receiveKey)
-  const replay = f.command('purchaseOrder.receive', receivingInput, receiveKey)
+  const staged = await f.command('purchaseOrder.receive', receivingInput, receiveKey)
+  const replay = await f.command('purchaseOrder.receive', receivingInput, receiveKey)
   assert.equal(replay.result.id, staged.result.id)
   assert.equal(
     replay.documents.filter((document) => document.purchaseOrderId === orderId).length,
@@ -60,8 +62,8 @@ test('purchase orders freeze supplier costs, receive partially through linked dr
     staged.purchaseOrders.find((item) => item.id === orderId).lines[0].pendingReceiptQuantity,
     2,
   )
-  f.command('document.approve', { id: receipt.id })
-  const firstPosted = f.command('document.post', { id: receipt.id })
+  await f.command('document.approve', { id: receipt.id })
+  const firstPosted = await f.command('document.post', { id: receipt.id })
   assert.equal(firstPosted.purchaseOrders.find((item) => item.id === orderId).status, 'partial')
   assert.equal(
     firstPosted.purchaseOrders.find((item) => item.id === orderId).lines[0].receivedQuantity,
@@ -72,7 +74,7 @@ test('purchase orders freeze supplier costs, receive partially through linked dr
     240000,
   )
   const partialLine = firstPosted.purchaseOrders.find((item) => item.id === orderId).lines[0]
-  const lastReceipt = f.command('purchaseOrder.receive', {
+  const lastReceipt = await f.command('purchaseOrder.receive', {
     id: orderId,
     lines: [
       { purchaseOrderLineId: partialLine.id, quantity: 3 },
@@ -83,8 +85,8 @@ test('purchase orders freeze supplier costs, receive partially through linked dr
       },
     ],
   })
-  f.command('document.approve', { id: lastReceipt.result.id })
-  const completed = f.command('document.post', { id: lastReceipt.result.id })
+  await f.command('document.approve', { id: lastReceipt.result.id })
+  const completed = await f.command('document.post', { id: lastReceipt.result.id })
   const finalOrder = completed.purchaseOrders.find((item) => item.id === orderId)
   assert.equal(finalOrder.status, 'received')
   assert.equal(finalOrder.lines[0].receivedQuantity, 5)
@@ -93,7 +95,7 @@ test('purchase orders freeze supplier costs, receive partially through linked dr
   assert.deepEqual(finalOrder.receiptDocumentIds.sort(), [receipt.id, lastReceipt.result.id].sort())
   assert.equal(completed.balances.find((balance) => balance.skuId === f.sku).onHand, 5)
   assert.equal(completed.balances.find((balance) => balance.skuId === f.sku).inventoryValue, 600000)
-  assert.throws(
+  await assert.rejects(
     () =>
       f.command('purchaseOrder.receive', {
         id: orderId,
@@ -103,20 +105,24 @@ test('purchase orders freeze supplier costs, receive partially through linked dr
   )
 })
 
-test('purchase receipts persist supplier warranty expiration on the received lot', (t) => {
-  const f = fixture(t)
-  const supplier = f.command('supplier.create', {
-    code: 'WARRANTY-VENDOR',
-    name: 'Nhà cung cấp bảo hành',
-  }).result.id
-  const orderId = f.command('purchaseOrder.create', {
-    warehouseId: f.warehouse,
-    supplierId: supplier,
-    lines: [{ skuId: f.sku, quantity: 2, unitCost: 100 }],
-  }).result.id
-  const approved = f.command('purchaseOrder.approve', { id: orderId })
+test('purchase receipts persist supplier warranty expiration on the received lot', async (t) => {
+  const f = await fixture(t)
+  const supplier = (
+    await f.command('supplier.create', {
+      code: 'WARRANTY-VENDOR',
+      name: 'Nhà cung cấp bảo hành',
+    })
+  ).result.id
+  const orderId = (
+    await f.command('purchaseOrder.create', {
+      warehouseId: f.warehouse,
+      supplierId: supplier,
+      lines: [{ skuId: f.sku, quantity: 2, unitCost: 100 }],
+    })
+  ).result.id
+  const approved = await f.command('purchaseOrder.approve', { id: orderId })
   const line = approved.purchaseOrders.find((order) => order.id === orderId).lines[0]
-  const receipt = f.command('purchaseOrder.receive', {
+  const receipt = await f.command('purchaseOrder.receive', {
     id: orderId,
     lines: [
       {
@@ -126,8 +132,8 @@ test('purchase receipts persist supplier warranty expiration on the received lot
       },
     ],
   })
-  f.command('document.approve', { id: receipt.result.id })
-  f.command('document.post', { id: receipt.result.id })
+  await f.command('document.approve', { id: receipt.result.id })
+  await f.command('document.post', { id: receipt.result.id })
   assert.equal(
     f.db
       .prepare('SELECT supplier_warranty_ends_at FROM stock_lots WHERE tenant_id=? AND sku_id=?')
@@ -136,27 +142,31 @@ test('purchase receipts persist supplier warranty expiration on the received lot
   )
 })
 
-test('purchase receipt drafts reserve cumulative outstanding quantity and multiline posting failure rolls back', (t) => {
-  const f = fixture(t)
-  const supplier = f.command('supplier.create', { code: 'VENDOR-2', name: 'Nhà cung cấp số hai' })
-    .result.id
-  const secondSku = f.command('sku.create', { sku: 'LUMI-SECOND', name: 'Sản phẩm thứ hai' }).result
-    .id
-  const orderId = f.command('purchaseOrder.create', {
-    warehouseId: f.warehouse,
-    supplierId: supplier,
-    lines: [
-      { skuId: f.sku, quantity: 5, unitCost: 100 },
-      { skuId: secondSku, quantity: 5, unitCost: 200 },
-    ],
-  }).result.id
-  const approved = f.command('purchaseOrder.approve', { id: orderId })
+test('purchase receipt drafts reserve cumulative outstanding quantity and multiline posting failure rolls back', async (t) => {
+  const f = await fixture(t)
+  const supplier = (
+    await f.command('supplier.create', { code: 'VENDOR-2', name: 'Nhà cung cấp số hai' })
+  ).result.id
+  const secondSku = (
+    await f.command('sku.create', { sku: 'LUMI-SECOND', name: 'Sản phẩm thứ hai' })
+  ).result.id
+  const orderId = (
+    await f.command('purchaseOrder.create', {
+      warehouseId: f.warehouse,
+      supplierId: supplier,
+      lines: [
+        { skuId: f.sku, quantity: 5, unitCost: 100 },
+        { skuId: secondSku, quantity: 5, unitCost: 200 },
+      ],
+    })
+  ).result.id
+  const approved = await f.command('purchaseOrder.approve', { id: orderId })
   const lines = approved.purchaseOrders.find((item) => item.id === orderId).lines
-  const first = f.command('purchaseOrder.receive', {
+  const first = await f.command('purchaseOrder.receive', {
     id: orderId,
     lines: [{ purchaseOrderLineId: lines[0].id, quantity: 4 }],
   })
-  assert.throws(
+  await assert.rejects(
     () =>
       f.command('purchaseOrder.receive', {
         id: orderId,
@@ -164,29 +174,29 @@ test('purchase receipt drafts reserve cumulative outstanding quantity and multil
       }),
     errorCode('PURCHASE_OVER_RECEIPT'),
   )
-  f.command('document.approve', { id: first.result.id })
-  assert.throws(
+  await f.command('document.approve', { id: first.result.id })
+  await assert.rejects(
     () => f.command('purchaseOrder.cancel', { id: orderId }),
     errorCode('PURCHASE_RECEIPT_PENDING'),
   )
-  f.command('document.cancel', { id: first.result.id })
-  const staged = f.command('purchaseOrder.receive', {
+  await f.command('document.cancel', { id: first.result.id })
+  const staged = await f.command('purchaseOrder.receive', {
     id: orderId,
     lines: [
       { purchaseOrderLineId: lines[0].id, quantity: 2 },
       { purchaseOrderLineId: lines[1].id, quantity: 2 },
     ],
   })
-  f.command('document.approve', { id: staged.result.id })
+  await f.command('document.approve', { id: staged.result.id })
   f.db
     .prepare('UPDATE purchase_order_lines SET quantity=1 WHERE tenant_id=? AND id=?')
     .run(f.actor.tenantId, lines[1].id)
-  const before = f.inventory.snapshot(f.actor)
-  assert.throws(
+  const before = await f.inventory.snapshot(f.actor)
+  await assert.rejects(
     () => f.command('document.post', { id: staged.result.id }),
     errorCode('PURCHASE_OVER_RECEIPT'),
   )
-  const after = f.inventory.snapshot(f.actor)
+  const after = await f.inventory.snapshot(f.actor)
   assert.deepEqual(after.balances, before.balances)
   assert.deepEqual(after.ledger, before.ledger)
   assert.equal(
@@ -200,28 +210,32 @@ test('purchase receipt drafts reserve cumulative outstanding quantity and multil
   assert.equal(after.metrics.onHand, 0)
 })
 
-test('purchase order tenant, supplier, and role boundaries are revalidated server side', (t) => {
-  const f = fixture(t)
-  const supplier = f.command('supplier.create', {
-    code: 'LOCAL-VENDOR',
-    name: 'Nhà cung cấp địa phương',
-  }).result.id
-  const orderId = f.command('purchaseOrder.create', {
-    warehouseId: f.warehouse,
-    supplierId: supplier,
-    lines: [{ skuId: f.sku, quantity: 2, unitCost: 50 }],
-  }).result.id
+test('purchase order tenant, supplier, and role boundaries are revalidated server side', async (t) => {
+  const f = await fixture(t)
+  const supplier = (
+    await f.command('supplier.create', {
+      code: 'LOCAL-VENDOR',
+      name: 'Nhà cung cấp địa phương',
+    })
+  ).result.id
+  const orderId = (
+    await f.command('purchaseOrder.create', {
+      warehouseId: f.warehouse,
+      supplierId: supplier,
+      lines: [{ skuId: f.sku, quantity: 2, unitCost: 50 }],
+    })
+  ).result.id
   const foreignOwner = { tenantId: 'tenant-b', userId: 'tenant-b-owner', role: 'owner' }
-  assert.throws(
+  await assert.rejects(
     () => f.command('purchaseOrder.approve', { id: orderId }, randomUUID(), foreignOwner),
     errorCode('NOT_FOUND'),
   )
-  f.command('supplier.update', { id: supplier, active: false })
-  assert.throws(
+  await f.command('supplier.update', { id: supplier, active: false })
+  await assert.rejects(
     () => f.command('purchaseOrder.approve', { id: orderId }),
     errorCode('SUPPLIER_INACTIVE'),
   )
-  assert.throws(
+  await assert.rejects(
     () =>
       f.command('purchaseOrder.create', {
         warehouseId: f.warehouse,
@@ -231,7 +245,7 @@ test('purchase order tenant, supplier, and role boundaries are revalidated serve
     errorCode('NOT_FOUND'),
   )
   const receiver = { tenantId: 'tenant-a', userId: 'tenant-a-receiver', role: 'receiver' }
-  assert.throws(
+  await assert.rejects(
     () =>
       f.command(
         'purchaseOrder.create',
@@ -247,8 +261,8 @@ test('purchase order tenant, supplier, and role boundaries are revalidated serve
   )
 })
 
-test('restock requests flow from staff through manager proposal and accountant approval to manager receipt', (t) => {
-  const f = fixture(t)
+test('restock requests flow from staff through manager proposal and accountant approval to manager receipt', async (t) => {
+  const f = await fixture(t)
   const staff = { tenantId: 'tenant-a', userId: 'tenant-a-staff', role: 'staff' }
   const manager = { tenantId: 'tenant-a', userId: 'tenant-a-manager', role: 'manager' }
   const accountant = {
@@ -256,11 +270,13 @@ test('restock requests flow from staff through manager proposal and accountant a
     userId: 'tenant-a-accountant',
     role: 'accountant',
   }
-  const supplier = f.command('supplier.create', {
-    code: 'RESTOCK-VENDOR',
-    name: 'Nhà cung cấp bổ sung',
-  }).result.id
-  const request = f.command(
+  const supplier = (
+    await f.command('supplier.create', {
+      code: 'RESTOCK-VENDOR',
+      name: 'Nhà cung cấp bổ sung',
+    })
+  ).result.id
+  const request = await f.command(
     'purchaseRequest.create',
     {
       warehouseId: f.warehouse,
@@ -273,16 +289,16 @@ test('restock requests flow from staff through manager proposal and accountant a
   const requestId = request.result.id
   assert.equal(request.purchaseRequests.find((item) => item.id === requestId).status, 'open')
   assert.equal(
-    f.inventory.snapshot(staff).purchaseRequests.some((item) => item.id === requestId),
+    (await f.inventory.snapshot(staff)).purchaseRequests.some((item) => item.id === requestId),
     true,
   )
-  assert.equal(f.inventory.snapshot(staff).purchaseOrders.length, 0)
+  assert.equal((await f.inventory.snapshot(staff)).purchaseOrders.length, 0)
   assert.equal(
-    f.inventory.snapshot(manager).purchaseRequests.some((item) => item.id === requestId),
+    (await f.inventory.snapshot(manager)).purchaseRequests.some((item) => item.id === requestId),
     true,
   )
-  assert.equal(f.inventory.snapshot(accountant).purchaseRequests.length, 0)
-  assert.throws(
+  assert.equal((await f.inventory.snapshot(accountant)).purchaseRequests.length, 0)
+  await assert.rejects(
     () =>
       f.command(
         'purchaseOrder.create',
@@ -296,7 +312,7 @@ test('restock requests flow from staff through manager proposal and accountant a
       ),
     errorCode('FORBIDDEN'),
   )
-  assert.throws(
+  await assert.rejects(
     () =>
       f.command(
         'purchaseOrder.create',
@@ -311,7 +327,7 @@ test('restock requests flow from staff through manager proposal and accountant a
       ),
     errorCode('REQUEST_LINES_INCOMPLETE'),
   )
-  const proposal = f.command(
+  const proposal = await f.command(
     'purchaseOrder.create',
     {
       warehouseId: f.warehouse,
@@ -325,22 +341,29 @@ test('restock requests flow from staff through manager proposal and accountant a
   const orderId = proposal.result.id
   assert.equal(proposal.purchaseRequests.find((item) => item.id === requestId).status, 'proposed')
   assert.equal(
-    f.inventory.snapshot(staff).purchaseRequests.find((item) => item.id === requestId).status,
+    (await f.inventory.snapshot(staff)).purchaseRequests.find((item) => item.id === requestId)
+      .status,
     'proposed',
   )
-  assert.throws(
+  await assert.rejects(
     () => f.command('purchaseOrder.approve', { id: orderId }, randomUUID(), manager),
     errorCode('FORBIDDEN'),
   )
-  const approved = f.command('purchaseOrder.approve', { id: orderId }, randomUUID(), accountant)
+  const approved = await f.command(
+    'purchaseOrder.approve',
+    { id: orderId },
+    randomUUID(),
+    accountant,
+  )
   assert.equal(approved.purchaseOrders.find((item) => item.id === orderId).status, 'approved')
   assert.equal(approved.purchaseRequests.length, 0)
   assert.equal(
-    f.inventory.snapshot(manager).purchaseRequests.find((item) => item.id === requestId).status,
+    (await f.inventory.snapshot(manager)).purchaseRequests.find((item) => item.id === requestId)
+      .status,
     'approved',
   )
   const approvedLine = approved.purchaseOrders.find((item) => item.id === orderId).lines[0]
-  const receipt = f.command(
+  const receipt = await f.command(
     'purchaseOrder.receive',
     {
       id: orderId,
@@ -352,13 +375,13 @@ test('restock requests flow from staff through manager proposal and accountant a
   assert.equal(receipt.documents.find((item) => item.id === receipt.result.id).status, 'draft')
   assert.equal(receipt.metrics.onHand, 0)
   const receiptApprover = { tenantId: 'tenant-a', userId: 'tenant-a-approver', role: 'approver' }
-  assert.throws(
+  await assert.rejects(
     () => f.command('document.approve', { id: receipt.result.id }, randomUUID(), receiptApprover),
     errorCode('FORBIDDEN'),
   )
-  f.command('document.approve', { id: receipt.result.id }, randomUUID(), manager)
-  const posted = f.command('document.post', { id: receipt.result.id }, randomUUID(), manager)
+  await f.command('document.approve', { id: receipt.result.id }, randomUUID(), manager)
+  const posted = await f.command('document.post', { id: receipt.result.id }, randomUUID(), manager)
   assert.equal(posted.metrics.onHand, 0)
-  assert.equal(f.inventory.snapshot(f.actor).metrics.onHand, 4)
+  assert.equal((await f.inventory.snapshot(f.actor)).metrics.onHand, 4)
   assert.equal(posted.purchaseRequests.find((item) => item.id === requestId).status, 'received')
 })

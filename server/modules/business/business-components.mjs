@@ -18,6 +18,8 @@ import { createClassificationCommands } from './classification-commands.mjs'
 import { createConnectionCommands } from './connection-commands.mjs'
 export function createBusinessComponents(db, { inventory, now = () => new Date() } = {}) {
   const {
+    asyncDb,
+    runTransaction,
     get,
     stamp,
     all,
@@ -29,9 +31,7 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
     ticketIsInScope,
     newId,
     run,
-    audit,
     hasAiInboxClaims,
-    insertInboxMessage,
     customerIsInScope,
     canAssignToUser,
     requireAnyPermission,
@@ -46,7 +46,13 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
     customerById,
   } = createCustomerModel({ get, stamp })
   const { requireConversationScope, agentExists, teamExists, requireProductScope } =
-    createScopeLookups({ db, get, getCategoryScope, isProductInScope, conversationIsInScope })
+    createScopeLookups({
+      asyncDb,
+      get,
+      getCategoryScope,
+      isProductInScope,
+      conversationIsInScope,
+    })
   const { inboxSnapshot, inboxCursor } = createInboxSnapshot({
     requirePermission,
     getCategoryScope,
@@ -58,7 +64,7 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
     customerView,
   })
   const { operationsSnapshot } = createOperationsSnapshot({
-    db,
+    asyncDb,
     requirePermission,
     getCategoryScope,
     stamp,
@@ -83,49 +89,39 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
     requirePermission,
     newId,
     stamp,
-    run,
-    audit,
-    get,
     customerInput,
     assertCustomerUnique,
     customerView,
     customerById,
-    db,
+    runTransaction,
   })
   const { updateConversation } = createConversationCommands({
     requirePermission,
     get,
-    run,
     stamp,
-    audit,
     requireConversationScope,
     agentExists,
     teamExists,
-    db,
+    runTransaction,
     inboxSnapshot,
   })
   const { sendMessage } = createMessageCommands({
     get,
     requirePermission,
     hasAiInboxClaims,
-    run,
     stamp,
     newId,
-    insertInboxMessage,
-    audit,
     requireConversationScope,
-    db,
+    runTransaction,
     inboxSnapshot,
   })
   const { importTikTokShopMessages } = createTiktokImport({
     requirePermission,
     get,
     stamp,
-    run,
     newId,
-    insertInboxMessage,
-    audit,
-    db,
+    asyncDb,
+    runTransaction,
   })
   const {
     sendAiMessage,
@@ -139,10 +135,8 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
     run,
     stamp,
     newId,
-    insertInboxMessage,
-    audit,
     requireConversationScope,
-    db,
+    runTransaction,
     inboxSnapshot,
     sendMessage,
   })
@@ -152,27 +146,23 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
     getCategoryScope,
     customerIsInScope,
     canAssignToUser,
-    run,
     stamp,
-    audit,
     newId,
     customerById,
     agentExists,
-    db,
+    runTransaction,
     operationsSnapshot,
   })
   const { createOrder } = createOrderCreate({
     requirePermission,
     get,
     getCategoryScope,
-    run,
     stamp,
-    audit,
     customerById,
     requireConversationScope,
     requireProductScope,
     operationsSnapshot,
-    db,
+    runTransaction,
     inventory,
   })
   const { requireOrder, requireTicketScope } = createOrderAccess({
@@ -186,14 +176,10 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
   const { changeOrderStatus, changePaymentStatus, createShipment, advanceShipment } =
     createOrderFulfillment({
       requirePermission,
-      run,
       stamp,
-      audit,
       newId,
-      get,
-      all,
       requireOrder,
-      db,
+      runTransaction,
       inventory,
       operationsSnapshot,
     })
@@ -202,14 +188,12 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
     get,
     newId,
     stamp,
-    run,
-    audit,
     customerById,
     requireOrder,
     requireTicketScope,
     agentExists,
     now,
-    db,
+    runTransaction,
     operationsSnapshot,
   })
   const { updateCustomerPotential, updateNewCustomerWindowDays } = createClassificationCommands({
@@ -218,13 +202,12 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
     getCategoryScope,
     customerIsInScope,
     stamp,
-    run,
-    audit,
     requirePermission,
     customerById,
     tenantClassificationSettings,
     customerClassificationView,
-    db,
+    asyncDb,
+    runTransaction,
   })
   return createConnectionCommands({
     inboxSnapshot,
@@ -232,11 +215,6 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
     requirePermission,
     getCategoryScope,
     inferConversationCategory,
-    get,
-    newId,
-    stamp,
-    run,
-    audit,
     operationsSnapshot,
     teamOperationsSnapshot,
     createCustomer,
@@ -260,6 +238,5 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
     createTicket,
     updateTicket,
     addTicketComment,
-    db,
   })
 }

@@ -1,13 +1,11 @@
-import { replaceBundleComponents } from '../product-catalog/service.mjs'
-import { productVisibility } from '../../lib/product-visibility.mjs'
+import { replaceBundleComponentsAsync } from '../product-catalog/service.mjs'
+import { productVisibilityAsync } from '../../lib/product-visibility.mjs'
 import { checkSkuCategory, checkFulfillmentChange } from './sku-rules.mjs'
 import { parseSkuInput } from './schema.mjs'
 
-export function createInventoryMasterData(
-  helpers,
-  { db, execute, importCatalog, updatePresentation },
-) {
+export function createInventoryMasterData(helpers, { execute, importCatalog, updatePresentation }) {
   const {
+    asyncDb,
     fail,
     own,
     now,
@@ -25,20 +23,20 @@ export function createInventoryMasterData(
     configuration,
     audit,
   } = helpers
-  return function executeInventoryMasterData(actor, action, input) {
+  return async function executeInventoryMasterData(actor, action, input) {
     const tenantId = actor.tenantId
     if (action === 'sku.import')
-      return importCatalog(db, actor, input, (_actor, subAction, subInput) => {
+      return importCatalog(asyncDb, actor, input, async (_actor, subAction, subInput) => {
         const importActor = { ...actor, openingStockImport: true }
-        const subResult = execute(importActor, subAction, subInput)
-        audit(actor, subAction, subResult.id, subInput)
+        const subResult = await execute(importActor, subAction, subInput)
+        await audit(actor, subAction, subResult.id, subInput)
         return subResult
       })
     if (action === 'warehouse.create') {
       keys(input, ['code', 'name', 'address', 'active'])
       if (
-        !configuration(tenantId).multiWarehouseEnabled &&
-        get('SELECT 1 FROM warehouses WHERE tenant_id=?', tenantId)
+        !(await configuration(tenantId)).multiWarehouseEnabled &&
+        (await get('SELECT 1 FROM warehouses WHERE tenant_id=?', tenantId))
       )
         fail(
           'MULTI_WAREHOUSE_DISABLED',
@@ -46,7 +44,7 @@ export function createInventoryMasterData(
           409,
         )
       const entityId = id()
-      run(
+      await run(
         'INSERT INTO warehouses(id,tenant_id,code,name,address,active,created_at) VALUES (?,?,?,?,?,?,?)',
         entityId,
         tenantId,
@@ -56,7 +54,7 @@ export function createInventoryMasterData(
         own(input, 'active') ? bool(input.active, 'Hoạt động') : 1,
         now(),
       )
-      run(
+      await run(
         'INSERT INTO locations(id,tenant_id,warehouse_id,code,name,is_default) VALUES (?,?,?,?,?,1)',
         id(),
         tenantId,
@@ -68,28 +66,28 @@ export function createInventoryMasterData(
     }
     if (action === 'warehouse.update') {
       keys(input, ['id', 'code', 'name', 'address', 'active'])
-      const row = requireRecord('warehouses', tenantId, input.id, 'Kho')
+      const row = await requireRecord('warehouses', tenantId, input.id, 'Kho')
       const active = own(input, 'active') ? bool(input.active, 'Hoạt động') : row.active
       if (
         !active &&
-        (get(
+        ((await get(
           'SELECT 1 FROM balances WHERE tenant_id = ? AND warehouse_id = ? AND on_hand > 0',
           tenantId,
           row.id,
-        ) ||
-          get(
+        )) ||
+          (await get(
             "SELECT 1 FROM stock_documents WHERE tenant_id = ? AND (warehouse_id = ? OR target_warehouse_id = ?) AND status IN ('draft','approved','in_transit')",
             tenantId,
             row.id,
             row.id,
-          ))
+          )))
       )
         fail(
           'WAREHOUSE_IN_USE',
           'Kho còn tồn hoặc phiếu chưa hoàn tất; chưa thể ngừng hoạt động.',
           409,
         )
-      run(
+      await run(
         'UPDATE warehouses SET code = ?,name = ?,address = ?,active = ? WHERE tenant_id = ? AND id = ?',
         own(input, 'code') ? text(input.code, 'Mã kho', 1, 50).toUpperCase() : row.code,
         own(input, 'name') ? text(input.name, 'Tên kho', 1, 200) : row.name,
@@ -102,9 +100,9 @@ export function createInventoryMasterData(
     }
     if (action === 'location.create') {
       keys(input, ['warehouseId', 'code', 'name'])
-      warehouse(actor, input.warehouseId)
+      await warehouse(actor, input.warehouseId)
       const entityId = id()
-      run(
+      await run(
         'INSERT INTO locations(id,tenant_id,warehouse_id,code,name) VALUES (?,?,?,?,?)',
         entityId,
         tenantId,
@@ -117,7 +115,7 @@ export function createInventoryMasterData(
     if (action === 'supplier.create' || action === 'supplier.update') {
       keys(input, ['id', 'code', 'name', 'phone', 'email', 'address', 'active'])
       const row = action.endsWith('.update')
-        ? requireRecord('suppliers', tenantId, input.id, 'Nhà cung cấp')
+        ? await requireRecord('suppliers', tenantId, input.id, 'Nhà cung cấp')
         : { id: id(), code: '', name: '', phone: '', email: '', address: '', active: 1 }
       const next = { ...row }
       for (const field of ['code', 'name', 'phone', 'email', 'address'])
@@ -135,7 +133,7 @@ export function createInventoryMasterData(
         fail('INVALID_INPUT', 'Email nhà cung cấp không hợp lệ.')
       next.active = own(input, 'active') ? bool(input.active, 'Hoạt động') : row.active
       if (action.endsWith('.create'))
-        run(
+        await run(
           'INSERT INTO suppliers(id,tenant_id,code,name,phone,email,address,active) VALUES (?,?,?,?,?,?,?,?)',
           row.id,
           tenantId,
@@ -147,7 +145,7 @@ export function createInventoryMasterData(
           next.active,
         )
       else
-        run(
+        await run(
           'UPDATE suppliers SET code=?,name=?,phone=?,email=?,address=?,active=? WHERE tenant_id=? AND id=?',
           next.code,
           next.name,
@@ -163,7 +161,7 @@ export function createInventoryMasterData(
     if (action === 'sku.create' || action === 'sku.update') {
       input = parseSkuInput(input)
       const row = action.endsWith('.update')
-        ? requireRecord('inventory_skus', tenantId, input.id, 'SKU')
+        ? await requireRecord('inventory_skus', tenantId, input.id, 'SKU')
         : {
             id: id(),
             sku: '',
@@ -185,7 +183,8 @@ export function createInventoryMasterData(
             warranty_months: null,
             created_at: now(),
           }
-      const visibility = action === 'sku.update' ? productVisibility(db, actor) : null
+      const visibility =
+        action === 'sku.update' ? await productVisibilityAsync(asyncDb, actor) : null
       if (visibility && !visibility.visible(row))
         fail('NOT_FOUND', 'SKU không thuộc phạm vi được giao.', 404)
       const next = { ...row }
@@ -207,8 +206,8 @@ export function createInventoryMasterData(
           next.fulfillment_mode !== 'bundle' &&
           input.components?.length === 0
         )
-          replaceBundleComponents(db, actor, row.id, [])
-        checkFulfillmentChange(db, tenantId, row, next.fulfillment_mode)
+          await replaceBundleComponentsAsync(asyncDb, actor, row.id, [])
+        await checkFulfillmentChange(asyncDb, tenantId, row, next.fulfillment_mode)
       }
       next.sku = next.sku.toUpperCase()
       text(next.sku, 'SKU', 1, 50)
@@ -241,13 +240,13 @@ export function createInventoryMasterData(
       )
       if (own(input, 'active')) next.active = bool(input.active, 'Hoạt động')
       if (next.active && (own(input, 'category') || own(input, 'subCategory') || !row.active))
-        checkSkuCategory(db, tenantId, next)
+        await checkSkuCategory(asyncDb, tenantId, next)
       if (own(input, 'serialTracked'))
         next.serial_tracked = bool(input.serialTracked, 'Theo dõi serial')
       if (
         next.serial_tracked !== row.serial_tracked &&
-        (get('SELECT 1 FROM ledger WHERE tenant_id=? AND sku_id=?', tenantId, row.id) ||
-          get('SELECT 1 FROM serials WHERE tenant_id=? AND sku_id=?', tenantId, row.id))
+        ((await get('SELECT 1 FROM ledger WHERE tenant_id=? AND sku_id=?', tenantId, row.id)) ||
+          (await get('SELECT 1 FROM serials WHERE tenant_id=? AND sku_id=?', tenantId, row.id)))
       )
         fail('SKU_IN_USE', 'Không đổi chế độ serial khi SKU đã có giao dịch.', 409)
       const values = [
@@ -270,7 +269,7 @@ export function createInventoryMasterData(
         next.price_known,
       ]
       if (action.endsWith('.create'))
-        run(
+        await run(
           'INSERT INTO inventory_skus(product_id,sku,name,category,sub_category,fulfillment_mode,unit,serial_tracked,reorder_point,max_stock,lead_time_days,price,cost,active,metadata_json,warranty_months,price_known,id,tenant_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
           ...values,
           row.id,
@@ -278,38 +277,46 @@ export function createInventoryMasterData(
           row.created_at,
         )
       else
-        run(
+        await run(
           'UPDATE inventory_skus SET product_id=?,sku=?,name=?,category=?,sub_category=?,fulfillment_mode=?,unit=?,serial_tracked=?,reorder_point=?,max_stock=?,lead_time_days=?,price=?,cost=?,active=?,metadata_json=?,warranty_months=?,price_known=? WHERE tenant_id=? AND id=?',
           ...values,
           tenantId,
           row.id,
         )
       if (input.components && (next.fulfillment_mode === 'bundle' || input.components.length))
-        replaceBundleComponents(db, actor, row.id, input.components)
+        await replaceBundleComponentsAsync(asyncDb, actor, row.id, input.components)
       return { id: row.id }
     }
     if (action === 'config.update') {
       keys(input, ['config'])
       validateConfig(input.config)
       const existing = JSON.parse(
-        get('SELECT config_json FROM tenants WHERE id=?', tenantId).config_json,
+        (await get('SELECT config_json FROM tenants WHERE id=?', tenantId)).config_json,
       )
       const config = { ...existing, ...input.config }
       if (
         config.multiWarehouseEnabled === false &&
-        (get('SELECT COUNT(*) AS total FROM warehouses WHERE tenant_id=? AND active=1', tenantId)
-          .total > 1 ||
-          get(
+        ((
+          await get(
+            'SELECT COUNT(*) AS total FROM warehouses WHERE tenant_id=? AND active=1',
+            tenantId,
+          )
+        ).total > 1 ||
+          (await get(
             "SELECT 1 FROM stock_documents WHERE tenant_id=? AND type='transfer' AND status IN ('draft','approved','in_transit')",
             tenantId,
-          ))
+          )))
       )
         fail(
           'WAREHOUSES_IN_USE',
           'Cần còn một kho hoạt động và hoàn tất chuyển kho trước khi tắt nhiều kho.',
           409,
         )
-      run('UPDATE tenants SET config_json=? WHERE id=?', jsonObject(config, 'Cấu hình'), tenantId)
+      await run(
+        'UPDATE tenants SET config_json=? WHERE id=?',
+        jsonObject(config, 'Cấu hình'),
+        tenantId,
+      )
       return { id: tenantId }
     }
     return null

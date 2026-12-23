@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDatabase } from './database.mjs'
 import {
+  ADMIN_CAPABILITIES,
   DEFAULT_ROLE_PERMISSIONS,
   canAccessCategoryScope,
   canAccessUserScope,
   getUserDataScope,
+  hasAdminCapability,
   hierarchyTierForRole,
+  isAdminRole,
 } from './access-control.mjs'
 
 describe('Hierarchy RBAC, data scopes, and 021 schema constraints', () => {
@@ -212,5 +215,29 @@ describe('Hierarchy RBAC, data scopes, and 021 schema constraints', () => {
     expect(canAccessUserScope(f2Scope, 'member-1', 'member-2')).toBe(false)
     expect(canAccessCategoryScope(f2Scope, 'PHONES')).toBe(true)
     expect(canAccessCategoryScope(f2Scope, '')).toBe(false)
+  })
+
+  it('evaluates operational admin capabilities with user_permission_overrides support', () => {
+    expect(isAdminRole('owner')).toBe(true)
+    expect(isAdminRole('admin')).toBe(true)
+    expect(isAdminRole('manager')).toBe(false)
+
+    const adminActor = { tenantId: 'tenant-a', userId: 'admin-a', role: 'admin' }
+    const leaderActor = { tenantId: 'tenant-a', userId: 'leader-1', role: 'manager' }
+
+    for (const capability of ADMIN_CAPABILITIES) {
+      expect(hasAdminCapability(db, adminActor, capability)).toBe(true)
+      expect(hasAdminCapability(db, leaderActor, capability)).toBe(false)
+    }
+
+    db.prepare(
+      'INSERT INTO user_permission_overrides(tenant_id,user_id,permission,granted,updated_by,updated_at) VALUES(?,?,?,?,?,?)',
+    ).run('tenant-a', 'leader-1', 'integrations.manage', 1, 'owner-a', '2026-11-27T00:00:00.000Z')
+    db.prepare(
+      'INSERT INTO user_permission_overrides(tenant_id,user_id,permission,granted,updated_by,updated_at) VALUES(?,?,?,?,?,?)',
+    ).run('tenant-a', 'admin-a', 'integrations.manage', 0, 'owner-a', '2026-11-27T00:00:00.000Z')
+
+    expect(hasAdminCapability(db, leaderActor, 'integrations.manage')).toBe(true)
+    expect(hasAdminCapability(db, adminActor, 'integrations.manage')).toBe(false)
   })
 })

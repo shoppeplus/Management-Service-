@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { DomainError } from '../../database.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
 import { canViewInventoryCost } from '../../lib/product-visibility.mjs'
 import { buildExportDatasets } from './datasets.mjs'
 import { datasetKeys, parseExportQuery } from './schema.mjs'
@@ -47,8 +48,7 @@ const matchesSku = (sku, filters) =>
     normalize([sku.sku, sku.name, sku.category, sku.subCategory].join(' ')).includes(
       normalize(filters.search),
     ))
-const canReadDataset = (permissions, dataset, role) => {
-  if (['owner', 'admin'].includes(role)) return true
+const canReadDataset = (permissions, dataset) => {
   if (['stock_balances', 'sku_catalog'].includes(dataset)) return true
   const allowedPermissions = {
     stock_documents: ['document.', 'accounting.read'],
@@ -74,10 +74,11 @@ const exportDataset = (data, previewOnly) => {
 }
 
 export function createInventoryExportService(db, inventory) {
+  const asyncDb = createAsyncDatabase(db)
   return {
-    query(actor, input) {
+    async query(actor, input) {
       const payload = parseExportQuery(input)
-      const snapshot = inventory.snapshot(actor)
+      const snapshot = await inventory.snapshot(actor)
       if (
         payload.filters.warehouseId &&
         !snapshot.warehouses.some((row) => row.id === payload.filters.warehouseId)
@@ -86,8 +87,7 @@ export function createInventoryExportService(db, inventory) {
       if (
         payload.datasets.some(
           (dataset) =>
-            !datasetKeys.includes(dataset) ||
-            !canReadDataset(snapshot.permissions, dataset, snapshot.actor.role),
+            !datasetKeys.includes(dataset) || !canReadDataset(snapshot.permissions, dataset),
         )
       )
         fail(403, 'FORBIDDEN', 'Bạn không có quyền xuất một hoặc nhiều bảng đã chọn.')
@@ -116,13 +116,17 @@ export function createInventoryExportService(db, inventory) {
                 (totals.get(sku.id)?.available ?? 0) <= sku.reorderPoint) ||
               (filters.stockState === 'stale' && Boolean(totals.get(sku.id)?.stale))),
       )
-      const rawDatasets = buildExportDatasets(db, snapshot, filters, matchingSkus, payload.datasets)
+      const [rawDatasets, actorRow] = await Promise.all([
+        buildExportDatasets(asyncDb, snapshot, filters, matchingSkus, payload.datasets),
+        asyncDb
+          .prepare('SELECT name FROM users WHERE tenant_id=? AND id=?')
+          .get(snapshot.tenant.id, snapshot.actor.userId),
+      ])
       const datasets = Object.fromEntries(
         payload.datasets.map((dataset) => {
           let rows = rawDatasets[dataset]
           if (
             dataset === 'counts_and_reservations' &&
-            !['owner', 'admin'].includes(snapshot.actor.role) &&
             !snapshot.permissions.includes('accounting.read')
           )
             rows = rows.filter((row) =>
@@ -137,10 +141,7 @@ export function createInventoryExportService(db, inventory) {
         tenantName: snapshot.tenant.name,
         actor: {
           ...snapshot.actor,
-          name:
-            db
-              .prepare('SELECT name FROM users WHERE tenant_id=? AND id=?')
-              .get(snapshot.tenant.id, snapshot.actor.userId)?.name ?? snapshot.actor.userId,
+          name: actorRow?.name ?? snapshot.actor.userId,
         },
         generatedAt: new Date().toISOString(),
         canViewCost: canViewInventoryCost(snapshot.actor.role, snapshot.permissions),
@@ -151,17 +152,19 @@ export function createInventoryExportService(db, inventory) {
         const rowCounts = Object.fromEntries(
           Object.entries(safeResult.datasets).map(([key, value]) => [key, value.totalRows]),
         )
-        db.prepare(
-          'INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at) VALUES (?,?,?,?,?,?,?)',
-        ).run(
-          randomUUID(),
-          snapshot.tenant.id,
-          snapshot.actor.userId,
-          'inventory.export',
-          null,
-          JSON.stringify({ datasets: payload.datasets, filters, rowCounts }),
-          new Date().toISOString(),
-        )
+        await asyncDb
+          .prepare(
+            'INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at) VALUES (?,?,?,?,?,?,?)',
+          )
+          .run(
+            randomUUID(),
+            snapshot.tenant.id,
+            snapshot.actor.userId,
+            'inventory.export',
+            null,
+            JSON.stringify({ datasets: payload.datasets, filters, rowCounts }),
+            new Date().toISOString(),
+          )
       }
       return safeResult
     },

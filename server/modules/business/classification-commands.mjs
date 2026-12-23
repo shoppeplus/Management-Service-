@@ -1,4 +1,4 @@
-import { transaction } from '../../database.mjs'
+import { hasAdminCapabilityAsync } from '../../access-control.mjs'
 import {
   MAX_NEW_CUSTOMER_WINDOW_DAYS,
   MIN_NEW_CUSTOMER_WINDOW_DAYS,
@@ -11,33 +11,32 @@ export function createClassificationCommands({
   getCategoryScope,
   customerIsInScope,
   stamp,
-  run,
-  audit,
   requirePermission,
   customerById,
   tenantClassificationSettings,
   customerClassificationView,
-  db,
+  asyncDb,
+  runTransaction,
 }) {
-  const updateCustomerPotential = (actor, customerId, input) => {
-    requireAnyPermission(actor, ['inbox.message', 'crm.manage'])
+  const updateCustomerPotential = async (actor, customerId, input) => {
+    await requireAnyPermission(actor, ['inbox.message', 'crm.manage'])
     allowed(input, ['potentialStatus'])
     const potentialStatus = text(input.potentialStatus, 'Trạng thái tiềm năng', 1, 32)
     if (!['unrated', 'potential', 'non_potential'].includes(potentialStatus))
       fail(422, 'INVALID_INPUT', 'Trạng thái tiềm năng không hợp lệ.')
-    customerById(actor, customerId)
-    const profile = get(
+    await customerById(actor, customerId)
+    const profile = await get(
       'SELECT * FROM customer_profiles WHERE tenant_id=? AND customer_id=?',
       actor.tenantId,
       customerId,
     )
     if (!profile) fail(500, 'CUSTOMER_PROFILE_NOT_FOUND', 'Thiếu hồ sơ phân loại khách hàng.')
-    const scope = getCategoryScope(actor)
-    if (!customerIsInScope(actor, profile, scope))
+    const scope = await getCategoryScope(actor)
+    if (!(await customerIsInScope(actor, profile, scope)))
       fail(403, 'FORBIDDEN', 'Khách hàng nằm ngoài phạm vi được phân công.')
     const updatedAt = stamp()
-    transaction(db, () => {
-      run(
+    await runTransaction(async (tx) => {
+      await tx.run(
         `UPDATE customer_profiles
          SET potential_status=?,potential_updated_by=?,potential_updated_at=?,updated_at=?
          WHERE tenant_id=? AND customer_id=?`,
@@ -48,26 +47,25 @@ export function createClassificationCommands({
         actor.tenantId,
         customerId,
       )
-      audit(actor, 'customer.potential.updated', customerId, {
+      await tx.audit(actor, 'customer.potential.updated', customerId, {
         description: 'Cập nhật đánh giá tiềm năng khách hàng.',
         potentialStatus,
       })
-    })
-    const { newCustomerWindowDays } = tenantClassificationSettings(actor.tenantId)
-    return customerClassificationView(
+    }, actor.tenantId)
+    const [{ newCustomerWindowDays }, refreshedProfile] = await Promise.all([
+      tenantClassificationSettings(actor.tenantId),
       get(
         'SELECT first_inbound_at,potential_status,potential_updated_by,potential_updated_at FROM customer_profiles WHERE tenant_id=? AND customer_id=?',
         actor.tenantId,
         customerId,
       ),
-      newCustomerWindowDays,
-      updatedAt,
-    )
+    ])
+    return customerClassificationView(refreshedProfile, newCustomerWindowDays, updatedAt)
   }
-  const updateNewCustomerWindowDays = (actor, input) => {
-    if (!['owner', 'admin'].includes(actor?.role))
+  const updateNewCustomerWindowDays = async (actor, input) => {
+    if (!(await hasAdminCapabilityAsync(asyncDb, actor, 'settings.manage')))
       fail(403, 'FORBIDDEN', 'Chỉ F0 có thể thay đổi ngưỡng phân loại khách mới.')
-    requirePermission(actor, 'operations.read')
+    await requirePermission(actor, 'operations.read')
     allowed(input, ['newCustomerWindowDays'])
     const newCustomerWindowDays = integer(
       input.newCustomerWindowDays,
@@ -75,22 +73,22 @@ export function createClassificationCommands({
       MIN_NEW_CUSTOMER_WINDOW_DAYS,
       MAX_NEW_CUSTOMER_WINDOW_DAYS,
     )
-    const { config, newCustomerWindowDays: currentWindowDays } = tenantClassificationSettings(
+    const { config, newCustomerWindowDays: currentWindowDays } = await tenantClassificationSettings(
       actor.tenantId,
     )
     if (newCustomerWindowDays === currentWindowDays) return { newCustomerWindowDays }
     config.newCustomerWindowDays = newCustomerWindowDays
-    transaction(db, () => {
-      run(
+    await runTransaction(async (tx) => {
+      await tx.run(
         'UPDATE tenants SET config_json=? WHERE id=?',
         json(config, 'Cấu hình doanh nghiệp'),
         actor.tenantId,
       )
-      audit(actor, 'tenant.customer_classification_window.updated', actor.tenantId, {
+      await tx.audit(actor, 'tenant.customer_classification_window.updated', actor.tenantId, {
         description: 'Cập nhật ngưỡng phân loại khách hàng mới.',
         newCustomerWindowDays,
       })
-    })
+    }, actor.tenantId)
     return { newCustomerWindowDays }
   }
   return { updateCustomerPotential, updateNewCustomerWindowDays }

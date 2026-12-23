@@ -8,15 +8,18 @@ export function createTeamSnapshot({
   inboxSnapshot,
   customerView,
 }) {
-  const teamOperationsSnapshot = (actor) => {
-    requirePermission(actor, 'operations.read')
+  const teamOperationsSnapshot = async (actor) => {
+    await requirePermission(actor, 'operations.read')
     if (actor.role !== 'manager')
       fail(403, 'FORBIDDEN', 'Chỉ Leader được truy cập dữ liệu vận hành theo nhóm.')
-    const scope = getCategoryScope(actor)
+    const scope = await getCategoryScope(actor)
     if (scope.isTenantWide)
       fail(403, 'FORBIDDEN', 'Leader chỉ được truy cập dữ liệu trong phạm vi nhóm.')
-    const rawOperations = operationsSnapshot(actor)
-    const scopedInbox = inboxSnapshot(actor, null, scope, true)
+    const [rawOperations, scopedInbox, allCustomers] = await Promise.all([
+      operationsSnapshot(actor),
+      inboxSnapshot(actor, null, scope, true),
+      all('SELECT * FROM customers WHERE tenant_id=? ORDER BY name,id', actor.tenantId),
+    ])
     const visibleConversationIds = new Set(
       scopedInbox.conversations.map((conversation) => conversation.id),
     )
@@ -38,12 +41,11 @@ export function createTeamSnapshot({
       ...scopedInbox.customers.map((customer) => customer.id),
       ...operations.customerProfiles.map((profile) => profile.customerId),
     ])
-    const customers = all(
-      'SELECT * FROM customers WHERE tenant_id=? ORDER BY name,id',
-      actor.tenantId,
+    const customers = await Promise.all(
+      allCustomers
+        .filter((customer) => customerIds.has(customer.id))
+        .map((customer) => customerView(customer)),
     )
-      .filter((customer) => customerIds.has(customer.id))
-      .map((customer) => customerView(customer))
     const agentIds = new Set(scope.userIds)
     for (const conversation of scopedInbox.conversations)
       if (conversation.assigneeId) agentIds.add(conversation.assigneeId)
@@ -68,6 +70,7 @@ export function createTeamSnapshot({
         conversations: scopedInbox.conversations,
         agents: scopedInbox.agents.filter((agent) => agentIds.has(agent.id)),
         teams: scopedInbox.teams.filter((team) => teamIds.has(team.id)),
+        newCustomerWindowDays: scopedInbox.newCustomerWindowDays,
       },
       operations,
     }

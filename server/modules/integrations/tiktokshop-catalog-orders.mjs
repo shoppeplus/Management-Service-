@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { transaction } from '../../database.mjs'
-import { matchesProductScope, tenantProductCategories } from '../../lib/category-scope.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
+import { matchesProductScope, tenantProductCategoriesAsync } from '../../lib/category-scope.mjs'
 import {
   cleanClientKey,
   fail,
@@ -11,96 +11,97 @@ import {
 import { parseTikTokShopStock } from './tiktokshop-stock-parser.mjs'
 
 export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }) {
+  const asyncDb = createAsyncDatabase(db)
   const { requireAdmin, requireShopExists, shopCategories } = access
-  const listTikTokShopProducts = (actor, shopId) => {
-    requireAdmin(actor)
+  const listTikTokShopProducts = async (actor, shopId) => {
+    await requireAdmin(actor)
     const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
-    requireShopExists(actor.tenantId, cleanShopId)
-    const categories = tenantProductCategories(
-      db,
+    await requireShopExists(actor.tenantId, cleanShopId)
+    const categories = await tenantProductCategoriesAsync(
+      asyncDb,
       actor.tenantId,
-      shopCategories(actor.tenantId, cleanShopId),
+      await shopCategories(actor.tenantId, cleanShopId),
     )
+    const rows = await asyncDb
+      .prepare(
+        `SELECT s.id,s.sku,s.name,s.category,s.sub_category,s.active,s.price_known,
+          EXISTS(
+            SELECT 1 FROM tiktokshop_product_assignments a
+            WHERE a.tenant_id=s.tenant_id AND a.shop_id=? AND a.sku_id=s.id
+          ) AS assigned
+        FROM inventory_skus s
+        WHERE s.tenant_id=?
+        ORDER BY LOWER(s.category),LOWER(s.name),s.id`,
+      )
+      .all(cleanShopId, actor.tenantId)
     return {
       shopId: cleanShopId,
-      products: db
-        .prepare(
-          `SELECT s.id,s.sku,s.name,s.category,s.sub_category,s.active,s.price_known,
-            EXISTS(
-              SELECT 1 FROM tiktokshop_product_assignments a
-              WHERE a.tenant_id=s.tenant_id AND a.shop_id=? AND a.sku_id=s.id
-            ) AS assigned
-          FROM inventory_skus s
-          WHERE s.tenant_id=?
-          ORDER BY LOWER(s.category),LOWER(s.name),s.id`,
-        )
-        .all(cleanShopId, actor.tenantId)
-        .map((row) => ({
-          id: row.id,
-          sku: row.sku,
-          name: row.name,
-          category: row.category,
-          assigned: Boolean(row.assigned),
-          eligible:
-            row.active === 1 &&
-            row.price_known === 1 &&
-            categories.size > 0 &&
-            matchesProductScope(row, categories),
-        })),
+      products: rows.map((row) => ({
+        id: row.id,
+        sku: row.sku,
+        name: row.name,
+        category: row.category,
+        assigned: Boolean(row.assigned),
+        eligible:
+          row.active === 1 &&
+          row.price_known === 1 &&
+          categories.size > 0 &&
+          matchesProductScope(row, categories),
+      })),
     }
   }
 
-  const getTikTokShopCatalog = (actor, shopId) => {
-    requireAdmin(actor)
+  const getTikTokShopCatalog = async (actor, shopId) => {
+    await requireAdmin(actor)
     const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
-    requireShopExists(actor.tenantId, cleanShopId)
+    await requireShopExists(actor.tenantId, cleanShopId)
+    const syncRow = await asyncDb
+      .prepare(
+        `SELECT last_synced_at FROM tiktokshop_sync_state
+         WHERE tenant_id=? AND shop_id=? AND resource='products'`,
+      )
+      .get(actor.tenantId, cleanShopId)
+    const variantRows = await asyncDb
+      .prepare(
+        `SELECT p.product_id AS productId,p.title,p.status AS productStatus,
+          s.external_sku_id AS externalSkuId,s.seller_sku AS sellerSku,
+          s.status AS skuStatus,s.internal_sku_id AS internalSkuId,
+          i.sku AS internalSku,i.name AS internalName,i.category AS internalCategory,
+          i.active,i.price_known
+         FROM tiktokshop_catalog_products p
+         JOIN tiktokshop_catalog_skus s
+           ON s.tenant_id=p.tenant_id AND s.shop_id=p.shop_id AND s.product_id=p.product_id
+         LEFT JOIN inventory_skus i
+           ON i.tenant_id=s.tenant_id AND i.id=s.internal_sku_id
+         WHERE p.tenant_id=? AND p.shop_id=?
+         ORDER BY LOWER(p.title),LOWER(s.seller_sku),s.external_sku_id`,
+      )
+      .all(actor.tenantId, cleanShopId)
     return {
       shopId: cleanShopId,
-      lastSyncedAt:
-        db
-          .prepare(
-            `SELECT last_synced_at FROM tiktokshop_sync_state
-             WHERE tenant_id=? AND shop_id=? AND resource='products'`,
-          )
-          .get(actor.tenantId, cleanShopId)?.last_synced_at ?? null,
-      variants: db
-        .prepare(
-          `SELECT p.product_id AS productId,p.title,p.status AS productStatus,
-            s.external_sku_id AS externalSkuId,s.seller_sku AS sellerSku,
-            s.status AS skuStatus,s.internal_sku_id AS internalSkuId,
-            i.sku AS internalSku,i.name AS internalName,i.category AS internalCategory,
-            i.active,i.price_known
-           FROM tiktokshop_catalog_products p
-           JOIN tiktokshop_catalog_skus s
-             ON s.tenant_id=p.tenant_id AND s.shop_id=p.shop_id AND s.product_id=p.product_id
-           LEFT JOIN inventory_skus i
-             ON i.tenant_id=s.tenant_id AND i.id=s.internal_sku_id
-           WHERE p.tenant_id=? AND p.shop_id=?
-           ORDER BY LOWER(p.title),LOWER(s.seller_sku),s.external_sku_id`,
-        )
-        .all(actor.tenantId, cleanShopId)
-        .map((row) => ({
-          productId: row.productId,
-          title: row.title,
-          productStatus: row.productStatus,
-          externalSkuId: row.externalSkuId,
-          sellerSku: row.sellerSku,
-          skuStatus: row.skuStatus,
-          internalSkuId: row.internalSkuId,
-          internalSku: row.internalSku,
-          internalName: row.internalName,
-          internalCategory: row.internalCategory,
-          eligible: row.internalSkuId === null || (row.active === 1 && row.price_known === 1),
-        })),
-      internalProducts: listTikTokShopProducts(actor, cleanShopId).products,
+      lastSyncedAt: syncRow?.last_synced_at ?? null,
+      variants: variantRows.map((row) => ({
+        productId: row.productId,
+        title: row.title,
+        productStatus: row.productStatus,
+        externalSkuId: row.externalSkuId,
+        sellerSku: row.sellerSku,
+        skuStatus: row.skuStatus,
+        internalSkuId: row.internalSkuId,
+        internalSku: row.internalSku,
+        internalName: row.internalName,
+        internalCategory: row.internalCategory,
+        eligible: row.internalSkuId === null || (row.active === 1 && row.price_known === 1),
+      })),
+      internalProducts: (await listTikTokShopProducts(actor, cleanShopId)).products,
     }
   }
 
   const catalogOperations = {
     async syncTikTokShopProducts(actor, shopId) {
-      requireAdmin(actor)
+      await requireAdmin(actor)
       const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
-      requireShopExists(actor.tenantId, cleanShopId)
+      await requireShopExists(actor.tenantId, cleanShopId)
       const products = []
       const catalogProducts = []
       const pageTokens = new Set()
@@ -185,8 +186,8 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
           remoteUpdatedAt: Number.isSafeInteger(remoteUpdatedAt) ? remoteUpdatedAt : null,
         })
       }
-      transaction(db, () => {
-        const insertProduct = db.prepare(
+      await asyncDb.transaction(async (tx) => {
+        const insertProduct = tx.prepare(
           `INSERT INTO tiktokshop_catalog_products(
             tenant_id,shop_id,product_id,title,status,remote_updated_at,last_seen_at
           ) VALUES(?,?,?,?,?,?,?)
@@ -194,7 +195,7 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
             title=excluded.title,status=excluded.status,
             remote_updated_at=excluded.remote_updated_at,last_seen_at=excluded.last_seen_at`,
         )
-        const insertSku = db.prepare(
+        const insertSku = tx.prepare(
           `INSERT INTO tiktokshop_catalog_skus(
             tenant_id,shop_id,product_id,external_sku_id,seller_sku,status,last_seen_at
           ) VALUES(?,?,?,?,?,?,?)
@@ -202,7 +203,7 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
             seller_sku=excluded.seller_sku,status=excluded.status,
             last_seen_at=excluded.last_seen_at`,
         )
-        const upsertStock = db.prepare(
+        const upsertStock = tx.prepare(
           `INSERT INTO tiktokshop_sku_stocks(
             tenant_id,shop_id,product_id,external_sku_id,remote_quantity,
             remote_price_vnd,warehouse_breakdown_json,synced_at
@@ -213,12 +214,12 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
             warehouse_breakdown_json=excluded.warehouse_breakdown_json,
             synced_at=excluded.synced_at`,
         )
-        const updateStockPrice = db.prepare(
+        const updateStockPrice = tx.prepare(
           `UPDATE tiktokshop_sku_stocks SET remote_price_vnd=?,synced_at=?
            WHERE tenant_id=? AND shop_id=? AND product_id=? AND external_sku_id=?`,
         )
         for (const item of catalogProducts) {
-          insertProduct.run(
+          await insertProduct.run(
             actor.tenantId,
             cleanShopId,
             item.productId,
@@ -229,7 +230,7 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
           )
         }
         for (const variant of variants)
-          insertSku.run(
+          await insertSku.run(
             actor.tenantId,
             cleanShopId,
             variant.productId,
@@ -240,7 +241,7 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
           )
         for (const variant of variants) {
           if (variant.inventoryKnown) {
-            upsertStock.run(
+            await upsertStock.run(
               actor.tenantId,
               cleanShopId,
               variant.productId,
@@ -251,7 +252,7 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
               timestamp,
             )
           } else if (variant.priceProvided) {
-            updateStockPrice.run(
+            await updateStockPrice.run(
               variant.remotePriceVnd,
               timestamp,
               actor.tenantId,
@@ -261,23 +262,27 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
             )
           }
         }
-        db.prepare(
-          `INSERT INTO tiktokshop_sync_state(tenant_id,shop_id,resource,last_synced_at,cursor_time)
-           VALUES(?,?,'products',?,NULL)
-           ON CONFLICT(tenant_id,shop_id,resource) DO UPDATE SET last_synced_at=excluded.last_synced_at`,
-        ).run(actor.tenantId, cleanShopId, timestamp)
-        db.prepare(
-          `INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at)
-           VALUES(?,?,?,?,?,?,?)`,
-        ).run(
-          randomUUID(),
-          actor.tenantId,
-          actor.userId,
-          'tiktokshop.products.sync',
-          cleanShopId,
-          JSON.stringify({ productCount: products.length, skuCount: variants.length }),
-          timestamp,
-        )
+        await tx
+          .prepare(
+            `INSERT INTO tiktokshop_sync_state(tenant_id,shop_id,resource,last_synced_at,cursor_time)
+             VALUES(?,?,'products',?,NULL)
+             ON CONFLICT(tenant_id,shop_id,resource) DO UPDATE SET last_synced_at=excluded.last_synced_at`,
+          )
+          .run(actor.tenantId, cleanShopId, timestamp)
+        await tx
+          .prepare(
+            `INSERT INTO audit_events(id,tenant_id,actor_id,action,entity_id,details_json,created_at)
+             VALUES(?,?,?,?,?,?,?)`,
+          )
+          .run(
+            randomUUID(),
+            actor.tenantId,
+            actor.userId,
+            'tiktokshop.products.sync',
+            cleanShopId,
+            JSON.stringify({ productCount: products.length, skuCount: variants.length }),
+            timestamp,
+          )
       })
       return {
         shopId: cleanShopId,
@@ -288,9 +293,9 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
     },
     getTikTokShopCatalog,
     async syncTikTokShopOrders(actor, shopId) {
-      requireAdmin(actor)
+      await requireAdmin(actor)
       const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
-      requireShopExists(actor.tenantId, cleanShopId)
+      await requireShopExists(actor.tenantId, cleanShopId)
       const endTime = Math.floor(now().getTime() / 1000)
       const startTime = endTime - 30 * 24 * 60 * 60
       const orderIds = new Set()
@@ -331,13 +336,15 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
         orders.push(...pageOrders)
       }
       const timestamp = now().toISOString()
-      transaction(db, () => {
-        db.prepare(
-          `INSERT INTO tiktokshop_sync_state(tenant_id,shop_id,resource,last_synced_at,cursor_time)
-           VALUES(?,?,'orders',?,?)
-           ON CONFLICT(tenant_id,shop_id,resource) DO UPDATE SET
-             last_synced_at=excluded.last_synced_at,cursor_time=excluded.cursor_time`,
-        ).run(actor.tenantId, cleanShopId, timestamp, endTime)
+      await asyncDb.transaction(async (tx) => {
+        await tx
+          .prepare(
+            `INSERT INTO tiktokshop_sync_state(tenant_id,shop_id,resource,last_synced_at,cursor_time)
+             VALUES(?,?,'orders',?,?)
+             ON CONFLICT(tenant_id,shop_id,resource) DO UPDATE SET
+               last_synced_at=excluded.last_synced_at,cursor_time=excluded.cursor_time`,
+          )
+          .run(actor.tenantId, cleanShopId, timestamp, endTime)
       })
       return {
         shopId: cleanShopId,
@@ -346,14 +353,14 @@ export function createTikTokShopCatalogOrders({ db, now, access, tiktokShopApi }
         lastSyncedAt: timestamp,
       }
     },
-    listTikTokShopOrderWarehouses(actor) {
-      requireAdmin(actor)
-      return db
+    async listTikTokShopOrderWarehouses(actor) {
+      await requireAdmin(actor)
+      const rows = await asyncDb
         .prepare(
           'SELECT id,name FROM warehouses WHERE tenant_id=? AND active=1 ORDER BY LOWER(name),id',
         )
         .all(actor.tenantId)
-        .map((row) => ({ id: row.id, name: row.name }))
+      return rows.map((row) => ({ id: row.id, name: row.name }))
     },
   }
   return {

@@ -46,7 +46,7 @@ describe('backend module Zod schemas', () => {
     expect(parseProviderName('tiktokshop')).toBe('tiktokshop')
     expect(() => parseProviderName('unknown')).toThrow()
 
-    const cmd = parseInventoryCommand({ action: 'sku.create', input: { sku: 'A-1' } })
+    const cmd = parseInventoryCommand({ action: 'sku.create', input: { sku: 'A-1', name: 'Item' } })
     expect(cmd.action).toBe('sku.create')
 
     const order = parseSalesPayload(createSalesOrderSchema, {

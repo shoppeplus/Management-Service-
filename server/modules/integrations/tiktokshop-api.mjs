@@ -71,7 +71,7 @@ export function createTikTokShopApi({ fetchImpl, now, access, vault }) {
       }
       const encrypted = encryptWithAad(`${tenantId}:tiktokshop:${shopId}`, refreshed)
       const timestamp = now().toISOString()
-      upsertTikTokShopAccount.run(
+      await upsertTikTokShopAccount.run(
         tenantId,
         shopId,
         encrypted.ciphertext,
@@ -97,13 +97,13 @@ export function createTikTokShopApi({ fetchImpl, now, access, vault }) {
     path,
     { method = 'GET', query = {}, body, allowInboxReply = false } = {},
   ) => {
-    if (allowInboxReply) requireInboxMessagePermission(actor)
-    else requireAdmin(actor)
+    if (allowInboxReply) await requireInboxMessagePermission(actor)
+    else await requireAdmin(actor)
     const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
-    requireShopExists(actor.tenantId, cleanShopId)
+    await requireShopExists(actor.tenantId, cleanShopId)
     if (typeof fetchImpl !== 'function')
       fail(503, 'TIKTOK_SHOP_API_UNAVAILABLE', 'Máy chủ chưa cấu hình kết nối TikTok Shop.')
-    const row = getTikTokShopAccount.get(actor.tenantId, cleanShopId)
+    const row = await getTikTokShopAccount.get(actor.tenantId, cleanShopId)
     const credentials = await refreshTikTokShopAccount(
       actor.tenantId,
       cleanShopId,
@@ -171,15 +171,15 @@ export function createTikTokShopApi({ fetchImpl, now, access, vault }) {
 
   const inboxOperations = {
     async syncTikTokShopMessages(actor, shopId) {
-      requireAdmin(actor)
+      await requireAdmin(actor)
       const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
-      requireShopExists(actor.tenantId, cleanShopId)
+      await requireShopExists(actor.tenantId, cleanShopId)
       return tiktokShopCustomerService.sync(actor, cleanShopId)
     },
     async sendTikTokShopMessage(actor, shopId, conversationId, messageText) {
       const cleanShopId = cleanClientKey(shopId, 'TikTok Shop ID')
       const cleanConversationId = cleanClientKey(conversationId, 'TikTok Shop conversation ID')
-      requireShopExists(actor.tenantId, cleanShopId)
+      await requireShopExists(actor.tenantId, cleanShopId)
       return tiktokShopCustomerService.send(actor, cleanShopId, cleanConversationId, messageText)
     },
   }

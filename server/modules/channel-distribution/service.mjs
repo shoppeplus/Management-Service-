@@ -1,5 +1,7 @@
-import { randomUUID } from 'node:crypto'
-import { DomainError, transaction } from '../../database.mjs'
+import { createHash, randomUUID } from 'node:crypto'
+import { hasAdminCapabilityAsync } from '../../access-control.mjs'
+import { DomainError } from '../../database.mjs'
+import { createAsyncDatabase } from '../../lib/async-database.mjs'
 import {
   adminConnectionSettingsSchema,
   distributionSchema,
@@ -12,22 +14,39 @@ const fail = (status, code, message) => {
 }
 
 export function createChannelDistributionService(db, { now = () => new Date() } = {}) {
+  const asyncDb = createAsyncDatabase(db)
   const timestamp = () => now().toISOString()
-  const requireRole = (actor, roles) => {
-    const user = actor && repo.findActiveUser(db, actor.tenantId, actor.userId)
+
+  const requireRole = async (actor, roles, executor = asyncDb) => {
+    const user = actor && (await repo.findActiveUser(executor, actor.tenantId, actor.userId))
     if (!user || user.role !== actor.role)
       fail(401, 'UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.')
     if (!roles.includes(user.role))
       fail(403, 'FORBIDDEN', 'Bạn không có quyền quản lý phân bổ kênh.')
     return user
   }
-  const requireChannel = (tenantId, connectionId) => {
-    const channel = repo.findConnectedChannel(db, tenantId, connectionId)
+
+  const requireAdminChannelAccess = async (actor, executor = asyncDb) => {
+    const user = actor && (await repo.findActiveUser(executor, actor.tenantId, actor.userId))
+    if (!user || user.role !== actor.role)
+      fail(401, 'UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.')
+    const allowed = await hasAdminCapabilityAsync(
+      executor,
+      { ...actor, role: user.role },
+      'integrations.manage',
+    )
+    if (!allowed) fail(403, 'FORBIDDEN', 'Bạn không có quyền quản lý phân bổ kênh.')
+    return user
+  }
+
+  const requireChannel = async (tenantId, connectionId, executor = asyncDb) => {
+    const channel = await repo.findConnectedChannel(executor, tenantId, connectionId)
     if (!channel) fail(404, 'NOT_FOUND', 'Không tìm thấy kênh đang kết nối.')
     return channel
   }
-  const audit = (actor, action, connectionId, details) =>
-    repo.insertAudit(db, {
+
+  const audit = (actor, action, connectionId, details, executor = asyncDb) =>
+    repo.insertAudit(executor, {
       id: randomUUID(),
       tenantId: actor.tenantId,
       actorId: actor.userId,
@@ -36,93 +55,139 @@ export function createChannelDistributionService(db, { now = () => new Date() } 
       details,
       createdAt: timestamp(),
     })
-  const leadConnectionView = (actor, connection) => {
-    const saleIds = repo.listLeaderSaleIds(db, actor.tenantId, connection.id, actor.userId)
-    const sales = repo.listTeamSales(db, actor.tenantId, actor.userId)
-    const saleIdsForCounts = sales.map((sale) => sale.id)
-    const counts = repo.listCurrentOpenCounts(db, actor.tenantId, connection.id, saleIdsForCounts)
+
+  const leadConnectionView = async (actor, connection) => {
+    const [saleIds, sales, categories, unassignedOpenCount, lastSaleId] = await Promise.all([
+      repo.listLeaderSaleIds(asyncDb, actor.tenantId, connection.id, actor.userId),
+      repo.listTeamSales(asyncDb, actor.tenantId, actor.userId),
+      repo.listConnectionCategories(asyncDb, actor.tenantId, connection.id),
+      repo.countOpenUnassigned(asyncDb, actor.tenantId, connection.id),
+      repo.getDistributionCursor(asyncDb, actor.tenantId, connection.id),
+    ])
+    const counts = await repo.listCurrentOpenCounts(
+      asyncDb,
+      actor.tenantId,
+      connection.id,
+      sales.map((sale) => sale.id),
+    )
     return {
       ...connection,
-      categories: repo.listConnectionCategories(db, actor.tenantId, connection.id),
+      categories,
       saleIds,
       sales: sales.map((sale) => ({
         ...sale,
         currentOpenCount: counts.get(sale.id) ?? 0,
       })),
-      unassignedOpenCount: repo.countOpenUnassigned(db, actor.tenantId, connection.id),
-      lastSaleId: repo.getDistributionCursor(db, actor.tenantId, connection.id),
+      unassignedOpenCount,
+      lastSaleId,
     }
   }
 
-  const listSnapshot = (actor) => {
-    const user = requireRole(actor, ['owner', 'admin', 'manager'])
+  const removalImpact = (tenantId, connectionId, leaderIds, counts) => {
+    const sales = counts.get(connectionId) ?? []
+    const version = createHash('sha256')
+      .update(JSON.stringify([tenantId, connectionId, leaderIds, sales]))
+      .digest('hex')
+    return { version, sales }
+  }
+
+  const listSnapshot = async (actor) => {
+    const user = await requireRole(actor, ['owner', 'admin', 'manager'])
     if (user.role === 'manager') {
+      const [leaderConnections, salesOptions] = await Promise.all([
+        repo.listLeaderConnections(asyncDb, actor.tenantId, actor.userId),
+        repo.listTeamSales(asyncDb, actor.tenantId, actor.userId),
+      ])
       return {
         role: 'manager',
-        connections: repo
-          .listLeaderConnections(db, actor.tenantId, actor.userId)
-          .map((connection) => leadConnectionView(actor, connection)),
-        salesOptions: repo.listTeamSales(db, actor.tenantId, actor.userId),
+        connections: await Promise.all(
+          leaderConnections.map((connection) => leadConnectionView(actor, connection)),
+        ),
+        salesOptions,
       }
     }
-    return {
-      role: 'admin',
-      categories: repo.listCategoryOptions(db, actor.tenantId),
-      leaders: repo.listActiveLeads(db, actor.tenantId),
-      connections: repo.listConnectedChannels(db, actor.tenantId).map((connection) => ({
-        ...connection,
-        categories: repo.listConnectionCategories(db, actor.tenantId, connection.id),
-        leaderIds: repo.listConnectionLeads(db, actor.tenantId, connection.id),
-      })),
-    }
+    const [counts, categories, leaders, connectedChannels] = await Promise.all([
+      repo.listRemovalCounts(asyncDb, actor.tenantId),
+      repo.listCategoryOptions(asyncDb, actor.tenantId),
+      repo.listActiveLeads(asyncDb, actor.tenantId),
+      repo.listConnectedChannels(asyncDb, actor.tenantId),
+    ])
+    const connections = await Promise.all(
+      connectedChannels.map(async (connection) => {
+        const [leaderIds, connectionCategories] = await Promise.all([
+          repo.listConnectionLeads(asyncDb, actor.tenantId, connection.id),
+          repo.listConnectionCategories(asyncDb, actor.tenantId, connection.id),
+        ])
+        return {
+          ...connection,
+          categories: connectionCategories,
+          leaderIds,
+          removalImpact: removalImpact(actor.tenantId, connection.id, leaderIds, counts),
+        }
+      }),
+    )
+    return { role: 'admin', categories, leaders, connections }
   }
 
   return {
     list: listSnapshot,
-    updateConnectionSettings(actor, connectionId, input) {
-      requireRole(actor, ['owner', 'admin'])
-      const { categories, leaderIds } = parseChannelDistributionPayload(
+    async updateConnectionSettings(actor, connectionId, input) {
+      await requireAdminChannelAccess(actor)
+      const { categories, leaderIds, confirmedRemoval } = parseChannelDistributionPayload(
         adminConnectionSettingsSchema,
         input,
       )
-      let normalizedCategories = []
-      transaction(db, () => {
-        requireRole(actor, ['owner', 'admin'])
-        requireChannel(actor.tenantId, connectionId)
+      await asyncDb.tenantWriter(actor.tenantId).transaction(async (tx) => {
+        await requireAdminChannelAccess(actor, tx)
+        await requireChannel(actor.tenantId, connectionId, tx)
         const categoryByNormalized = new Map(
-          repo
-            .listCategoryOptions(db, actor.tenantId)
-            .map((category) => [category.trim().toLocaleLowerCase('en'), category]),
+          (await repo.listCategoryOptions(tx, actor.tenantId)).map((category) => [
+            category.trim().toLocaleLowerCase('en'),
+            category,
+          ]),
         )
-        normalizedCategories = categories.map((category) =>
+        const normalizedCategories = categories.map((category) =>
           categoryByNormalized.get(category.toLocaleLowerCase('en')),
         )
         if (normalizedCategories.some((category) => !category))
           fail(422, 'INVALID_CATEGORY', 'Danh mục không thuộc danh mục sản phẩm đang hoạt động.')
-        const leads = repo.listActiveLeads(db, actor.tenantId)
+        const leads = await repo.listActiveLeads(tx, actor.tenantId)
         if (leaderIds.some((leaderId) => !leads.some((lead) => lead.id === leaderId)))
           fail(
             422,
             'INVALID_LEAD',
             'Chỉ có thể phân bổ cho Lead đang hoạt động trong doanh nghiệp.',
           )
-        const existingLeadIds = repo.listConnectionLeads(db, actor.tenantId, connectionId)
+        const existingLeadIds = await repo.listConnectionLeads(tx, actor.tenantId, connectionId)
+        if (confirmedRemoval || existingLeadIds.some((id) => !leaderIds.includes(id))) {
+          const counts = await repo.listRemovalCounts(tx, actor.tenantId, connectionId)
+          const current = removalImpact(actor.tenantId, connectionId, existingLeadIds, counts)
+          if (confirmedRemoval !== current.version)
+            fail(
+              409,
+              'REMOVAL_CONFIRMATION_REQUIRED',
+              'Hãy tải lại danh sách và xác nhận tác động trước khi gỡ Lead.',
+            )
+        }
         for (const leaderId of existingLeadIds) {
           if (!leaderIds.includes(leaderId)) {
-            const removedSales = repo.removeLeadAllocation(
-              db,
+            const removedSales = await repo.removeLeadAllocation(
+              tx,
               actor.tenantId,
               connectionId,
               leaderId,
               timestamp(),
             )
-            audit(actor, 'channel_distribution.lead_removed', connectionId, {
-              leaderId,
-              removedSaleIds: removedSales,
-            })
+            await audit(
+              actor,
+              'channel_distribution.lead_removed',
+              connectionId,
+              { leaderId, ...removedSales },
+              tx,
+            )
           }
         }
-        repo.upsertCategories(db, {
+        await repo.upsertCategories(tx, {
           tenantId: actor.tenantId,
           connectionId,
           categories: normalizedCategories,
@@ -130,7 +195,7 @@ export function createChannelDistributionService(db, { now = () => new Date() } 
           createdAt: timestamp(),
         })
         for (const leaderId of leaderIds) {
-          repo.addLeadAllocation(db, {
+          await repo.addLeadAllocation(tx, {
             tenantId: actor.tenantId,
             connectionId,
             leaderId,
@@ -138,36 +203,44 @@ export function createChannelDistributionService(db, { now = () => new Date() } 
             createdAt: timestamp(),
           })
         }
-        audit(actor, 'channel_distribution.settings_updated', connectionId, {
-          categories: normalizedCategories,
-          leaderIds,
-        })
+        await audit(
+          actor,
+          'channel_distribution.settings_updated',
+          connectionId,
+          { categories: normalizedCategories, leaderIds },
+          tx,
+        )
       })
       return listSnapshot(actor)
     },
 
-    preview(actor, connectionId, input) {
-      requireRole(actor, ['manager'])
+    async preview(actor, connectionId, input) {
+      await requireRole(actor, ['manager'])
       const { saleIds } = parseChannelDistributionPayload(distributionSchema, input)
-      const connection = requireChannel(actor.tenantId, connectionId)
-      const allowedConnection = repo
-        .listLeaderConnections(db, actor.tenantId, actor.userId)
-        .some((item) => item.id === connection.id)
-      if (!allowedConnection) fail(404, 'NOT_FOUND', 'Không tìm thấy kênh được phân bổ.')
-      const sales = repo.listTeamSales(db, actor.tenantId, actor.userId)
+      const connection = await requireChannel(actor.tenantId, connectionId)
+      const [leaderConnections, sales] = await Promise.all([
+        repo.listLeaderConnections(asyncDb, actor.tenantId, actor.userId),
+        repo.listTeamSales(asyncDb, actor.tenantId, actor.userId),
+      ])
+      if (!leaderConnections.some((item) => item.id === connection.id))
+        fail(404, 'NOT_FOUND', 'Không tìm thấy kênh được phân bổ.')
       if (saleIds.some((saleId) => !sales.some((sale) => sale.id === saleId)))
         fail(422, 'INVALID_SALE', 'Chỉ có thể chọn Sale đang hoạt động thuộc nhóm của Lead.')
-      const projected = repo.previewDistribution(
-        db,
+      const [unassignedOpenCount, cursor, current] = await Promise.all([
+        repo.countOpenUnassigned(asyncDb, actor.tenantId, connectionId),
+        repo.getDistributionCursor(asyncDb, actor.tenantId, connectionId),
+        repo.listCurrentOpenCounts(asyncDb, actor.tenantId, connectionId, saleIds),
+      ])
+      const projected = await repo.previewDistribution(
+        asyncDb,
         actor.tenantId,
         connectionId,
         saleIds,
-        repo.countOpenUnassigned(db, actor.tenantId, connectionId),
-        repo.getDistributionCursor(db, actor.tenantId, connectionId),
+        unassignedOpenCount,
+        cursor,
       )
-      const current = repo.listCurrentOpenCounts(db, actor.tenantId, connectionId, saleIds)
       return {
-        unassignedOpenCount: repo.countOpenUnassigned(db, actor.tenantId, connectionId),
+        unassignedOpenCount,
         sales: saleIds.map((saleId) => ({
           id: saleId,
           currentOpenCount: current.get(saleId) ?? 0,
@@ -176,21 +249,21 @@ export function createChannelDistributionService(db, { now = () => new Date() } 
       }
     },
 
-    distribute(actor, connectionId, input) {
-      requireRole(actor, ['manager'])
+    async distribute(actor, connectionId, input) {
+      await requireRole(actor, ['manager'])
       const { saleIds } = parseChannelDistributionPayload(distributionSchema, input)
       const updatedAt = timestamp()
-      transaction(db, () => {
-        requireRole(actor, ['manager'])
-        requireChannel(actor.tenantId, connectionId)
-        const isAllocated = repo
-          .listLeaderConnections(db, actor.tenantId, actor.userId)
-          .some((connection) => connection.id === connectionId)
+      await asyncDb.tenantWriter(actor.tenantId).transaction(async (tx) => {
+        await requireRole(actor, ['manager'], tx)
+        await requireChannel(actor.tenantId, connectionId, tx)
+        const isAllocated = (
+          await repo.listLeaderConnections(tx, actor.tenantId, actor.userId)
+        ).some((connection) => connection.id === connectionId)
         if (!isAllocated) fail(404, 'NOT_FOUND', 'Không tìm thấy kênh được phân bổ.')
-        const sales = repo.listTeamSales(db, actor.tenantId, actor.userId)
+        const sales = await repo.listTeamSales(tx, actor.tenantId, actor.userId)
         if (saleIds.some((saleId) => !sales.some((sale) => sale.id === saleId)))
           fail(422, 'INVALID_SALE', 'Chỉ có thể chọn Sale đang hoạt động thuộc nhóm của Lead.')
-        const removedSaleIds = repo.replaceLeaderSales(db, {
+        const removedSaleIds = await repo.replaceLeaderSales(tx, {
           tenantId: actor.tenantId,
           connectionId,
           leaderId: actor.userId,
@@ -200,34 +273,43 @@ export function createChannelDistributionService(db, { now = () => new Date() } 
         })
         const assignedCounts = new Map(saleIds.map((saleId) => [saleId, 0]))
         const assignedConversations = []
-        for (const conversationId of repo.listOpenUnassignedConversationIds(
-          db,
+        const openIds = await repo.listOpenUnassignedConversationIds(
+          tx,
           actor.tenantId,
           connectionId,
-        )) {
-          const saleId = repo.pickNextAssigneeForConnection(
-            db,
+        )
+        for (const conversationId of openIds) {
+          const saleId = await repo.pickNextAssigneeForConnection(
+            tx,
             actor.tenantId,
             connectionId,
             updatedAt,
             saleIds,
           )
           if (!saleId) continue
-          if (!repo.assignConversation(db, actor.tenantId, conversationId, saleId, updatedAt))
+          if (
+            !(await repo.assignConversation(tx, actor.tenantId, conversationId, saleId, updatedAt))
+          )
             continue
           assignedCounts.set(saleId, assignedCounts.get(saleId) + 1)
           assignedConversations.push({ conversationId, saleId })
         }
-        audit(actor, 'channel_distribution.sales_distributed', connectionId, {
-          saleIds,
-          removedSaleIds,
-          assignedCounts: Object.fromEntries(assignedCounts),
-          assignedConversations,
-        })
+        await audit(
+          actor,
+          'channel_distribution.sales_distributed',
+          connectionId,
+          {
+            saleIds,
+            removedSaleIds,
+            assignedCounts: Object.fromEntries(assignedCounts),
+            assignedConversations,
+          },
+          tx,
+        )
       })
-      const connection = repo
-        .listLeaderConnections(db, actor.tenantId, actor.userId)
-        .find((item) => item.id === connectionId)
+      const connection = (
+        await repo.listLeaderConnections(asyncDb, actor.tenantId, actor.userId)
+      ).find((item) => item.id === connectionId)
       if (!connection) fail(404, 'NOT_FOUND', 'Không tìm thấy kênh được phân bổ.')
       return leadConnectionView(actor, connection)
     },

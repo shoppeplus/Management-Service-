@@ -3,12 +3,12 @@ export async function handleRoute({ request, url, actor, marketIntelligence, rea
   const { method } = request
 
   if (url.pathname === '/api/v1/market-intelligence/status' && method === 'GET') {
-    send(200, marketIntelligence.status(actor))
+    send(200, await marketIntelligence.status(actor))
     return true
   }
 
   if (url.pathname === '/api/v1/market-intelligence/runs' && method === 'GET') {
-    send(200, marketIntelligence.listRuns(actor))
+    send(200, await marketIntelligence.listRuns(actor))
     return true
   }
 

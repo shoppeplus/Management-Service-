@@ -1,4 +1,6 @@
+import { parseMessengerInput } from './schema.mjs'
 import { randomBytes } from 'node:crypto'
+import { trackSync } from '../notifications/service.mjs'
 import { importFacebookMessengerMessages } from './inbox.mjs'
 import { getFacebookMessengerService } from './service.mjs'
 
@@ -58,12 +60,12 @@ export async function handleRoute(ctx) {
   const serviceForRequest = () => ctx.facebookMessenger || getFacebookMessengerService(db)
 
   if (url.pathname === `${routePrefix}/authorize` && method === 'POST') {
-    send(200, serviceForRequest().beginOAuth(actor, request.headers.origin))
+    send(200, await serviceForRequest().beginOAuth(actor, request.headers.origin))
     return true
   }
 
   if (url.pathname === `${routePrefix}/pages` && method === 'GET') {
-    send(200, serviceForRequest().listPages(actor))
+    send(200, await serviceForRequest().listPages(actor))
     return true
   }
 
@@ -99,14 +101,17 @@ export async function handleRoute(ctx) {
     /^\/api\/v1\/integrations\/settings\/facebook\/pages\/(\d{1,30})\/sync$/,
   )
   if (syncMatch && method === 'POST') {
-    const page = await serviceForRequest().syncPage(actor, syncMatch[1])
-    const imported = importFacebookMessengerMessages(db, {
-      tenantId: actor.tenantId,
-      pageId: page.pageId,
-      accountName: page.accountName,
-      messages: page.messages,
+    const result = await trackSync(db, actor, 'Facebook', syncMatch[1], async () => {
+      const page = await serviceForRequest().syncPage(actor, syncMatch[1])
+      const imported = await importFacebookMessengerMessages(db, {
+        tenantId: actor.tenantId,
+        pageId: page.pageId,
+        accountName: page.accountName,
+        messages: page.messages,
+      })
+      return { pageId: page.pageId, importedMessages: imported.importedMessages }
     })
-    send(200, { pageId: page.pageId, importedMessages: imported.importedMessages })
+    send(200, result)
     return true
   }
 
@@ -120,7 +125,7 @@ export async function handleRoute(ctx) {
       await business.sendMessage(
         actor,
         pathId(messageMatch[1]),
-        await readJson(),
+        parseMessengerInput(await readJson()),
         'human',
         serviceForRequest(),
       ),

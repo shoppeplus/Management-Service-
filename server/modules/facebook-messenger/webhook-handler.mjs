@@ -1,4 +1,7 @@
-import { timingSafeEqual } from 'node:crypto'
+import { pageWebhook } from './schema.mjs'
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { fail } from './crypto-vault.mjs'
+import { handleRoute } from './facebook-messenger.routes.mjs'
 import { importFacebookMessengerMessages } from './inbox.mjs'
 
 const respond = (response, status, body, contentType = 'text/plain; charset=utf-8') => {
@@ -59,6 +62,7 @@ const normaliseEvent = (pageId, event) => {
     participantId,
     participantName: '',
     messageId: message.mid,
+    metadata: senderId === pageId && message.is_echo === true ? message.metadata : undefined,
     text: text.slice(0, 10000),
     sentAt: new Date(timestamp).toISOString(),
     direction: outgoing ? 'outgoing' : 'incoming',
@@ -86,6 +90,14 @@ export function createFacebookWebhookHandler({
         url = new URL(request.url || '/', 'http://localhost')
       } catch {
         respond(response, 400, 'Invalid request')
+        return
+      }
+      // The public tunnel may serve both Meta webhooks and the OAuth redirect.
+      if (
+        request.method === 'GET' &&
+        url.pathname === '/api/v1/integrations/settings/facebook/callback'
+      ) {
+        await handleRoute({ request, response, url, db, facebookMessenger: facebook, fail })
         return
       }
       if (url.pathname !== '/webhooks/facebook') {
@@ -130,25 +142,34 @@ export function createFacebookWebhookHandler({
         respond(response, 400, 'Invalid JSON')
         return
       }
-      if (payload?.object !== 'page' || !Array.isArray(payload.entry)) {
+      const parsed = pageWebhook.safeParse(payload)
+      if (!parsed.success) {
         respond(response, 400, 'Invalid webhook payload')
         return
       }
 
       let hasAmbiguousTenant = false
-      for (const entry of payload.entry) {
-        if (typeof entry?.id !== 'string' || !/^\d{1,30}$/.test(entry.id)) continue
+      let retryMessages = false
+      for (const entry of parsed.data.entry) {
         let page
         try {
-          page = facebook.pageForWebhook(entry.id)
+          page = await facebook.pageForWebhook(entry.id)
         } catch (error) {
           if (error?.code !== 'AMBIGUOUS_WEBHOOK_TENANT') throw error
           hasAmbiguousTenant = true
-          console.warn('Facebook webhook entry ignored:', error.code)
+          const ids = (entry.messaging ?? []).flatMap((event) =>
+            event.message ? [event.message.mid] : [],
+          )
+          if (ids.length) retryMessages = true
+          const reference = createHash('sha256')
+            .update(JSON.stringify([entry.id, ids]))
+            .digest('hex')
+            .slice(0, 16)
+          console.warn('Facebook webhook unresolved', error.code, reference)
           continue
         }
         if (!page) continue
-        const events = Array.isArray(entry.messaging) ? entry.messaging : []
+        const events = entry.messaging ?? []
         const messages = events.map((event) => normaliseEvent(page.pageId, event)).filter(Boolean)
         if (!messages.length) continue
         const participants = [
@@ -168,8 +189,9 @@ export function createFacebookWebhookHandler({
         for (const message of messages)
           if (message.direction === 'incoming')
             message.participantName = nameByParticipant.get(message.participantId) || ''
-        importFacebookMessengerMessages(db, { ...page, messages })
+        await importFacebookMessengerMessages(db, { ...page, messages })
       }
+      if (retryMessages) return respond(response, 503, 'TEMPORARY_ROUTING_FAILURE')
       respond(
         response,
         hasAmbiguousTenant ? 202 : 200,

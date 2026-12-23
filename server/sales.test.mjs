@@ -3,10 +3,11 @@ import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createInventory } from './modules/inventory/service.mjs'
-import { openDatabase, transaction } from './database.mjs'
+import { openDatabase } from './database.mjs'
+import { createAsyncDatabase } from './lib/async-database.mjs'
 import { createSales, salesPermissions } from './modules/sales/service.mjs'
 
-function fixture({ stock = 5, secondStock = 0, serialTracked = false } = {}) {
+async function fixture({ stock = 5, secondStock = 0, serialTracked = false } = {}) {
   const db = openDatabase()
   for (const tenantId of ['tenant-a', 'tenant-b']) {
     db.prepare('INSERT INTO tenants(id,name,created_at) VALUES (?,?,?)').run(
@@ -24,63 +25,72 @@ function fixture({ stock = 5, secondStock = 0, serialTracked = false } = {}) {
   }
 
   const inventory = createInventory(db)
+  const asyncDb = createAsyncDatabase(db)
   const actor = { tenantId: 'tenant-a', userId: 'tenant-a-owner', role: 'owner' }
-  const command = (who, action, input) => inventory.command(who, action, input, randomUUID()).result
-  const warehouseId = command(actor, 'warehouse.create', {
-    code: 'MAIN',
-    name: 'Kho chính',
-  }).id
-  const createSku = (sku, name, tracksSerials = false, price = 100) =>
-    command(actor, 'sku.create', {
-      sku,
-      name,
-      price,
-      reorderPoint: 0,
-      serialTracked: tracksSerials,
-    }).id
-  const skuId = createSku('LUMI-SW-01', 'Công tắc thông minh', serialTracked)
-  const secondSkuId = createSku('LUMI-SW-02', 'Cảm biến cửa')
-  const receive = (sku, quantity, serialNumbers = []) => {
+  const command = async (who, action, input) =>
+    (await inventory.command(who, action, input, randomUUID())).result
+  const warehouseId = (
+    await command(actor, 'warehouse.create', {
+      code: 'MAIN',
+      name: 'Kho chính',
+    })
+  ).id
+  const createSku = async (sku, name, tracksSerials = false, price = 100) =>
+    (
+      await command(actor, 'sku.create', {
+        sku,
+        name,
+        price,
+        reorderPoint: 0,
+        serialTracked: tracksSerials,
+      })
+    ).id
+  const skuId = await createSku('LUMI-SW-01', 'Công tắc thông minh', serialTracked)
+  const secondSkuId = await createSku('LUMI-SW-02', 'Cảm biến cửa')
+  const receive = async (sku, quantity, serialNumbers = []) => {
     if (!quantity) return
-    const documentId = command(actor, 'document.create', {
-      type: 'receipt',
-      warehouseId,
-      lines: [{ skuId: sku, quantity, unitCost: 100, serialNumbers }],
-    }).id
-    command(actor, 'document.approve', { id: documentId })
-    command(actor, 'document.post', { id: documentId })
+    const documentId = (
+      await command(actor, 'document.create', {
+        type: 'receipt',
+        warehouseId,
+        lines: [{ skuId: sku, quantity, unitCost: 100, serialNumbers }],
+      })
+    ).id
+    await command(actor, 'document.approve', { id: documentId })
+    await command(actor, 'document.post', { id: documentId })
   }
-  receive(skuId, stock, serialTracked ? ['DEVICE-0001'] : [])
-  receive(secondSkuId, secondStock)
+  await receive(skuId, stock, serialTracked ? ['DEVICE-0001'] : [])
+  await receive(secondSkuId, secondStock)
 
   const sales = createSales(db, {
     executeInventory: (who, action, input) => inventory.executeInTransaction(who, action, input),
   })
-  const execute = (who, action, input) => transaction(db, () => sales.execute(who, action, input))
+  const execute = (who, action, input) =>
+    asyncDb.transaction(() => sales.execute(who, action, input))
 
   return { db, actor, inventory, sales, execute, warehouseId, skuId, secondSkuId }
 }
 
-const withFixture = (options, work) => {
-  const f = fixture(options)
+const withFixture = async (options, work) => {
+  const f = await fixture(options)
   try {
-    work(f)
+    await work(f)
   } finally {
     f.db.close()
   }
 }
 
-test('sales reserves stock, fulfills through an allocated issue, and tracks partial and complete returns', () => {
-  withFixture({}, ({ db, actor, sales, execute, warehouseId, skuId }) => {
-    const created = execute(actor, 'salesOrder.create', {
+test('sales reserves stock, fulfills through an allocated issue, and tracks partial and complete returns', async () => {
+  await withFixture({}, async ({ db, actor, sales, execute, warehouseId, skuId }) => {
+    const created = await execute(actor, 'salesOrder.create', {
       warehouseId,
       customerReference: 'customer-104',
       reference: 'web-104',
       lines: [{ skuId, quantity: 2 }],
     })
-    execute(actor, 'salesOrder.confirm', { id: created.id })
+    await execute(actor, 'salesOrder.confirm', { id: created.id })
 
-    const confirmed = sales.snapshot(actor).salesOrders[0]
+    const confirmed = (await sales.snapshot(actor)).salesOrders[0]
     assert.equal(confirmed.status, 'confirmed')
     assert.equal(confirmed.lines[0].quantity, 2)
     assert.ok(confirmed.lines[0].reservationId)
@@ -91,8 +101,8 @@ test('sales reserves stock, fulfills through an allocated issue, and tracks part
       2,
     )
 
-    const fulfilled = execute(actor, 'salesOrder.fulfill', { id: created.id })
-    const posted = sales.snapshot(actor).salesOrders[0]
+    const fulfilled = await execute(actor, 'salesOrder.fulfill', { id: created.id })
+    const posted = (await sales.snapshot(actor)).salesOrders[0]
     assert.equal(posted.status, 'fulfilled')
     assert.equal(posted.fulfillmentDocumentId, fulfilled.documentId)
     assert.equal(posted.lines[0].returnableQuantity, 2)
@@ -119,12 +129,12 @@ test('sales reserves stock, fulfills through an allocated issue, and tracks part
       3,
     )
 
-    execute(actor, 'salesOrder.return', {
+    await execute(actor, 'salesOrder.return', {
       id: created.id,
       reason: 'Khách đổi ý',
       lines: [{ lineId: posted.lines[0].id, quantity: 1 }],
     })
-    assert.equal(sales.snapshot(actor).salesOrders[0].lines[0].returnableQuantity, 1)
+    assert.equal((await sales.snapshot(actor)).salesOrders[0].lines[0].returnableQuantity, 1)
     assert.equal(
       db
         .prepare('SELECT on_hand FROM balances WHERE tenant_id=? AND sku_id=?')
@@ -132,12 +142,12 @@ test('sales reserves stock, fulfills through an allocated issue, and tracks part
       4,
     )
 
-    execute(actor, 'salesOrder.return', {
+    await execute(actor, 'salesOrder.return', {
       id: created.id,
       reason: 'Trả phần còn lại',
       lines: [{ lineId: posted.lines[0].id, quantity: 1 }],
     })
-    const returned = sales.snapshot(actor).salesOrders[0]
+    const returned = (await sales.snapshot(actor)).salesOrders[0]
     assert.equal(returned.status, 'returned')
     assert.equal(returned.lines[0].returnableQuantity, 0)
     assert.equal(
@@ -149,9 +159,9 @@ test('sales reserves stock, fulfills through an allocated issue, and tracks part
   })
 })
 
-test('a failed multi-line confirmation rolls back earlier reservations and inventory audit rows', () => {
-  withFixture({}, ({ db, actor, execute, warehouseId, skuId, secondSkuId }) => {
-    const order = execute(actor, 'salesOrder.create', {
+test('a failed multi-line confirmation rolls back earlier reservations and inventory audit rows', async () => {
+  await withFixture({}, async ({ db, actor, execute, warehouseId, skuId, secondSkuId }) => {
+    const order = await execute(actor, 'salesOrder.create', {
       warehouseId,
       customerReference: 'customer-205',
       lines: [
@@ -163,7 +173,7 @@ test('a failed multi-line confirmation rolls back earlier reservations and inven
       .prepare("SELECT COUNT(*) AS count FROM audit_events WHERE action='reservation.create'")
       .get().count
 
-    assert.throws(
+    await assert.rejects(
       () => execute(actor, 'salesOrder.confirm', { id: order.id }),
       (error) => error.code === 'INSUFFICIENT_STOCK',
     )
@@ -193,23 +203,23 @@ test('a failed multi-line confirmation rolls back earlier reservations and inven
   })
 })
 
-test('cancelling a confirmed order releases its reservation and serial-tracked fulfillment requires device IDs', () => {
-  withFixture(
+test('cancelling a confirmed order releases its reservation and serial-tracked fulfillment requires device IDs', async () => {
+  await withFixture(
     { stock: 1, serialTracked: true },
-    ({ actor, execute, sales, warehouseId, skuId, db }) => {
-      const order = execute(actor, 'salesOrder.create', {
+    async ({ actor, execute, sales, warehouseId, skuId, db }) => {
+      const order = await execute(actor, 'salesOrder.create', {
         warehouseId,
         customerReference: 'customer-407',
         lines: [{ skuId, quantity: 1 }],
       })
-      execute(actor, 'salesOrder.confirm', { id: order.id })
-      const line = sales.snapshot(actor).salesOrders[0].lines[0]
+      await execute(actor, 'salesOrder.confirm', { id: order.id })
+      const line = (await sales.snapshot(actor)).salesOrders[0].lines[0]
 
-      assert.throws(
+      await assert.rejects(
         () => execute(actor, 'salesOrder.fulfill', { id: order.id }),
         (error) => error.code === 'SERIAL_REQUIRED',
       )
-      assert.equal(sales.snapshot(actor).salesOrders[0].status, 'confirmed')
+      assert.equal((await sales.snapshot(actor)).salesOrders[0].status, 'confirmed')
       assert.equal(
         db
           .prepare('SELECT status FROM reservations WHERE tenant_id=? AND id=?')
@@ -217,8 +227,8 @@ test('cancelling a confirmed order releases its reservation and serial-tracked f
         'active',
       )
 
-      execute(actor, 'salesOrder.cancel', { id: order.id, reason: 'Khách hủy đơn' })
-      assert.equal(sales.snapshot(actor).salesOrders[0].status, 'cancelled')
+      await execute(actor, 'salesOrder.cancel', { id: order.id, reason: 'Khách hủy đơn' })
+      assert.equal((await sales.snapshot(actor)).salesOrders[0].status, 'cancelled')
       const reservation = db
         .prepare('SELECT status,quantity_remaining FROM reservations WHERE tenant_id=? AND id=?')
         .get(actor.tenantId, line.reservationId)
@@ -234,9 +244,9 @@ test('cancelling a confirmed order releases its reservation and serial-tracked f
   )
 })
 
-test('sales records and snapshots stay tenant-scoped and composite actions respect inventory roles', () => {
-  withFixture({}, ({ actor, sales, execute, warehouseId, skuId }) => {
-    const order = execute(actor, 'salesOrder.create', {
+test('sales records and snapshots stay tenant-scoped and composite actions respect inventory roles', async () => {
+  await withFixture({}, async ({ actor, sales, execute, warehouseId, skuId }) => {
+    const order = await execute(actor, 'salesOrder.create', {
       warehouseId,
       customerReference: 'customer-306',
       lines: [{ skuId, quantity: 1 }],
@@ -247,8 +257,8 @@ test('sales records and snapshots stay tenant-scoped and composite actions respe
       role: 'owner',
     }
 
-    assert.deepEqual(sales.snapshot(otherTenant).salesOrders, [])
-    assert.throws(
+    assert.deepEqual((await sales.snapshot(otherTenant)).salesOrders, [])
+    await assert.rejects(
       () => execute(otherTenant, 'salesOrder.confirm', { id: order.id }),
       (error) => error.code === 'NOT_FOUND',
     )
@@ -258,7 +268,7 @@ test('sales records and snapshots stay tenant-scoped and composite actions respe
       'salesOrder.cancel',
     ])
     assert.equal(salesPermissions('staff').includes('salesOrder.fulfill'), false)
-    assert.throws(
+    await assert.rejects(
       () =>
         execute(
           { tenantId: actor.tenantId, userId: 'tenant-a-staff', role: 'staff' },
@@ -270,8 +280,8 @@ test('sales records and snapshots stay tenant-scoped and composite actions respe
   })
 })
 
-test('sales snapshots remain readable when the inventory module is disabled while mutations stop', () => {
-  withFixture({}, ({ db, actor, sales, execute, warehouseId, skuId }) => {
+test('sales snapshots remain readable when the inventory module is disabled while mutations stop', async () => {
+  await withFixture({}, async ({ db, actor, sales, execute, warehouseId, skuId }) => {
     const config = JSON.parse(
       db.prepare('SELECT config_json FROM tenants WHERE id=?').get(actor.tenantId).config_json,
     )
@@ -281,8 +291,8 @@ test('sales snapshots remain readable when the inventory module is disabled whil
       actor.tenantId,
     )
 
-    assert.deepEqual(sales.snapshot(actor).salesOrders, [])
-    assert.throws(
+    assert.deepEqual((await sales.snapshot(actor)).salesOrders, [])
+    await assert.rejects(
       () =>
         execute(actor, 'salesOrder.create', {
           warehouseId,
@@ -294,28 +304,28 @@ test('sales snapshots remain readable when the inventory module is disabled whil
   })
 })
 
-test('public inventory commands apply idempotency and return sales state alongside stock changes', () => {
-  withFixture({}, ({ inventory, actor, warehouseId, skuId }) => {
+test('public inventory commands apply idempotency and return sales state alongside stock changes', async () => {
+  await withFixture({}, async ({ inventory, actor, warehouseId, skuId }) => {
     const key = randomUUID()
     const input = {
       warehouseId,
       customerReference: 'customer-retry',
       lines: [{ skuId, quantity: 2 }],
     }
-    const created = inventory.command(actor, 'salesOrder.create', input, key)
-    const replayed = inventory.command(actor, 'salesOrder.create', input, key)
+    const created = await inventory.command(actor, 'salesOrder.create', input, key)
+    const replayed = await inventory.command(actor, 'salesOrder.create', input, key)
     assert.equal(created.salesOrders.length, 1)
     assert.deepEqual(replayed.result, created.result)
     assert.equal(replayed.salesOrders.length, 1)
 
     const confirmationKey = randomUUID()
-    const confirmed = inventory.command(
+    const confirmed = await inventory.command(
       actor,
       'salesOrder.confirm',
       { id: created.result.id },
       confirmationKey,
     )
-    const confirmedRetry = inventory.command(
+    const confirmedRetry = await inventory.command(
       actor,
       'salesOrder.confirm',
       { id: created.result.id },
@@ -324,13 +334,13 @@ test('public inventory commands apply idempotency and return sales state alongsi
     assert.equal(confirmed.reservations.length, 1)
     assert.equal(confirmedRetry.reservations.length, 1)
     const fulfillmentKey = randomUUID()
-    const fulfilled = inventory.command(
+    const fulfilled = await inventory.command(
       actor,
       'salesOrder.fulfill',
       { id: created.result.id },
       fulfillmentKey,
     )
-    const fulfilledRetry = inventory.command(
+    const fulfilledRetry = await inventory.command(
       actor,
       'salesOrder.fulfill',
       { id: created.result.id },
@@ -343,19 +353,20 @@ test('public inventory commands apply idempotency and return sales state alongsi
   })
 })
 
-test('serial issue records the sold line and its customer warranty month snapshot', () => {
-  withFixture(
+test('serial issue records the sold line and its customer warranty month snapshot', async () => {
+  await withFixture(
     { stock: 1, serialTracked: true },
-    ({ db, actor, inventory, sales, execute, warehouseId, skuId }) => {
-      const created = execute(actor, 'salesOrder.create', {
+    async ({ db, actor, inventory, sales, execute, warehouseId, skuId }) => {
+      const created = await execute(actor, 'salesOrder.create', {
         warehouseId,
         customerReference: 'serial-warranty-customer',
         lines: [{ skuId, quantity: 1, customerWarrantyMonths: 24 }],
       })
-      const line = sales.snapshot(actor).salesOrders.find((order) => order.id === created.id)
-        .lines[0]
-      execute(actor, 'salesOrder.confirm', { id: created.id })
-      const fulfilled = execute(actor, 'salesOrder.fulfill', {
+      const line = (await sales.snapshot(actor)).salesOrders.find(
+        (order) => order.id === created.id,
+      ).lines[0]
+      await execute(actor, 'salesOrder.confirm', { id: created.id })
+      const fulfilled = await execute(actor, 'salesOrder.fulfill', {
         id: created.id,
         lines: [{ lineId: line.id, serialNumbers: ['DEVICE-0001'] }],
       })
@@ -368,10 +379,10 @@ test('serial issue records the sold line and its customer warranty month snapsho
       assert.equal(issue.sales_order_line_id, line.id)
       assert.equal(issue.warranty_months, 24)
       assert.equal(issue.warranty_ends_at, null)
-      const serial = inventory
-        .snapshot(actor)
-        .serials.find((row) => row.serialNumber === 'DEVICE-0001')
-      const warranty = inventory.command(
+      const serial = (await inventory.snapshot(actor)).serials.find(
+        (row) => row.serialNumber === 'DEVICE-0001',
+      )
+      const warranty = await inventory.command(
         actor,
         'warranty.create',
         {
@@ -387,45 +398,49 @@ test('serial issue records the sold line and its customer warranty month snapsho
   )
 })
 
-test('sales returns reconcile manual posted receipts and preserve rounded original carrying value', () => {
-  withFixture({ stock: 0 }, ({ inventory, actor, warehouseId, skuId }) => {
+test('sales returns reconcile manual posted receipts and preserve rounded original carrying value', async () => {
+  await withFixture({ stock: 0 }, async ({ inventory, actor, warehouseId, skuId }) => {
     const command = (action, input) => inventory.command(actor, action, input, randomUUID())
     for (const [quantity, unitCost] of [
       [1, 1],
       [2, 0],
     ]) {
-      const receipt = command('document.create', {
-        type: 'receipt',
-        warehouseId,
-        lines: [{ skuId, quantity, unitCost }],
-      }).result.id
-      command('document.approve', { id: receipt })
-      command('document.post', { id: receipt })
+      const receipt = (
+        await command('document.create', {
+          type: 'receipt',
+          warehouseId,
+          lines: [{ skuId, quantity, unitCost }],
+        })
+      ).result.id
+      await command('document.approve', { id: receipt })
+      await command('document.post', { id: receipt })
     }
-    const created = command('salesOrder.create', {
+    const created = await command('salesOrder.create', {
       warehouseId,
       customerReference: 'return-reconciliation',
       lines: [{ skuId, quantity: 3 }],
     })
     const id = created.result.id
-    command('salesOrder.confirm', { id })
-    const issued = command('salesOrder.fulfill', { id })
+    await command('salesOrder.confirm', { id })
+    const issued = await command('salesOrder.fulfill', { id })
     const sourceDocumentId = issued.result.documentId
     const lineId = issued.salesOrders[0].lines[0].id
-    const receipt = command('document.create', {
-      type: 'receipt',
-      warehouseId,
-      returnToStock: true,
-      sourceDocumentId,
-      reference: 'MANUAL-RETURN',
-      reason: 'Khách trả tại kho',
-      lines: [{ skuId, quantity: 1, unitCost: 0 }],
-    }).result.id
-    command('document.approve', { id: receipt })
-    const manuallyReturned = command('document.post', { id: receipt })
+    const receipt = (
+      await command('document.create', {
+        type: 'receipt',
+        warehouseId,
+        returnToStock: true,
+        sourceDocumentId,
+        reference: 'MANUAL-RETURN',
+        reason: 'Khách trả tại kho',
+        lines: [{ skuId, quantity: 1, unitCost: 0 }],
+      })
+    ).result.id
+    await command('document.approve', { id: receipt })
+    const manuallyReturned = await command('document.post', { id: receipt })
     assert.equal(manuallyReturned.salesOrders[0].lines[0].returnedQuantity, 1)
     assert.equal(manuallyReturned.salesOrders[0].lines[0].returnableQuantity, 2)
-    const completed = command('salesOrder.return', {
+    const completed = await command('salesOrder.return', {
       id,
       reason: 'Trả hai thiết bị còn lại',
       lines: [{ lineId, quantity: 2 }],
@@ -437,15 +452,15 @@ test('sales returns reconcile manual posted receipts and preserve rounded origin
   })
 })
 
-test('sales rejects unsafe order amounts before any order line is persisted', () => {
-  withFixture({}, ({ inventory, actor, warehouseId, skuId }) => {
-    inventory.command(
+test('sales rejects unsafe order amounts before any order line is persisted', async () => {
+  await withFixture({}, async ({ inventory, actor, warehouseId, skuId }) => {
+    await inventory.command(
       actor,
       'sku.update',
       { id: skuId, price: Number.MAX_SAFE_INTEGER },
       randomUUID(),
     )
-    assert.throws(
+    await assert.rejects(
       () =>
         inventory.command(
           actor,
@@ -459,25 +474,27 @@ test('sales rejects unsafe order amounts before any order line is persisted', ()
         ),
       (error) => error.code === 'AMOUNT_OVERFLOW',
     )
-    assert.equal(inventory.snapshot(actor).salesOrders.length, 0)
+    assert.equal((await inventory.snapshot(actor)).salesOrders.length, 0)
   })
 })
 
-test('sales orders use the tenant inventory price and reject missing or tampered client prices', () => {
-  withFixture({}, ({ actor, execute, inventory, sales, warehouseId, skuId }) => {
-    const unknownPriceSku = inventory.command(
-      actor,
-      'sku.create',
-      { sku: 'NO-PRICE', name: 'No price' },
-      randomUUID(),
+test('sales orders use the tenant inventory price and reject missing or tampered client prices', async () => {
+  await withFixture({}, async ({ actor, execute, inventory, sales, warehouseId, skuId }) => {
+    const unknownPriceSku = (
+      await inventory.command(
+        actor,
+        'sku.create',
+        { sku: 'NO-PRICE', name: 'No price' },
+        randomUUID(),
+      )
     ).result.id
-    execute(actor, 'salesOrder.create', {
+    await execute(actor, 'salesOrder.create', {
       warehouseId,
       customerReference: 'customer-price',
       lines: [{ skuId, quantity: 2 }],
     })
-    assert.equal(sales.snapshot(actor).salesOrders[0].lines[0].unitPrice, 100)
-    assert.throws(
+    assert.equal((await sales.snapshot(actor)).salesOrders[0].lines[0].unitPrice, 100)
+    await assert.rejects(
       () =>
         execute(actor, 'salesOrder.create', {
           warehouseId,
@@ -486,7 +503,7 @@ test('sales orders use the tenant inventory price and reject missing or tampered
         }),
       (error) => error.code === 'PRICE_MISMATCH',
     )
-    assert.throws(
+    await assert.rejects(
       () =>
         execute(actor, 'salesOrder.create', {
           warehouseId,
@@ -495,6 +512,6 @@ test('sales orders use the tenant inventory price and reject missing or tampered
         }),
       (error) => error.code === 'PRICE_NOT_SET',
     )
-    assert.equal(sales.snapshot(actor).salesOrders.length, 1)
+    assert.equal((await sales.snapshot(actor)).salesOrders.length, 1)
   })
 })

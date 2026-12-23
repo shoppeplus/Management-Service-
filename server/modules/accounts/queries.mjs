@@ -1,19 +1,22 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { isAdminRole } from '../../access-control.mjs'
 
 export function createAccountsQueries({
   db,
   repository,
+  createRepository,
   now,
   fail,
   permissionsForUser,
   allPermissions,
   defaults,
 }) {
-  const identity = (actor) => {
-    const row = repository.findIdentity(actor.userId, actor.tenantId)
+  const identity = async (actor, executor = db) => {
+    const repo = executor === db ? repository : createRepository(executor)
+    const row = await repo.findIdentity(actor.userId, actor.tenantId)
     if (!row) fail(401, 'UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.')
-    const permissions = permissionsForUser(db, row.tenant_id, row.id, row.role)
-    if (['owner', 'admin'].includes(row.role)) permissions.push('account.users.manage')
+    const permissions = await permissionsForUser(executor, row.tenant_id, row.id, row.role)
+    if (isAdminRole(row.role)) permissions.push('account.users.manage')
     return {
       actor: { userId: row.id, tenantId: row.tenant_id, role: row.role },
       user: { id: row.id, name: row.name, email: row.email ?? null, role: row.role },
@@ -21,8 +24,8 @@ export function createAccountsQueries({
       permissions: [...new Set(permissions)],
     }
   }
-  const requireManager = (actor) => {
-    const value = identity(actor)
+  const requireManager = async (actor, executor = db) => {
+    const value = await identity(actor, executor)
     if (!value.permissions.includes('account.users.manage'))
       fail(403, 'FORBIDDEN', 'Bạn không có quyền quản lý tài khoản nhân viên.')
     return value
@@ -44,61 +47,62 @@ export function createAccountsQueries({
         createdAt: now().toISOString(),
       })
     },
-    loginEvents(actor) {
-      const current = requireManager(actor)
+    async loginEvents(actor) {
+      const current = await requireManager(actor)
       return {
-        events: repository.listLoginEvents(current.tenant.id).map((row) => ({
+        events: (await repository.listLoginEvents(current.tenant.id)).map((row) => ({
           ...row,
           succeeded: Boolean(row.succeeded),
         })),
       }
     },
-    permissionCatalog(actor) {
-      requireManager(actor)
+    async permissionCatalog(actor) {
+      await requireManager(actor)
       return { permissions: allPermissions, defaults }
     },
-    listUsers(actor) {
-      const current = requireManager(actor)
+    async listUsers(actor) {
+      const current = await requireManager(actor)
       const currentTime = now()
       const onlineSince = new Date(currentTime.getTime() - 5 * 60 * 1000).toISOString()
-      return {
-        users: repository
-          .listUsers({
-            tenantId: current.tenant.id,
-            onlineSince,
-            currentTime: currentTime.toISOString(),
-          })
-          .map((row) => ({
-            ...row,
-            active: Boolean(row.active),
-            isOnline: Boolean(row.isOnline),
-            lastActivityAt: row.lastActivityAt ?? null,
-            email: row.email ?? null,
-            permissions: permissionsForUser(db, current.tenant.id, row.id, row.role),
-          })),
-      }
-    },
-    userActivity(actor, userId) {
-      const current = requireManager(actor)
-      if (!repository.findUser(userId, current.tenant.id))
-        fail(404, 'NOT_FOUND', 'Không tìm thấy nhân viên trong doanh nghiệp.')
-      const events = repository
-        .listUserActivity({ tenantId: current.tenant.id, userId })
-        .map((row) => {
-          const details = row.detailsJson ? JSON.parse(row.detailsJson) : null
-          return {
-            id: row.id,
-            kind: row.kind,
-            action: row.action,
-            entityId: row.entityId,
-            description:
-              details && typeof details.description === 'string' ? details.description : null,
-            succeeded: row.succeeded === null ? null : Boolean(row.succeeded),
-            createdAt: row.createdAt,
-            actorName: row.actorName ?? null,
-            performedByTarget: Boolean(row.performedByTarget),
-          }
+      const rows = await repository.listUsers({
+        tenantId: current.tenant.id,
+        onlineSince,
+        currentTime: currentTime.toISOString(),
+      })
+      const users = []
+      for (const row of rows) {
+        users.push({
+          ...row,
+          active: Boolean(row.active),
+          isOnline: Boolean(row.isOnline),
+          lastActivityAt: row.lastActivityAt ?? null,
+          email: row.email ?? null,
+          permissions: await permissionsForUser(db, current.tenant.id, row.id, row.role),
         })
+      }
+      return { users }
+    },
+    async userActivity(actor, userId) {
+      const current = await requireManager(actor)
+      if (!(await repository.findUser(userId, current.tenant.id)))
+        fail(404, 'NOT_FOUND', 'Không tìm thấy nhân viên trong doanh nghiệp.')
+      const events = (
+        await repository.listUserActivity({ tenantId: current.tenant.id, userId })
+      ).map((row) => {
+        const details = row.detailsJson ? JSON.parse(row.detailsJson) : null
+        return {
+          id: row.id,
+          kind: row.kind,
+          action: row.action,
+          entityId: row.entityId,
+          description:
+            details && typeof details.description === 'string' ? details.description : null,
+          succeeded: row.succeeded === null ? null : Boolean(row.succeeded),
+          createdAt: row.createdAt,
+          actorName: row.actorName ?? null,
+          performedByTarget: Boolean(row.performedByTarget),
+        }
+      })
       return { events }
     },
   }

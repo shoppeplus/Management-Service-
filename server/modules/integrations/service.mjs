@@ -12,7 +12,7 @@ export function createIntegrationSettings(db, options = {}) {
   const {
     encryptionKey = process.env.INTEGRATION_ENCRYPTION_KEY,
     tiktokBusinessEnabled = process.env.TIKTOK_BUSINESS_ENABLED === 'true',
-    fetchImpl = globalThis.fetch,
+    fetchImpl: transport = globalThis.fetch,
     defaults = {
       gemini: {
         apiKey: process.env.GEMINI_API_KEY || '',
@@ -36,6 +36,23 @@ export function createIntegrationSettings(db, options = {}) {
     },
     now = () => new Date(),
   } = options
+
+  // Signed GET endpoints require query credentials. Do not forward or log the URL.
+  const fetchImpl =
+    typeof transport !== 'function'
+      ? undefined
+      : async (url, init) => {
+          try {
+            return await transport(url, {
+              ...init,
+              redirect: 'error',
+              cache: 'no-store',
+              referrerPolicy: 'no-referrer',
+            })
+          } catch {
+            throw new Error('Provider transport failed')
+          }
+        }
 
   let access
   const vault = createCryptoVault(db, {

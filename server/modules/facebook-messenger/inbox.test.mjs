@@ -9,7 +9,7 @@ afterEach(() => {
 })
 
 describe('Facebook Messenger customer history', () => {
-  it('records the earliest inbound message and ignores outbound messages', () => {
+  it('records the earliest inbound message and ignores outbound messages', async () => {
     const db = openDatabase()
     databases.push(db)
     db.prepare('INSERT INTO tenants(id,name,created_at) VALUES(?,?,?)').run(
@@ -30,7 +30,7 @@ describe('Facebook Messenger customer history', () => {
         '2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')`,
     ).run()
 
-    const result = importFacebookMessengerMessages(db, {
+    const result = await importFacebookMessengerMessages(db, {
       tenantId: 'tenant-a',
       pageId: '1234',
       messages: [

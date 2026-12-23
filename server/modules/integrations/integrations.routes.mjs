@@ -1,4 +1,5 @@
 import { importTikTokShopOrders } from './order-import.mjs'
+import { trackSync } from '../notifications/service.mjs'
 import { createIntegrationsRepository } from './repository.mjs'
 import {
   parseTikTokShopAssignmentInput,
@@ -8,6 +9,17 @@ import {
   parseTikTokShopProductIdsInput,
   parseTikTokShopReplyInput,
 } from './schema.mjs'
+
+const repositoryCache = new WeakMap()
+
+function getRepository(db) {
+  let repository = repositoryCache.get(db)
+  if (!repository) {
+    repository = createIntegrationsRepository(db)
+    repositoryCache.set(db, repository)
+  }
+  return repository
+}
 
 export async function handleRoute({
   request,
@@ -35,7 +47,7 @@ export async function handleRoute({
       throw fail(400, 'INVALID_PATH', 'Đường dẫn yêu cầu không hợp lệ.')
     }
     const synced = await integrations.syncTikTokShopMessages(actor, shopId)
-    const persisted = business.importTikTokShopMessages(actor, shopId, synced.conversations)
+    const persisted = await business.importTikTokShopMessages(actor, shopId, synced.conversations)
     send(200, {
       shopId,
       ...persisted,
@@ -61,8 +73,8 @@ export async function handleRoute({
       if (error?.status) throw error
       throw fail(400, 'INVALID_REQUEST', 'Yêu cầu gửi tin nhắn TikTok Shop không hợp lệ.')
     }
-    const target = business.getTikTokShopReplyTarget(actor, conversationId)
-    business.claimTikTokShopConversation(actor, conversationId)
+    const target = await business.getTikTokShopReplyTarget(actor, conversationId)
+    await business.claimTikTokShopConversation(actor, conversationId)
     const sent = await integrations.sendTikTokShopMessage(
       actor,
       target.shopId,
@@ -71,7 +83,7 @@ export async function handleRoute({
     )
     send(
       200,
-      business.recordTikTokShopReply(actor, conversationId, {
+      await business.recordTikTokShopReply(actor, conversationId, {
         ...input,
         messageId: sent.messageId,
         sentAt: sent.sentAt,
@@ -81,17 +93,17 @@ export async function handleRoute({
   }
 
   if (url.pathname === `${accountsPath}/order-warehouses` && method === 'GET') {
-    send(200, integrations.listTikTokShopOrderWarehouses(actor))
+    send(200, await integrations.listTikTokShopOrderWarehouses(actor))
     return true
   }
 
   if (url.pathname === accountsPath && method === 'GET') {
-    send(200, integrations.listTikTokShopAccounts(actor))
+    send(200, await integrations.listTikTokShopAccounts(actor))
     return true
   }
 
   if (url.pathname === assignmentsPath && method === 'GET') {
-    send(200, integrations.listTikTokShopAssignmentOptions(actor))
+    send(200, await integrations.listTikTokShopAssignmentOptions(actor))
     return true
   }
 
@@ -105,7 +117,12 @@ export async function handleRoute({
     } catch {
       throw fail(400, 'INVALID_PATH', 'Đường dẫn yêu cầu không hợp lệ.')
     }
-    send(200, await integrations.syncTikTokShopProducts(actor, shopId))
+    send(
+      200,
+      await trackSync(db, actor, 'TikTok Shop', shopId, () =>
+        integrations.syncTikTokShopProducts(actor, shopId),
+      ),
+    )
     return true
   }
 
@@ -119,7 +136,7 @@ export async function handleRoute({
     } catch {
       throw fail(400, 'INVALID_PATH', 'Đường dẫn yêu cầu không hợp lệ.')
     }
-    send(200, integrations.getTikTokShopCatalog(actor, shopId))
+    send(200, await integrations.getTikTokShopCatalog(actor, shopId))
     return true
   }
 
@@ -141,7 +158,7 @@ export async function handleRoute({
     }
     send(
       200,
-      integrations.setTikTokShopCatalogMappings(
+      await integrations.setTikTokShopCatalogMappings(
         actor,
         shopId,
         parseTikTokShopCatalogMappingsInput(input),
@@ -168,20 +185,20 @@ export async function handleRoute({
     }
     const parsedInput = parseTikTokShopOrderSyncInput(input)
 
-    const repository = createIntegrationsRepository(db)
-    const warehouse = repository.findActiveWarehouse(actor.tenantId, parsedInput.warehouseId)
+    const repository = getRepository(db)
+    const warehouse = await repository.findActiveWarehouse(actor.tenantId, parsedInput.warehouseId)
     if (!warehouse) throw fail(422, 'INVALID_WAREHOUSE', 'Kho đã chọn không tồn tại hoặc đã ngừng.')
-    const synced = await integrations.syncTikTokShopOrders(actor, shopId)
-    send(
-      200,
-      importTikTokShopOrders({
+    const result = await trackSync(db, actor, 'TikTok Shop', shopId, async () => {
+      const synced = await integrations.syncTikTokShopOrders(actor, shopId)
+      return importTikTokShopOrders({
         repository,
         business,
         actor,
         synced,
         warehouseId: parsedInput.warehouseId,
-      }),
-    )
+      })
+    })
+    send(200, result)
     return true
   }
 
@@ -196,7 +213,7 @@ export async function handleRoute({
       throw fail(400, 'INVALID_PATH', 'Đường dẫn yêu cầu không hợp lệ.')
     }
     if (method === 'GET') {
-      send(200, integrations.listTikTokShopProducts(actor, shopId))
+      send(200, await integrations.listTikTokShopProducts(actor, shopId))
       return true
     }
     let input
@@ -207,7 +224,11 @@ export async function handleRoute({
     }
     send(
       200,
-      integrations.setTikTokShopProducts(actor, shopId, parseTikTokShopProductIdsInput(input)),
+      await integrations.setTikTokShopProducts(
+        actor,
+        shopId,
+        parseTikTokShopProductIdsInput(input),
+      ),
     )
     return true
   }
@@ -230,7 +251,11 @@ export async function handleRoute({
     }
     send(
       200,
-      integrations.setTikTokShopCategories(actor, shopId, parseTikTokShopCategoriesInput(input)),
+      await integrations.setTikTokShopCategories(
+        actor,
+        shopId,
+        parseTikTokShopCategoriesInput(input),
+      ),
     )
     return true
   }
@@ -251,7 +276,10 @@ export async function handleRoute({
     } catch {
       throw fail(400, 'INVALID_REQUEST', 'Yêu cầu phân công TikTok Shop không hợp lệ.')
     }
-    send(200, integrations.assignTikTokShop(actor, shopId, parseTikTokShopAssignmentInput(input)))
+    send(
+      200,
+      await integrations.assignTikTokShop(actor, shopId, parseTikTokShopAssignmentInput(input)),
+    )
     return true
   }
 
@@ -267,7 +295,7 @@ export async function handleRoute({
     } catch {
       throw fail(400, 'INVALID_PATH', 'Đường dẫn yêu cầu không hợp lệ.')
     }
-    send(200, integrations.unassignTikTokShop(actor, shopId, userId))
+    send(200, await integrations.unassignTikTokShop(actor, shopId, userId))
     return true
   }
 
@@ -281,7 +309,7 @@ export async function handleRoute({
     } catch {
       throw fail(400, 'INVALID_PATH', 'Đường dẫn yêu cầu không hợp lệ.')
     }
-    send(200, integrations.removeTikTokShopAccount(actor, shopId))
+    send(200, await integrations.removeTikTokShopAccount(actor, shopId))
     return true
   }
 
