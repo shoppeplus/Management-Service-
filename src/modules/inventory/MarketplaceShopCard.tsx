@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { useI18n } from '../../i18n'
+import { INV } from '../../components/inventoryShellClasses'
 import type { Warehouse } from '../../types/inventory'
 import {
   stageMarketplaceReconciliation,
@@ -35,6 +36,18 @@ const integer = (value: string, label: string) => {
   if (!Number.isSafeInteger(parsed)) throw new Error(`${label}: giá trị vượt giới hạn an toàn.`)
   return parsed
 }
+
+const driftBadgeTone: Record<string, string> = {
+  oversold_risk: 'bg-[#fee2e2] text-[#b42318]',
+  under_published: 'bg-[#fef3c7] text-[#92400e]',
+  in_sync: 'bg-[#dcfce7] text-[#166534]',
+}
+
+const policyControlClass =
+  'w-full min-w-0 min-h-10 px-[0.6rem] py-[0.45rem] border border-[var(--border,#dcd9e7)] rounded-[0.55rem] bg-white text-inherit'
+
+const policyLabelClass =
+  'grid gap-[0.35rem] text-[var(--text-muted,#626071)] text-[0.8rem] font-[650]'
 
 export function MarketplaceShopCard({
   shop,
@@ -116,12 +129,13 @@ export function MarketplaceShopCard({
   }
 
   return (
-    <article className="marketplace-shop-card">
-      <h3>{shop.shopName}</h3>
-      <div className="marketplace-policy-fields">
-        <label>
+    <article className="grid gap-[0.85rem] rounded-[0.8rem] border border-[var(--border,#e5e2ed)] bg-white p-4">
+      <h3 className="m-0 text-[var(--text-strong,#29263a)]">{shop.shopName}</h3>
+      <div className="grid grid-cols-[repeat(4,minmax(9rem,1fr))_auto] items-end gap-3 max-[900px]:grid-cols-2 max-[560px]:grid-cols-1">
+        <label className={policyLabelClass}>
           {t('Chế độ đồng bộ', 'Sync mode')}
           <select
+            className={policyControlClass}
             value={policy.syncMode}
             disabled={!canManage}
             onChange={(event) => change('syncMode', event.target.value as PolicyEdit['syncMode'])}
@@ -132,9 +146,10 @@ export function MarketplaceShopCard({
             </option>
           </select>
         </label>
-        <label>
+        <label className={policyLabelClass}>
           {t('Kho mặc định', 'Default warehouse')}
           <select
+            className={policyControlClass}
             value={policy.defaultWarehouseId ?? ''}
             disabled={!canManage}
             onChange={(event) => change('defaultWarehouseId', event.target.value || null)}
@@ -147,9 +162,10 @@ export function MarketplaceShopCard({
             ))}
           </select>
         </label>
-        <label>
+        <label className={policyLabelClass}>
           {t('Tồn đệm an toàn', 'Safety buffer')}
           <input
+            className={policyControlClass}
             type="number"
             disabled={!canManage}
             min="0"
@@ -158,9 +174,10 @@ export function MarketplaceShopCard({
             onChange={(event) => change('safetyBuffer', event.target.value)}
           />
         </label>
-        <label>
+        <label className={policyLabelClass}>
           {t('Tỷ lệ phân bổ (%)', 'Allocation (%)')}
           <input
+            className={policyControlClass}
             type="number"
             disabled={!canManage}
             min="1"
@@ -181,8 +198,8 @@ export function MarketplaceShopCard({
           </button>
         )}
       </div>
-      <div className="inv-table-scroll">
-        <table className="inv-table">
+      <div className={INV.tableScroll}>
+        <table className={INV.table}>
           <thead>
             <tr>
               <th>SKU</th>
@@ -203,7 +220,11 @@ export function MarketplaceShopCard({
                 <td>{row.remoteQuantity ?? '—'}</td>
                 <td>{row.publishableStock}</td>
                 <td>
-                  <span className={`marketplace-drift ${row.driftStatus.toLowerCase()}`}>
+                  <span
+                    className={`inline-flex rounded-full px-2 py-1 text-[0.72rem] font-bold whitespace-nowrap ${
+                      driftBadgeTone[row.driftStatus.toLowerCase()] ?? 'bg-[#eef2f6] text-[#475569]'
+                    }`}
+                  >
                     {row.driftStatus}
                   </span>
                 </td>
@@ -211,7 +232,7 @@ export function MarketplaceShopCard({
             ))}
             {!rows.length && (
               <tr>
-                <td className="inv-empty" colSpan={5}>
+                <td className={INV.empty} colSpan={5}>
                   {t('Chưa có SKU đã liên kết.', 'No linked SKUs yet.')}
                 </td>
               </tr>

@@ -62,8 +62,12 @@ export function createFacebookMessengerService({
       throw new Error('API trả về JSON không hợp lệ. Vui lòng kiểm tra backend.')
     }
     if (!response.ok) {
-      if (response.status === 401) notifyAuthenticationExpired()
       const error = isRecord(result) && isRecord(result.error) ? result.error : {}
+      if (
+        error.code === 'UNAUTHENTICATED' ||
+        (response.status === 401 && error.code !== 'FACEBOOK_REAUTH_REQUIRED')
+      )
+        notifyAuthenticationExpired()
       throw new Error(
         typeof error.message === 'string'
           ? error.message

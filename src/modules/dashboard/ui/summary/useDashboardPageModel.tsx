@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Headphones, ShoppingBag, Truck, Wallet } from 'lucide-react'
+import { CheckCheck, Headphones, ShoppingBag, Truck, Wallet } from 'lucide-react'
 import { useI18n } from '../../../../i18n'
 import { APP_MODE } from '../../../../services/inboxService'
 import { useOperations } from '../../../../lib/operationsContext'
@@ -101,7 +101,9 @@ export function useDashboardPageModel() {
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
-    const timer = setInterval(() => setNow(new Date()), 60_000)
+    const timer = setInterval(() => {
+      if (!document.hidden) setNow(new Date())
+    }, 60_000)
     return () => {
       mounted.current = false
       clearInterval(timer)
@@ -159,6 +161,17 @@ export function useDashboardPageModel() {
       icon: ShoppingBag,
       tone: 'blue',
       formatter: count,
+    },
+    {
+      key: 'deliveredValue' as const,
+      title: t('Giá trị đã giao', 'Delivered value'),
+      hint: t(
+        `Đơn tạo trong kỳ đã giao (${count(overview.summary.deliveredCount)} đơn)`,
+        `Delivered orders created in period (${count(overview.summary.deliveredCount)})`,
+      ),
+      icon: CheckCheck,
+      tone: 'green',
+      formatter: (value: number) => money(value, locale),
     },
   ]
   const workload = [

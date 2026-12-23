@@ -5,6 +5,7 @@ import { useOperations } from '../../lib/operationsContext'
 import { operationLabel } from '../../lib/operationLabels'
 import { operationsErrorMessage } from '../../lib/operationErrors'
 import type { CreateTicketInput } from '../operations/types'
+import { OPS } from '../../components/operationsClasses'
 
 export default function TicketForm({
   customerId,
@@ -89,10 +90,10 @@ export default function TicketForm({
       }}
       wide
     >
-      <form className="ops-form" onSubmit={submit}>
+      <form className={OPS.form} onSubmit={submit}>
         <div className="modal-body">
-          <div className="ops-field-grid">
-            <label className="ops-field">
+          <div className={OPS.fieldGrid}>
+            <label className={OPS.fieldInGrid}>
               {t('Khách hàng', 'Customer')}
               <select
                 required
@@ -115,7 +116,7 @@ export default function TicketForm({
                 ))}
               </select>
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               {t('Đơn hàng liên quan', 'Related order')}
               <select
                 value={input.orderId || ''}
@@ -130,7 +131,7 @@ export default function TicketForm({
                 ))}
               </select>
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               {t('Hội thoại liên quan', 'Related conversation')}
               <select
                 value={input.conversationId || ''}
@@ -145,7 +146,7 @@ export default function TicketForm({
                 ))}
               </select>
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               {t('Phân loại', 'Category')}
               <select
                 value={input.category}
@@ -160,7 +161,7 @@ export default function TicketForm({
                 ))}
               </select>
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               {t('Mức ưu tiên', 'Priority')}
               <select
                 value={input.priority}
@@ -175,7 +176,7 @@ export default function TicketForm({
                 ))}
               </select>
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               {t('Người phụ trách', 'Assignee')}
               <select
                 value={input.assigneeId || ''}
@@ -190,7 +191,7 @@ export default function TicketForm({
               </select>
             </label>
           </div>
-          <label className="ops-field">
+          <label className={`${OPS.field} mt-4`}>
             {t('Tiêu đề', 'Subject')}
             <input
               required
@@ -204,7 +205,7 @@ export default function TicketForm({
               )}
             />
           </label>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Mô tả chi tiết', 'Description')}
             <textarea
               required
@@ -219,14 +220,14 @@ export default function TicketForm({
               )}
             />
           </label>
-          <p className="ops-form-hint">
+          <p className={OPS.formHint}>
             {t(
               'SLA được tính từ lúc tạo: Khẩn cấp 2 giờ · Cao 4 giờ · Bình thường 24 giờ · Thấp 48 giờ.',
               'SLA starts at creation: Urgent 2h · High 4h · Normal 24h · Low 48h.',
             )}
           </p>
           {error && (
-            <p className="ops-form-error" role="alert">
+            <p className={OPS.formError} role="alert">
               {error}
             </p>
           )}

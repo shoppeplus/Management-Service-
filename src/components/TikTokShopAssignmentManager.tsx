@@ -5,6 +5,7 @@ import {
   integrationSettingsService,
   type TikTokShopAssignmentOption,
 } from '../services/integrationSettings'
+import { SHOP_ASSIGN } from './teams/classes'
 
 type AssignableUser = {
   id: string
@@ -78,12 +79,12 @@ export default function TikTokShopAssignmentManager({ users }: { users: Assignab
 
   return (
     <section
-      className="team-shop-assignment-panel mt-6 space-y-4 rounded-xl border border-slate-200 bg-white p-4"
+      className={SHOP_ASSIGN.panel}
       aria-label={t('Phân công TikTok Shop', 'TikTok Shop assignments')}
     >
-      <header className="team-shop-assignment-header">
-        <div className="team-shop-assignment-heading">
-          <span className="team-shop-assignment-heading-icon">
+      <header className={SHOP_ASSIGN.header}>
+        <div className={SHOP_ASSIGN.heading}>
+          <span className={SHOP_ASSIGN.headingIcon}>
             <Store size={16} aria-hidden="true" />
           </span>
           <div>
@@ -98,7 +99,7 @@ export default function TikTokShopAssignmentManager({ users }: { users: Assignab
         </div>
         <button
           type="button"
-          className="team-shop-assignment-refresh"
+          className={SHOP_ASSIGN.refresh}
           disabled={loading}
           onClick={() => void load()}
         >
@@ -108,13 +109,13 @@ export default function TikTokShopAssignmentManager({ users }: { users: Assignab
       </header>
 
       {error && (
-        <p className="team-shop-assignment-message team-shop-assignment-error" role="alert">
+        <p className={SHOP_ASSIGN.error} role="alert">
           <AlertTriangle size={14} aria-hidden="true" />
           {error}
         </p>
       )}
       {notice && (
-        <p className="team-shop-assignment-message team-shop-assignment-success" role="status">
+        <p className={SHOP_ASSIGN.success} role="status">
           <CheckCircle2 size={14} aria-hidden="true" />
           {notice}
         </p>
@@ -123,25 +124,21 @@ export default function TikTokShopAssignmentManager({ users }: { users: Assignab
       {loading ? (
         <p>{t('Đang tải…', 'Loading…')}</p>
       ) : shops.length === 0 ? (
-        <p className="team-shop-assignment-empty">
+        <p className={SHOP_ASSIGN.empty}>
           {t(
             'Chưa có Shop trong phạm vi được phân công. Shop cần có tag danh mục phù hợp.',
             'No Shops are currently in scope. Shops need a matching category tag.',
           )}
         </p>
       ) : (
-        <div className="team-shop-assignment-list">
+        <div className={SHOP_ASSIGN.list}>
           {shops.map((shop) => (
-            <fieldset
-              key={shop.shopId}
-              className="team-shop-assignment-shop"
-              aria-label={shop.accountName}
-            >
-              <legend className="team-shop-assignment-shop-name">
+            <fieldset key={shop.shopId} className={SHOP_ASSIGN.shop} aria-label={shop.accountName}>
+              <legend className={SHOP_ASSIGN.shopName}>
                 <span>{shop.accountName}</span>
                 <code>{shop.shopId}</code>
               </legend>
-              <p className="team-shop-assignment-categories">
+              <p className={SHOP_ASSIGN.categories}>
                 {t('Danh mục:', 'Categories:')}{' '}
                 {shop.categories.join(', ') || t('Chưa gắn tag', 'Untagged')}
               </p>
@@ -150,12 +147,12 @@ export default function TikTokShopAssignmentManager({ users }: { users: Assignab
                   {t('Chưa có Member trong nhóm để phân công.', 'No team Members available.')}
                 </p>
               ) : (
-                <div className="team-shop-assignment-members">
+                <div className={SHOP_ASSIGN.members}>
                   {users.map((user) => {
                     const checked = shop.assignments.some((item) => item.userId === user.id)
                     const key = `${shop.shopId}:${user.id}`
                     return (
-                      <label key={user.id} className="team-shop-assignment-member">
+                      <label key={user.id} className={SHOP_ASSIGN.member}>
                         <input
                           type="checkbox"
                           checked={checked}

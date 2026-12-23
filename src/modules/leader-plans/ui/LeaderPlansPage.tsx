@@ -19,7 +19,7 @@ import { ActivePlans, PlanHistory, PlanPerformance, PlanWorkload } from './PlanS
 import { PlanEditor } from './PlanEditor'
 import { PlanTaskProgress } from './PlanTaskProgress'
 import { dueDateForPeriod, displayDate, errorText, type AvailableJobView } from './plan-display'
-import '../leader-plans.css'
+import { LP } from './classes'
 
 export default function LeaderPlansPage() {
   const { t, locale } = useI18n()
@@ -231,10 +231,10 @@ export default function LeaderPlansPage() {
   }
 
   return (
-    <main className="leader-plans-page">
-      <header className="leader-plans-header">
+    <main className={LP.page}>
+      <header className={LP.header}>
         <div>
-          <span className="leader-plans-eyebrow">{t('ĐIỀU HÀNH NHÓM', 'TEAM OPERATIONS')}</span>
+          <span className={LP.eyebrow}>{t('ĐIỀU HÀNH NHÓM', 'TEAM OPERATIONS')}</span>
           <h1>{t('Bảng Kế hoạch', 'Plan board')}</h1>
           <p>
             {t(
@@ -243,13 +243,13 @@ export default function LeaderPlansPage() {
             )}
           </p>
         </div>
-        <div className="leader-plans-header-actions">
-          <Link className="leader-plans-secondary-link" to="/team-jobs">
+        <div className={LP.headerActions}>
+          <Link className={LP.btnSecondary} to="/team-jobs">
             <ClipboardList size={16} />
             {t('Quản lý công việc', 'Manage jobs')}
           </Link>
           {canManage && !hasCurrentPeriodPlan && !showEditor && (
-            <button type="button" className="leader-plans-primary" onClick={beginCreate}>
+            <button type="button" className={LP.btnPrimary} onClick={beginCreate}>
               <Plus size={16} />
               {t('Tạo kế hoạch', 'Create plan')}
             </button>
@@ -257,11 +257,11 @@ export default function LeaderPlansPage() {
         </div>
       </header>
 
-      <section className="leader-plans-toolbar" aria-label={t('Bộ lọc kế hoạch', 'Plan filters')}>
-        <div className="leader-plans-toolbar-start">
-          <span className="leader-plans-toolbar-label">{t('Xem theo', 'View by')}</span>
+      <section className={LP.toolbar} aria-label={t('Bộ lọc kế hoạch', 'Plan filters')}>
+        <div className={LP.toolbarStart}>
+          <span className={LP.toolbarLabel}>{t('Xem theo', 'View by')}</span>
           <div
-            className="leader-plans-period-toggle"
+            className={LP.periodToggle}
             role="group"
             aria-label={t('Loại kỳ kế hoạch', 'Plan period type')}
           >
@@ -270,7 +270,7 @@ export default function LeaderPlansPage() {
                 type="button"
                 key={type}
                 aria-pressed={periodType === type}
-                className={periodType === type ? 'is-active' : ''}
+                className={periodType === type ? LP.periodBtnActive : LP.periodBtn}
                 onClick={() => changePeriodType(type)}
               >
                 {type === 'week' ? t('Tuần', 'Week') : t('Tháng', 'Month')}
@@ -278,7 +278,7 @@ export default function LeaderPlansPage() {
             ))}
           </div>
         </div>
-        <div className="leader-plans-period-nav">
+        <div className={LP.periodNav}>
           <button
             type="button"
             aria-label={t('Kỳ trước', 'Previous period')}
@@ -286,7 +286,7 @@ export default function LeaderPlansPage() {
           >
             <ArrowLeft size={16} />
           </button>
-          <label className="leader-plans-date-picker">
+          <label className={LP.datePicker}>
             <CalendarDays size={16} />
             <input
               type="date"
@@ -312,12 +312,12 @@ export default function LeaderPlansPage() {
       </section>
 
       {error && (
-        <p className="leader-plans-alert" role="alert">
+        <p className={LP.alert} role="alert">
           {error}
         </p>
       )}
       {notice && (
-        <p className="leader-plans-notice" role="status">
+        <p className={LP.notice} role="status">
           {notice}
         </p>
       )}
@@ -351,7 +351,7 @@ export default function LeaderPlansPage() {
           t={t}
         />
       )}
-      <div className="leader-plans-dashboard-grid">
+      <div className={LP.dashboardGrid}>
         <ActivePlans
           loading={loading}
           plans={report?.plans ?? []}

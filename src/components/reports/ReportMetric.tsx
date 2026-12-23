@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
+import { DASH, DASH_TONES } from '../dashboardShellClasses'
 
 export function Metric({
   title,
@@ -14,14 +15,14 @@ export function Metric({
   tone: 'purple' | 'blue' | 'green' | 'amber'
 }) {
   return (
-    <article className="dashboard-metric">
-      <div className="dashboard-metric-heading">
+    <article className={DASH.metric}>
+      <div className={DASH.metricHeading}>
         <span>{title}</span>
-        <span className={`dashboard-icon dashboard-tone-${tone}`}>
+        <span className={`${DASH.metricIcon} ${DASH_TONES[tone]}`}>
           <Icon size={18} />
         </span>
       </div>
-      <strong className="dashboard-metric-value">{value}</strong>
+      <strong className={DASH.metricValue}>{value}</strong>
       <p>{detail}</p>
     </article>
   )

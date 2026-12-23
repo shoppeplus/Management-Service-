@@ -1,6 +1,6 @@
-import { Briefcase } from 'lucide-react'
 import { PRODUCT_CATEGORY_TREE } from '../../../../lib/productCategories'
 import type { TeamJobsPageViewState } from './useTeamJobsPageModel'
+import { TJ } from './classes'
 
 export function renderTeamJobsPanel(model: TeamJobsPageViewState) {
   const {
@@ -18,82 +18,101 @@ export function renderTeamJobsPanel(model: TeamJobsPageViewState) {
     jobPriority,
     setJobPriority,
     assignableJobUsers,
+    setCreateModalOpen,
     handleCreateJob,
   } = model
+  const categoryOptions =
+    tier === 'F0' ? PRODUCT_CATEGORY_TREE.map((cat) => cat.name) : (scope?.categories ?? [])
+
   return (
-    <form
-      onSubmit={(event) => void handleCreateJob(event)}
-      className="team-jobs-panel team-jobs-create-form rounded-xl border border-slate-200 bg-white p-4 space-y-3"
-    >
-      <h2 className="team-jobs-panel-title flex items-center gap-2 font-semibold text-slate-900">
-        <Briefcase size={16} />
-        {t('Tạo & đẩy công việc (Job Assignment)', 'Create & Assign Job')}
-      </h2>
-      <div className="grid md:grid-cols-4 gap-3">
-        <input
-          required
-          value={jobTitle}
-          onChange={(event) => setJobTitle(event.target.value)}
-          placeholder={t('Tiêu đề công việc', 'Job title')}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-        />
-        <select
-          required
-          value={jobAssigneeId}
-          onChange={(event) => setJobAssigneeId(event.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-        >
-          <option value="">{t('-- Chọn người nhận việc --', '-- Select Assignee --')}</option>
-          {assignableJobUsers.map((user) => (
-            <option key={user.id} value={user.id}>
-              {user.label}
-            </option>
-          ))}
-        </select>
-        <select
-          value={jobCategory}
-          onChange={(event) => setJobCategory(event.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-        >
-          <option value="">
-            {t('-- Chọn ngành hàng (tùy chọn) --', '-- Select Category (optional) --')}
-          </option>
-          {(tier === 'F0'
-            ? PRODUCT_CATEGORY_TREE.map((cat) => cat.name)
-            : (scope?.categories ?? [])
-          ).map((categoryName) => (
-            <option key={categoryName} value={categoryName}>
-              {categoryName}
-            </option>
-          ))}
-        </select>
-        <select
-          value={jobPriority}
-          onChange={(event) =>
-            setJobPriority(event.target.value as 'low' | 'normal' | 'high' | 'urgent')
-          }
-          aria-label={t('Mức độ ưu tiên', 'Priority')}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-        >
-          <option value="low">{t('Ưu tiên thấp', 'Low priority')}</option>
-          <option value="normal">{t('Ưu tiên thường', 'Normal priority')}</option>
-          <option value="high">{t('Ưu tiên cao', 'High priority')}</option>
-          <option value="urgent">{t('Khẩn cấp', 'Urgent')}</option>
-        </select>
+    <form onSubmit={(event) => void handleCreateJob(event)} className={TJ.modalForm}>
+      <div className={TJ.modalGrid}>
+        <label className={`${TJ.field} col-span-full`}>
+          <span>
+            {t('Tiêu đề công việc', 'Job title')} <em aria-hidden="true">*</em>
+          </span>
+          <input
+            required
+            value={jobTitle}
+            onChange={(event) => setJobTitle(event.target.value)}
+            placeholder={t(
+              'Ví dụ: Đối soát tồn kho ngành hàng Mỹ phẩm',
+              'e.g. Audit Cosmetics category inventory',
+            )}
+          />
+        </label>
+
+        <label className={TJ.field}>
+          <span>
+            {t('Người nhận việc', 'Assignee')} <em aria-hidden="true">*</em>
+          </span>
+          <select
+            required
+            value={jobAssigneeId}
+            onChange={(event) => setJobAssigneeId(event.target.value)}
+          >
+            <option value="">{t('-- Chọn người nhận việc --', '-- Select Assignee --')}</option>
+            {assignableJobUsers.map((user) => (
+              <option key={user.id} value={user.id}>
+                {user.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className={TJ.field}>
+          <span>{t('Ngành hàng', 'Category')}</span>
+          <select value={jobCategory} onChange={(event) => setJobCategory(event.target.value)}>
+            <option value="">{t('Không giới hạn ngành hàng', 'Any category')}</option>
+            {categoryOptions.map((categoryName) => (
+              <option key={categoryName} value={categoryName}>
+                {categoryName}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className={`${TJ.field} col-span-full`}>
+          <span>{t('Mức độ ưu tiên', 'Priority')}</span>
+          <select
+            value={jobPriority}
+            onChange={(event) =>
+              setJobPriority(event.target.value as 'low' | 'normal' | 'high' | 'urgent')
+            }
+          >
+            <option value="low">{t('Ưu tiên thấp', 'Low priority')}</option>
+            <option value="normal">{t('Ưu tiên thường', 'Normal priority')}</option>
+            <option value="high">{t('Ưu tiên cao', 'High priority')}</option>
+            <option value="urgent">{t('Khẩn cấp', 'Urgent')}</option>
+          </select>
+        </label>
+
+        <label className={`${TJ.field} col-span-full`}>
+          <span>{t('Mô tả chi tiết nhiệm vụ', 'Task details')}</span>
+          <textarea
+            rows={3}
+            value={jobDescription}
+            onChange={(event) => setJobDescription(event.target.value)}
+            placeholder={t(
+              'Nhập mục tiêu cần đạt, thời hạn hoặc ghi chú phối hợp...',
+              'Describe deliverables, deadline, or coordination notes...',
+            )}
+          />
+        </label>
       </div>
-      <textarea
-        rows={2}
-        value={jobDescription}
-        onChange={(event) => setJobDescription(event.target.value)}
-        placeholder={t('Mô tả chi tiết nhiệm vụ', 'Task details')}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-      />
-      <button
-        type="submit"
-        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-      >
-        {t('Giao công việc', 'Assign Job')}
-      </button>
+
+      <div className={TJ.modalActions}>
+        <button type="button" onClick={() => setCreateModalOpen(false)} className={TJ.btnSecondary}>
+          {t('Hủy', 'Cancel')}
+        </button>
+        <button
+          type="submit"
+          disabled={!jobTitle.trim() || !jobAssigneeId}
+          className={TJ.btnPrimary}
+        >
+          {t('Giao công việc', 'Assign Job')}
+        </button>
+      </div>
     </form>
   )
 }

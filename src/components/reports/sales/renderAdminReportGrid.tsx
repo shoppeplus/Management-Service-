@@ -2,6 +2,7 @@ import { money } from '../../../lib/operationDomain'
 import { operationLabel } from '../../../lib/operationLabels'
 import type { SalesReportViewState } from './useSalesReportModel'
 import { orderStatuses } from './orderStatuses'
+import { ADM } from '../../adminReportClasses'
 
 export function renderAdminReportGrid(model: SalesReportViewState) {
   const {
@@ -18,14 +19,14 @@ export function renderAdminReportGrid(model: SalesReportViewState) {
     topProducts,
   } = model
   return (
-    <div className="admin-report-grid">
-      <section className="admin-report-panel">
+    <div className={ADM.reportGrid}>
+      <section className={ADM.reportPanel}>
         <header>
           <h2>{t('Đơn theo trạng thái', 'Orders by status')}</h2>
           <p>{t('Số liệu trong khoảng thời gian đang chọn', 'Selected reporting period')}</p>
         </header>
-        <div className="admin-report-table-wrap">
-          <table className="admin-report-table">
+        <div className={ADM.tableWrap}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Trạng thái', 'Status')}</th>
@@ -51,7 +52,7 @@ export function renderAdminReportGrid(model: SalesReportViewState) {
           </table>
         </div>
       </section>
-      <section className="admin-report-panel">
+      <section className={ADM.reportPanel}>
         <header>
           <h2>{t('Thanh toán theo trạng thái', 'Payment status')}</h2>
           <p>
@@ -61,8 +62,8 @@ export function renderAdminReportGrid(model: SalesReportViewState) {
             )}
           </p>
         </header>
-        <div className="admin-report-table-wrap">
-          <table className="admin-report-table">
+        <div className={ADM.tableWrap}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Trạng thái', 'Status')}</th>
@@ -90,7 +91,7 @@ export function renderAdminReportGrid(model: SalesReportViewState) {
           </table>
         </div>
       </section>
-      <section className="admin-report-panel">
+      <section className={ADM.reportPanel}>
         <header>
           <h2>{t('Phương thức thanh toán', 'Payment methods')}</h2>
           <p>
@@ -100,8 +101,8 @@ export function renderAdminReportGrid(model: SalesReportViewState) {
             )}
           </p>
         </header>
-        <div className="admin-report-table-wrap">
-          <table className="admin-report-table">
+        <div className={ADM.tableWrap}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Phương thức', 'Method')}</th>
@@ -129,7 +130,7 @@ export function renderAdminReportGrid(model: SalesReportViewState) {
           </table>
         </div>
       </section>
-      <section className="admin-report-panel">
+      <section className={ADM.reportPanel}>
         <header>
           <h2>{t('Vận đơn theo trạng thái', 'Shipments by status')}</h2>
           <p>
@@ -139,8 +140,8 @@ export function renderAdminReportGrid(model: SalesReportViewState) {
             )}
           </p>
         </header>
-        <div className="admin-report-table-wrap">
-          <table className="admin-report-table">
+        <div className={ADM.tableWrap}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Trạng thái', 'Status')}</th>
@@ -168,15 +169,15 @@ export function renderAdminReportGrid(model: SalesReportViewState) {
           </table>
         </div>
       </section>
-      <section className="admin-report-panel">
+      <section className={ADM.reportPanel}>
         <header>
           <h2>{t('Sản phẩm bán chạy', 'Top products')}</h2>
           <p>
             {t('Tổng hợp từ các đơn hợp lệ trong kỳ', 'Based on eligible orders in this period')}
           </p>
         </header>
-        <div className="admin-report-table-wrap">
-          <table className="admin-report-table">
+        <div className={ADM.tableWrap}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Sản phẩm', 'Product')}</th>

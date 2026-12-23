@@ -15,6 +15,7 @@ import type {
   PlanTaskView,
   Translate,
 } from './plan-ui-types'
+import { LP, PLAN_KPI_TONES, type PlanKpiTone } from './classes'
 
 type PlanSummary = PlanReportView['summary']
 
@@ -29,7 +30,13 @@ export function PlanPerformance({
   summary?: PlanSummary
   t: Translate
 }) {
-  const metrics = [
+  const metrics: Array<{
+    label: string
+    value: number
+    detail: string
+    icon: typeof ClipboardList
+    tone: PlanKpiTone
+  }> = [
     {
       label: t('Tổng công việc', 'Total tasks'),
       value: summary?.total ?? 0,
@@ -60,23 +67,20 @@ export function PlanPerformance({
     },
   ]
   return (
-    <section
-      className="leader-plans-performance"
-      aria-label={t('Tổng quan hiệu suất', 'Performance overview')}
-    >
-      <div className="leader-plans-section-heading">
+    <section className="min-w-0" aria-label={t('Tổng quan hiệu suất', 'Performance overview')}>
+      <div className={LP.sectionHeading}>
         <div>
-          <span className="leader-plans-section-eyebrow">{t('TỔNG QUAN', 'OVERVIEW')}</span>
+          <span className={LP.eyebrow}>{t('TỔNG QUAN', 'OVERVIEW')}</span>
           <h2>{t('Hiệu suất kỳ này', 'Period performance')}</h2>
         </div>
-        <span className="leader-plans-period-caption">{periodLabel}</span>
+        <span className={LP.periodCaption}>{periodLabel}</span>
       </div>
-      <div className="leader-plans-kpis">
+      <div className={LP.kpis}>
         {metrics.map(({ label, value, detail, icon: Icon, tone }) => (
-          <article key={label} className={`leader-plans-kpi tone-${tone}`}>
-            <div className="leader-plans-kpi-top">
+          <article key={label} className={LP.kpi}>
+            <div className={LP.kpiTop}>
               <span>{label}</span>
-              <span className="leader-plans-kpi-icon">
+              <span className={`${LP.kpiIcon} ${PLAN_KPI_TONES[tone]}`}>
                 <Icon size={17} />
               </span>
             </div>
@@ -109,13 +113,10 @@ export function ActivePlans({
   t: Translate
 }) {
   return (
-    <section
-      className="leader-plans-list"
-      aria-label={t('Kế hoạch đang hoạt động', 'Active plans')}
-    >
-      <div className="leader-plans-list-heading">
+    <section className={LP.surface} aria-label={t('Kế hoạch đang hoạt động', 'Active plans')}>
+      <div className={LP.sectionHeading}>
         <div>
-          <span className="leader-plans-section-eyebrow">{t('MỤC TIÊU', 'OBJECTIVES')}</span>
+          <span className={LP.eyebrow}>{t('MỤC TIÊU', 'OBJECTIVES')}</span>
           <h2>{t('Kế hoạch đang hoạt động', 'Active plans')}</h2>
           <p>
             {t(
@@ -124,14 +125,14 @@ export function ActivePlans({
             )}
           </p>
         </div>
-        <span className="leader-plans-count">
+        <span className={LP.countBadge}>
           {plans.length} {t('kế hoạch', 'plans')}
         </span>
       </div>
       {loading ? (
-        <p className="leader-plans-empty">{t('Đang tải kế hoạch…', 'Loading plans…')}</p>
+        <p className={LP.empty}>{t('Đang tải kế hoạch…', 'Loading plans…')}</p>
       ) : plans.length ? (
-        <div className="leader-plans-cards">
+        <div className={LP.cards}>
           {plans.map((plan) => (
             <PlanCard
               key={plan.id}
@@ -146,7 +147,7 @@ export function ActivePlans({
           ))}
         </div>
       ) : (
-        <div className="leader-plans-empty">
+        <div className={LP.empty}>
           <CalendarDays size={22} />
           <strong>{t('Chưa có kế hoạch trong kỳ này', 'No plans for this period')}</strong>
           <span>
@@ -192,44 +193,41 @@ export function PlanWorkload({
   )
   const maxWorkload = Math.max(0, ...workload.map((member) => member.total))
   return (
-    <section
-      className="leader-plans-workload"
-      aria-label={t('Khối lượng công việc nhóm', 'Team workload')}
-    >
-      <div className="leader-plans-list-heading">
+    <section className={LP.surface} aria-label={t('Khối lượng công việc nhóm', 'Team workload')}>
+      <div className={LP.sectionHeading}>
         <div>
-          <span className="leader-plans-section-eyebrow">{t('PHÂN BỔ', 'DISTRIBUTION')}</span>
+          <span className={LP.eyebrow}>{t('PHÂN BỔ', 'DISTRIBUTION')}</span>
           <h2>{t('Khối lượng nhóm', 'Team workload')}</h2>
           <p>{t('Công việc được liên kết với kế hoạch.', 'Jobs linked to plans.')}</p>
         </div>
-        <span className="leader-plans-workload-icon">
+        <span className={LP.workloadIcon}>
           <Users size={18} />
         </span>
       </div>
       {loading ? (
-        <p className="leader-plans-empty">{t('Đang tải khối lượng…', 'Loading workload…')}</p>
+        <p className={LP.empty}>{t('Đang tải khối lượng…', 'Loading workload…')}</p>
       ) : workload.length ? (
-        <ul className="leader-plans-workload-list">
+        <ul className={LP.workloadList}>
           {workload.map((member) => {
             const completion = Math.round((member.completed / member.total) * 100)
             return (
               <li key={member.id}>
-                <div className="leader-plans-member">
-                  <span className="leader-plans-avatar" aria-hidden="true">
+                <div className={LP.memberRow}>
+                  <span className={LP.avatar} aria-hidden="true">
                     {initialsFor(member.name)}
                   </span>
-                  <span className="leader-plans-member-name">{member.name}</span>
+                  <span className={LP.memberName}>{member.name}</span>
                   <strong>{member.total}</strong>
                 </div>
-                <div className="leader-plans-workload-track" aria-hidden="true">
+                <div className={LP.workloadTrack} aria-hidden="true">
                   <span style={{ width: `${(member.total / maxWorkload) * 100}%` }} />
                 </div>
-                <div className="leader-plans-workload-meta">
+                <div className={LP.workloadMeta}>
                   <span>
                     {member.completed} {t('hoàn thành', 'done')} · {completion}%
                   </span>
                   {member.overdue > 0 && (
-                    <span className="is-late">
+                    <span className="text-[#a85e47]">
                       {member.overdue} {t('quá hạn', 'overdue')}
                     </span>
                   )}
@@ -239,7 +237,7 @@ export function PlanWorkload({
           })}
         </ul>
       ) : (
-        <div className="leader-plans-empty leader-plans-workload-empty">
+        <div className={LP.workloadEmpty}>
           <Users size={20} />
           <strong>{t('Chưa có phân công', 'No assignments yet')}</strong>
           <span>
@@ -266,13 +264,13 @@ export function PlanHistory({
   t: Translate
 }) {
   return (
-    <section className="leader-plans-history" aria-label={t('Lịch sử kế hoạch', 'Plan history')}>
-      <div className="leader-plans-list-heading">
+    <section className={LP.history} aria-label={t('Lịch sử kế hoạch', 'Plan history')}>
+      <div className={LP.sectionHeading}>
         <div>
           <h2>{t('Lịch sử thay đổi', 'Change history')}</h2>
           <p>{history.plan.title}</p>
         </div>
-        <button type="button" className="leader-plans-text-button" onClick={onClose}>
+        <button type="button" className={LP.textBtn} onClick={onClose}>
           {t('Đóng', 'Close')}
         </button>
       </div>
@@ -289,9 +287,7 @@ export function PlanHistory({
           ))}
         </ul>
       ) : (
-        <p className="leader-plans-empty">
-          {t('Chưa có lịch sử thay đổi.', 'No change history yet.')}
-        </p>
+        <p className={LP.empty}>{t('Chưa có lịch sử thay đổi.', 'No change history yet.')}</p>
       )}
     </section>
   )

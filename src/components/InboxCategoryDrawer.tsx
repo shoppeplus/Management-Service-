@@ -1,6 +1,8 @@
 import { ChevronRight, FolderTree, Package, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { Conversation } from '../types/inbox'
+import { OPS } from './operationsClasses'
+import { CAT_DRAWER } from './navigationClasses'
 import {
   filterCategoryTree,
   formatVndInteger,
@@ -55,16 +57,16 @@ export function InboxCategoryDrawer({
 
   return (
     <div
-      className="category-drawer-backdrop"
+      className={CAT_DRAWER.backdrop}
       role="dialog"
       aria-modal="true"
       aria-label={t('Danh mục sản phẩm', 'Product categories')}
     >
-      <div className="category-drawer-overlay" onClick={onClose} />
-      <aside className="category-drawer-panel">
-        <header className="category-drawer-header">
-          <div className="category-drawer-title">
-            <span className="category-drawer-icon">
+      <div className={CAT_DRAWER.overlay} onClick={onClose} />
+      <aside className={CAT_DRAWER.panel}>
+        <header className={CAT_DRAWER.header}>
+          <div className={CAT_DRAWER.title}>
+            <span className={CAT_DRAWER.icon}>
               <FolderTree size={18} />
             </span>
             <div>
@@ -87,7 +89,7 @@ export function InboxCategoryDrawer({
           </button>
         </header>
 
-        <div className="category-drawer-search">
+        <div className={CAT_DRAWER.search}>
           <Search size={15} />
           <input
             type="text"
@@ -108,16 +110,16 @@ export function InboxCategoryDrawer({
           )}
         </div>
 
-        <div className="category-drawer-body">
+        <div className={CAT_DRAWER.body}>
           <button
             type="button"
-            className={`category-node-button ${selectedCategory === 'all' ? 'active' : ''}`}
+            className={CAT_DRAWER.nodeRow(selectedCategory === 'all')}
             onClick={() => {
               onSelectCategory('all')
               onClose()
             }}
           >
-            <span className="category-node-label">
+            <span className={CAT_DRAWER.nodeLabel}>
               <strong>
                 {isRestricted
                   ? t('Tất cả ngành hàng được giao', 'All assigned categories')
@@ -132,11 +134,11 @@ export function InboxCategoryDrawer({
                   : t('Hiển thị toàn bộ hội thoại', 'Show all conversations')}
               </small>
             </span>
-            <span className="category-node-badge">{conversations.length}</span>
+            <span className={CAT_DRAWER.nodeBadge}>{conversations.length}</span>
           </button>
 
           {catalogError && (
-            <p className="ops-form-error p-4 text-sm" role="alert">
+            <p className={`${OPS.formError} p-4 text-sm`} role="alert">
               {t(
                 'Không thể tải danh mục sản phẩm từ hệ thống.',
                 'Unable to load product categories from the system.',
@@ -188,11 +190,11 @@ export function InboxCategoryDrawer({
             const convCount = countForCategory(category.name)
 
             return (
-              <div key={category.id} className="category-tree-group">
-                <div className={`category-node-row ${isSelected ? 'active' : ''}`}>
+              <div key={category.id}>
+                <div className={CAT_DRAWER.nodeRow(isSelected)}>
                   <button
                     type="button"
-                    className="category-expand-toggle"
+                    className={CAT_DRAWER.expandToggle}
                     aria-label={
                       isExpanded
                         ? t(`Thu gọn ${category.name}`, `Collapse ${category.englishName}`)
@@ -206,17 +208,17 @@ export function InboxCategoryDrawer({
                       }))
                     }
                   >
-                    <ChevronRight size={14} className={isExpanded ? 'category-chevron-open' : ''} />
+                    <ChevronRight size={14} className={isExpanded ? 'rotate-90' : ''} />
                   </button>
                   <button
                     type="button"
-                    className="category-node-select"
+                    className={CAT_DRAWER.nodeSelect}
                     onClick={() => {
                       onSelectCategory(category.name)
                       onClose()
                     }}
                   >
-                    <span className="category-node-label">
+                    <span className={CAT_DRAWER.nodeLabel}>
                       <strong>{locale === 'vi' ? category.name : category.englishName}</strong>
                       <small>
                         {t(
@@ -225,19 +227,19 @@ export function InboxCategoryDrawer({
                         )}
                       </small>
                     </span>
-                    <span className="category-node-badge">{convCount}</span>
+                    <span className={CAT_DRAWER.nodeBadge}>{convCount}</span>
                   </button>
                 </div>
 
                 {isExpanded && (
-                  <div className="category-tree-children">
+                  <div className={CAT_DRAWER.children}>
                     {category.children.map((sub) => {
                       const subSelected = selectedCategory === sub.name
                       return (
                         <button
                           key={sub.id}
                           type="button"
-                          className={`category-subnode-button ${subSelected ? 'active' : ''}`}
+                          className={CAT_DRAWER.subnode(subSelected)}
                           onClick={() => {
                             onSelectCategory(sub.name)
                             onClose()
@@ -249,11 +251,11 @@ export function InboxCategoryDrawer({
                       )
                     })}
 
-                    <div className="category-attached-products">
+                    <div className={CAT_DRAWER.attachedProducts}>
                       {category.products.map((prod) => (
-                        <div key={prod.id} className="category-product-item">
+                        <div key={prod.id} className={CAT_DRAWER.productItem}>
                           <Package size={13} />
-                          <div className="category-product-info">
+                          <div className={CAT_DRAWER.productInfo}>
                             <strong>{prod.name}</strong>
                             <small>
                               {prod.sku} ·{' '}
@@ -285,5 +287,5 @@ export function ConversationCategoryBadge({
   categoryTree?: ProductCategoryNode[]
 }) {
   const category = inferConversationCategory(conversation, categoryTree)
-  return <span className="conversation-category-tag">{category}</span>
+  return <span className={CAT_DRAWER.categoryTag}>{category}</span>
 }

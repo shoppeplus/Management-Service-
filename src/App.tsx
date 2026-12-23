@@ -41,20 +41,16 @@ export default function App() {
               <Route
                 key={route.path}
                 path={route.path}
-                element={
-                  route.moduleAccess ? (
-                    <RequireModuleAccess module={route.moduleAccess}>
-                      {route.element}
-                    </RequireModuleAccess>
-                  ) : (
-                    route.element
-                  )
-                }
+                element={renderGuardedRoute(route.moduleAccess, route.element)}
               />
             ))}
             <Route element={<OperationsLayout />}>
               {operationsRoutes.map((route) => (
-                <Route key={route.path} path={route.path} element={route.element} />
+                <Route
+                  key={route.path}
+                  path={route.path}
+                  element={renderGuardedRoute(route.moduleAccess, route.element)}
+                />
               ))}
             </Route>
             <Route path="/access-denied" element={<AccessDeniedPage />} />
@@ -132,6 +128,14 @@ function RequireAuthentication() {
         {t('Thử lại', 'Retry')}
       </button>
     </main>
+  )
+}
+
+function renderGuardedRoute(moduleAccess: string | undefined, element: ReactNode) {
+  return moduleAccess ? (
+    <RequireModuleAccess module={moduleAccess}>{element}</RequireModuleAccess>
+  ) : (
+    element
   )
 }
 

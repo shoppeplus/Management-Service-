@@ -3,6 +3,7 @@ import { Modal } from '../../components/shared'
 import { translateMessage, useI18n } from '../../i18n'
 import type { Customer, CustomerInput } from '../../types/inbox'
 import { useOperations } from '../../lib/operationsContext'
+import { OPS } from '../../components/operationsClasses'
 
 export default function CustomerForm({
   customer,
@@ -91,16 +92,16 @@ export default function CustomerForm({
         if (!saving) onClose()
       }}
     >
-      <form className="ops-form" onSubmit={submit}>
+      <form className={OPS.form} onSubmit={submit}>
         <div className="modal-body">
-          <p className="ops-form-hint">
+          <p className={OPS.formHint}>
             {t(
               'Hồ sơ liên hệ dùng chung cho Hộp thư, Đơn hàng và Chăm sóc khách hàng.',
               'This contact profile is shared across Inbox, Orders and Customer Care.',
             )}
           </p>
-          <div className="ops-field-grid">
-            <label className="ops-field">
+          <div className={OPS.fieldGrid}>
+            <label className={OPS.fieldInGrid}>
               {t('Họ và tên', 'Full name')}
               <input
                 required
@@ -111,7 +112,7 @@ export default function CustomerForm({
                 onChange={(e) => update('name', e.target.value)}
               />
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               {t('Số điện thoại', 'Phone')}
               <input
                 type="tel"
@@ -121,7 +122,7 @@ export default function CustomerForm({
                 onChange={(e) => update('phone', e.target.value)}
               />
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               Email
               <input
                 type="email"
@@ -131,7 +132,7 @@ export default function CustomerForm({
                 onChange={(e) => update('email', e.target.value)}
               />
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               {t('Công ty', 'Company')}
               <input
                 autoComplete="organization"
@@ -140,7 +141,7 @@ export default function CustomerForm({
                 onChange={(e) => update('company', e.target.value)}
               />
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               {t('Hạng thành viên', 'Membership')}
               <select
                 value={input.membership}
@@ -153,7 +154,7 @@ export default function CustomerForm({
                 ))}
               </select>
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               {t('Địa chỉ', 'Location')}
               <input
                 autoComplete="street-address"
@@ -164,7 +165,7 @@ export default function CustomerForm({
             </label>
           </div>
           {error && (
-            <p className="ops-form-error" role="alert">
+            <p className={OPS.formError} role="alert">
               {error}
             </p>
           )}

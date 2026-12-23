@@ -1,6 +1,7 @@
 import { CalendarDays, ClipboardList, Pencil, Trash2, Users } from 'lucide-react'
 import { displayDate, initialsFor } from './plan-display'
 import type { PlanReportView, Translate } from './plan-ui-types'
+import { LP, PLAN_STATE_TONES, type PlanStateTone } from './classes'
 
 export function PlanCard({
   plan,
@@ -19,7 +20,7 @@ export function PlanCard({
   onHistory: () => void
   t: Translate
 }) {
-  const status =
+  const status: { label: string; tone: PlanStateTone } =
     plan.summary.overdue > 0
       ? { label: t('Cần chú ý', 'Needs attention'), tone: 'attention' }
       : plan.summary.total > 0 && plan.summary.completed === plan.summary.total
@@ -31,22 +32,24 @@ export function PlanCard({
             : { label: t('Sắp triển khai', 'Ready to start'), tone: 'pending' }
   const teamSize = new Set(plan.tasks.map((task) => task.assigneeId)).size
   return (
-    <article className="leader-plan-card">
+    <article className={LP.card}>
       <header>
-        <div className="leader-plan-card-main">
-          <div className="leader-plan-card-badges">
-            <span className="leader-plan-period-tag">
+        <div className="min-w-0">
+          <div className={LP.cardBadges}>
+            <span className={LP.periodTag}>
               {plan.periodType === 'week' ? t('TUẦN', 'WEEK') : t('THÁNG', 'MONTH')}
             </span>
-            <span className={`leader-plan-state state-${status.tone}`}>{status.label}</span>
+            <span className={`${LP.statePill} ${PLAN_STATE_TONES[status.tone]}`}>
+              {status.label}
+            </span>
           </div>
           <h3>{plan.title}</h3>
-          <p className="leader-plan-card-note">
+          <p className={LP.cardNote}>
             {plan.note || t('Chưa có mô tả mục tiêu.', 'No objective details provided.')}
           </p>
         </div>
         {canManage && (
-          <div className="leader-plan-actions">
+          <div className={LP.cardActions}>
             <button
               type="button"
               aria-label={t('Chỉnh sửa kế hoạch', 'Edit plan')}
@@ -64,7 +67,7 @@ export function PlanCard({
           </div>
         )}
       </header>
-      <div className="leader-plan-card-meta">
+      <div className={LP.cardMeta}>
         <span>
           <CalendarDays size={14} />
           {displayDate(plan.periodStart, locale)} – {displayDate(plan.periodEnd, locale)}
@@ -78,7 +81,7 @@ export function PlanCard({
           {teamSize} {t('thành viên', 'members')}
         </span>
       </div>
-      <div className="leader-plan-progress">
+      <div className={LP.progress}>
         <div>
           <span>{t('Tiến độ hoàn thành', 'Completion progress')}</span>
           <strong>
@@ -87,7 +90,7 @@ export function PlanCard({
           </strong>
         </div>
         <div
-          className="leader-plan-progress-track"
+          className={LP.progressTrack}
           role="progressbar"
           aria-label={t('Tiến độ kế hoạch', 'Plan progress')}
           aria-valuemin={0}
@@ -96,26 +99,26 @@ export function PlanCard({
         >
           <span style={{ width: `${plan.summary.completionRate}%` }} />
         </div>
-        <div className="leader-plan-progress-stats">
+        <div className={LP.progressStats}>
           <span>
-            <i className="stat-completed" />
+            <i className="bg-[#4d9a77]" />
             {plan.summary.completed} {t('hoàn thành', 'done')}
           </span>
           <span>
-            <i className="stat-active" />
+            <i className="bg-[#6678d4]" />
             {plan.summary.inProgress} {t('đang thực hiện', 'in progress')}
           </span>
           {plan.summary.overdue > 0 && (
-            <span className="is-late">
-              <i className="stat-overdue" />
+            <span className="text-[#a85e47]">
+              <i className="bg-[#b96e52]" />
               {plan.summary.overdue} {t('quá hạn', 'overdue')}
             </span>
           )}
         </div>
       </div>
       <footer>
-        <span className="leader-plan-owner">
-          <span className="leader-plans-avatar" aria-hidden="true">
+        <span className={LP.owner}>
+          <span className={LP.avatar} aria-hidden="true">
             {initialsFor(plan.leaderName)}
           </span>
           <span>
@@ -123,7 +126,7 @@ export function PlanCard({
             <strong>{plan.leaderName}</strong>
           </span>
         </span>
-        <button type="button" className="leader-plans-text-button" onClick={onHistory}>
+        <button type="button" className={LP.textBtn} onClick={onHistory}>
           {t('Lịch sử', 'History')}
         </button>
       </footer>

@@ -1,9 +1,20 @@
+import { Link } from 'react-router-dom'
 import { dateTime, money } from '../../../../lib/operationDomain'
 import type { LiveOrdersWorkspaceViewState } from './useLiveOrdersWorkspaceModel'
+import { opsBadgeClass } from '../../../../components/operationsClasses'
 
 export function renderOrdersProductCell(model: LiveOrdersWorkspaceViewState) {
   const { t, locale, data, busy, setOperation, orders, can, statusLabel, warehouseName } = model
   if (!data) return null
+  const linked = new Map(model.operationsData.orders.map((o) => [o.id, o.status]))
+  const ready = new Set(
+    model.operationsData.shipments.filter((s) => s.status === 'ready').map((s) => s.orderId),
+  )
+  const outForDelivery = new Set(
+    model.operationsData.shipments
+      .filter((s) => s.status === 'in_transit' || s.status === 'exception')
+      .map((s) => s.orderId),
+  )
   return (
     <tbody>
       {orders.map((order) => (
@@ -15,7 +26,7 @@ export function renderOrdersProductCell(model: LiveOrdersWorkspaceViewState) {
           </td>
           <td>{order.customerReference}</td>
           <td>{warehouseName(order.warehouseId)}</td>
-          <td className="orders-product-cell">
+          <td className="[&>div+div]:mt-[7px]">
             {order.lines.map((line) => (
               <div key={line.id}>
                 <strong>{line.name}</strong>
@@ -35,13 +46,15 @@ export function renderOrdersProductCell(model: LiveOrdersWorkspaceViewState) {
             )}
           </td>
           <td>
-            <span className={`ops-badge ops-badge-${order.status}`}>
+            <span className={opsBadgeClass(order.status)}>
               <span />
-              {statusLabel(order.status)}
+              {order.status === 'confirmed' && linked.get(order.id) === 'packing'
+                ? t('Đang đóng gói', 'Packing')
+                : statusLabel(order.status)}
             </span>
           </td>
           <td>
-            <div className="orders-row-actions">
+            <div className="flex min-w-[115px] flex-wrap items-center gap-[6px] [&>button]:min-h-[30px] [&>button]:rounded-[6px] [&>button]:border [&>button]:border-[#e3e5ee] [&>button]:bg-white [&>button]:px-[9px] [&>button]:py-[6px] [&>button]:text-[10px] [&>button]:whitespace-nowrap [&>button]:text-[#575d72] [&>button:disabled]:cursor-not-allowed [&>button:disabled]:opacity-55 [&>button:hover:not(:disabled)]:border-[#cfc7ed] [&>button:hover:not(:disabled)]:text-brand-primary">
               {order.status === 'draft' && can('salesOrder.confirm') && (
                 <button
                   disabled={busy}
@@ -50,23 +63,46 @@ export function renderOrdersProductCell(model: LiveOrdersWorkspaceViewState) {
                   {t('Xác nhận', 'Confirm')}
                 </button>
               )}
-              {['draft', 'confirmed'].includes(order.status) && can('salesOrder.cancel') && (
-                <button
-                  disabled={busy}
-                  onClick={() => setOperation({ id: order.id, kind: 'cancel' })}
-                >
-                  {t('Hủy đơn', 'Cancel')}
-                </button>
-              )}
-              {order.status === 'confirmed' && can('salesOrder.fulfill') && (
-                <button
-                  disabled={busy}
-                  onClick={() => setOperation({ id: order.id, kind: 'fulfill' })}
-                >
-                  {t('Xuất kho', 'Fulfill')}
-                </button>
-              )}
+              {order.status === 'confirmed' &&
+                linked.has(order.id) &&
+                linked.get(order.id) !== 'packing' &&
+                can('orders.manage') && (
+                  <button
+                    disabled={busy || model.operationsBusy || model.loading}
+                    onClick={() => void model.pack(order.id)}
+                  >
+                    {t('Đóng gói', 'Pack order')}
+                  </button>
+                )}
+              {order.status === 'confirmed' &&
+                linked.get(order.id) === 'packing' &&
+                can('logistics.manage') && (
+                  <Link to={'/logistics?order=' + encodeURIComponent(order.id)}>
+                    {t('Vận chuyển', 'Shipping')}
+                  </Link>
+                )}
+              {['draft', 'confirmed'].includes(order.status) &&
+                !ready.has(order.id) &&
+                can('salesOrder.cancel') && (
+                  <button
+                    disabled={busy}
+                    onClick={() => setOperation({ id: order.id, kind: 'cancel' })}
+                  >
+                    {t('Hủy đơn', 'Cancel')}
+                  </button>
+                )}
+              {order.status === 'confirmed' &&
+                linked.get(order.id) !== 'packing' &&
+                can('salesOrder.fulfill') && (
+                  <button
+                    disabled={busy}
+                    onClick={() => setOperation({ id: order.id, kind: 'fulfill' })}
+                  >
+                    {t('Xuất kho', 'Fulfill')}
+                  </button>
+                )}
               {order.status === 'fulfilled' &&
+                !outForDelivery.has(order.id) &&
                 order.lines.some((line) => line.returnableQuantity > 0) &&
                 can('salesOrder.return') && (
                   <button
@@ -77,7 +113,7 @@ export function renderOrdersProductCell(model: LiveOrdersWorkspaceViewState) {
                   </button>
                 )}
               {order.fulfillmentDocumentId && (
-                <small className="orders-issue-reference">
+                <small className="basis-full">
                   {t('Phiếu xuất', 'Issue')}:{' '}
                   {data.documents.find((document) => document.id === order.fulfillmentDocumentId)
                     ?.number ?? order.fulfillmentDocumentId}

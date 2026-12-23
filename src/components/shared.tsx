@@ -1,9 +1,57 @@
-import { Instagram, Mail, MessageCircle, MessageSquare, Phone, ShoppingBag, X } from 'lucide-react'
+import { Instagram, Mail, MessageCircle, MessageSquare, Phone, X } from 'lucide-react'
 import { useEffect, useRef, useId } from 'react'
 import type { ReactNode } from 'react'
 import type { Channel, Customer } from '../types/inbox'
 import { CHANNELS, initials } from '../lib/inbox'
 import { useI18n } from '../i18n'
+
+function ShopeeIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7.3 7C7.3-.6 16.7-.6 16.7 7" fill="none" stroke="#ee4d2d" strokeWidth="1.8" />
+      <path
+        fill="#ee4d2d"
+        d="M2.6 6.2h18.8a.9.9 0 0 1 .9.97l-.96 14.23a2.2 2.2 0 0 1-2.2 2.05H4.86a2.2 2.2 0 0 1-2.2-2.05L1.7 7.17a.9.9 0 0 1 .9-.97Z"
+      />
+      <path
+        d="M15.3 10.38c-2.72-1.84-6.54-.95-6.54 1.4 0 3.28 6.96 1.95 6.96 5.78 0 2.78-4.18 3.84-7.55 1.28"
+        fill="none"
+        stroke="white"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
+function LazadaIcon({ size }: { size: number }) {
+  const gradient = useId()
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradient}>
+          <stop stopColor="#ffb000" />
+          <stop offset=".48" stopColor="#ff5900" />
+          <stop offset="1" stopColor="#ff007a" />
+        </linearGradient>
+      </defs>
+      <path
+        fill={`url(#${gradient})`}
+        d="M.5 6.2q0-.74.67-1.07l5.1-2.54q.65-.33 1.3 0L12 4.8l4.43-2.21q.65-.33 1.3 0l5.1 2.54q.67.33.67 1.07v9.05q0 .75-.66 1.12L12.7 22q-.7.39-1.4 0L1.16 16.37Q.5 16 .5 15.25Z"
+      />
+      <path
+        fill="#ffea80"
+        opacity=".3"
+        d="m.78 5.44 5.49-2.85q.65-.33 1.3 0L12 4.8l4.43-2.21q.65-.33 1.3 0l5.49 2.85L12 11.3Z"
+      />
+      <path
+        fill="#d00088"
+        opacity=".36"
+        d="m12 11.3 11.22-5.86q.28.25.28.76v9.05q0 .75-.66 1.12L12.7 22q-.35.19-.7.19Z"
+      />
+    </svg>
+  )
+}
 
 function TikTokIcon({ size }: { size: number }) {
   const path =
@@ -19,15 +67,25 @@ function TikTokIcon({ size }: { size: number }) {
 }
 
 function MessengerIcon({ size }: { size: number }) {
+  const gradientId = useId()
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <defs>
+        <radialGradient id={gradientId} cx="12%" cy="100%" r="118%">
+          <stop stopColor="#0099ff" />
+          <stop offset=".5" stopColor="#5664ff" />
+          <stop offset=".76" stopColor="#a033ff" />
+          <stop offset=".92" stopColor="#ff5280" />
+          <stop offset="1" stopColor="#ff7761" />
+        </radialGradient>
+      </defs>
       <path
-        fill="currentColor"
-        d="M12 2C6.48 2 2 6.17 2 11.32c0 2.92 1.37 5.55 3.52 7.26.18.14.29.36.3.59l.1 2.8c.02.66.7 1.08 1.28.78l3.12-1.63c.21-.11.44-.14.67-.08.97.27 2 .41 3.01.41 5.52 0 10-4.17 10-9.32S17.52 2 12 2z"
+        fill={`url(#${gradientId})`}
+        d="M12 .5C5.48.5.5 5.26.5 11.63c0 3.32 1.37 6.18 3.65 8.16.2.17.32.42.33.68l.07 2.07a.95.95 0 0 0 1.33.84l2.34-1.03a.96.96 0 0 1 .63-.05c1 .29 2.05.45 3.15.45 6.52 0 11.5-4.76 11.5-11.12S18.52.5 12 .5Z"
       />
       <path
         fill="white"
-        d="m6.5 13.45 4.15-4.4a.76.76 0 0 1 1.06-.07l2.27 1.7a.76.76 0 0 0 .94-.01l2.7-2.06-4.15 4.4a.76.76 0 0 1-1.06.07l-2.27-1.7a.76.76 0 0 0-.94.01z"
+        d="M4.9 14.77 8.45 9.1a1.8 1.8 0 0 1 2.6-.48l2.83 2.12a.72.72 0 0 0 .86 0l3.81-2.89c.52-.39 1.19.23.84.79l-3.55 5.67a1.8 1.8 0 0 1-2.6.48l-2.83-2.12a.72.72 0 0 0-.86 0l-3.81 2.89c-.52.39-1.19-.23-.84-.79Z"
       />
     </svg>
   )
@@ -47,8 +105,10 @@ export function ChannelIcon({
   const icon =
     channel === 'tiktok' ? (
       <TikTokIcon size={size} />
-    ) : ['shopee', 'lazada'].includes(channel) ? (
-      <ShoppingBag size={size} />
+    ) : channel === 'shopee' ? (
+      <ShopeeIcon size={size} />
+    ) : channel === 'lazada' ? (
+      <LazadaIcon size={size} />
     ) : channel === 'zalo' ? (
       <MessageCircle size={size} />
     ) : channel === 'instagram' ? (
@@ -58,7 +118,7 @@ export function ChannelIcon({
     ) : channel === 'whatsapp' ? (
       <>
         <MessageCircle size={size} />
-        <Phone className="channel-phone" size={size * 0.48} />
+        <Phone className="channel-phone absolute" size={size * 0.48} />
       </>
     ) : channel === 'messenger' ? (
       <MessengerIcon size={size} />
@@ -67,7 +127,11 @@ export function ChannelIcon({
     )
   return (
     <span
-      className={`channel-icon ${badge ? 'channel-badge' : ''} channel-${channel}`}
+      className={`channel-icon relative inline-flex shrink-0 items-center justify-center ${
+        badge
+          ? 'channel-badge absolute -right-[3px] -bottom-0.5 h-[17px] w-[17px] rounded-full border-2 border-white bg-white'
+          : ''
+      } channel-${channel}`}
       style={{ color: info.color }}
       aria-label={label(info.label)}
     >
@@ -84,8 +148,17 @@ export function Avatar({
   size?: 'small' | 'normal' | 'large'
   channel?: Channel
 }) {
+  const sizeClass =
+    size === 'small'
+      ? 'avatar-small h-[30px] w-[30px] text-[9px]'
+      : size === 'large'
+        ? 'avatar-large h-12 w-12 text-[15px]'
+        : 'avatar-normal h-9 w-9 text-[11px] max-[640px]:h-[41px] max-[640px]:w-[41px] max-[640px]:text-[12px]'
   return (
-    <span className={`avatar avatar-${size}`} style={{ backgroundColor: customer.avatarColor }}>
+    <span
+      className={`avatar relative inline-flex shrink-0 items-center justify-center rounded-full font-semibold tracking-[-0.4px] text-[#6a6467] ${sizeClass}`}
+      style={{ backgroundColor: customer.avatarColor }}
+    >
       {initials(customer.name)}
       {channel && <ChannelIcon channel={channel} size={12} badge />}
     </span>

@@ -1,6 +1,7 @@
 import { Package, Search, ShoppingBag } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { ConversationSalesViewState } from './useConversationSalesModel'
+import { SALES } from '../inboxSalesClasses'
 
 export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
   const {
@@ -17,8 +18,8 @@ export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
   } = model
   return (
     <>
-      <div className="sales-analysis-controls">
-        <span className="sales-mode">
+      <div className={SALES.analysisControls}>
+        <span className={SALES.mode}>
           {t('Đối chiếu từ khóa trong tin nhắn', 'Match keywords in customer messages')}
         </span>
         <button
@@ -33,7 +34,7 @@ export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
         </button>
       </div>
       {!inventoryProducts.length && (
-        <p className="sales-warning" role="status">
+        <p className={SALES.warning} role="status">
           {t(
             'Chưa có sản phẩm đang kinh doanh với giá bán đã thiết lập trong kho.',
             'There are no active inventory products with a selling price set.',
@@ -41,7 +42,7 @@ export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
         </p>
       )}
       {!analysis && inventoryProducts.length > 0 && (
-        <p className="sales-muted">
+        <p className={SALES.muted}>
           {t(
             'Gợi ý chỉ dùng sản phẩm có giá bán trong danh mục kho. Kiểm tra đơn trước khi lưu.',
             'Suggestions use only products with an inventory selling price. Review each order before saving.',
@@ -49,7 +50,7 @@ export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
         </p>
       )}
       {stale && (
-        <p className="sales-warning" role="status">
+        <p className={SALES.warning} role="status">
           {t(
             'Hội thoại đã thay đổi. Phân tích lại để cập nhật nhu cầu mới nhất.',
             'The conversation has changed. Analyze again for the latest request.',
@@ -58,7 +59,9 @@ export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
       )}
       {analysis && !stale && (
         <div className="purchase-result">
-          <strong className={`purchase-intent intent-${analysis.intent}`}>
+          <strong
+            className={analysis.intent === 'purchase' ? SALES.intentPurchase : SALES.intentBase}
+          >
             {summary[analysis.intent]}
           </strong>
           <p>{analysis.summary}</p>
@@ -66,7 +69,7 @@ export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
             const product = inventoryProducts.find((record) => record.id === item.productId)
             if (!product) return null
             return (
-              <article className="purchase-product" key={item.productId}>
+              <article className={SALES.product} key={item.productId}>
                 <Package size={15} />
                 <div>
                   <strong>{product.name}</strong>
@@ -87,7 +90,7 @@ export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
                   <blockquote>“{item.quote}”</blockquote>
                   {(product.stock === 0 ||
                     (item.quantity !== null && item.quantity > product.stock)) && (
-                    <p className="sales-warning">
+                    <p className={SALES.warning}>
                       {t(
                         'Tồn khả dụng chưa đủ. Đơn nháp chưa giữ kho.',
                         'Available stock is insufficient. Draft orders do not reserve inventory.',
@@ -99,7 +102,7 @@ export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
             )
           })}
           {!analysis.items.length && (
-            <p className="sales-muted">
+            <p className={SALES.muted}>
               {t(
                 'Chưa đủ thông tin để điền sản phẩm. Bạn vẫn có thể chọn sản phẩm thủ công.',
                 'There is not enough information to fill products. You can still select products manually.',
@@ -107,7 +110,7 @@ export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
             </p>
           )}
           {analysis.items.length > 0 && ['purchase', 'inquiry'].includes(analysis.intent) && (
-            <div className="inv-actions">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <button className="button button-primary" onClick={() => openOrder(true)}>
                 <ShoppingBag size={14} />
                 {t('Điền đơn từ gợi ý', 'Fill order from suggestions')}
@@ -116,7 +119,7 @@ export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
           )}
         </div>
       )}
-      <div className="sales-linked-orders">
+      <div className={SALES.linkedOrders}>
         <strong>
           {t('Đơn của hội thoại này', 'Orders in this conversation')} <span>{linked.length}</span>
         </strong>
@@ -134,7 +137,7 @@ export function renderSalesAnalysisControls(model: ConversationSalesViewState) {
           </Link>
         ))}
         {!linked.length && (
-          <p className="sales-muted">{t('Chưa có đơn liên kết.', 'No linked orders yet.')}</p>
+          <p className={SALES.muted}>{t('Chưa có đơn liên kết.', 'No linked orders yet.')}</p>
         )}
       </div>
     </>

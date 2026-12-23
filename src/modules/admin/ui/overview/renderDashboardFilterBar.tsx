@@ -1,5 +1,6 @@
 import { CalendarDays, Clock3 } from 'lucide-react'
-
+import { ADM } from '../../../../components/adminReportClasses'
+import { DASH } from '../../../../components/dashboardShellClasses'
 import type { AdminPageViewState } from './useAdminPageModel'
 
 export function renderDashboardFilterBar(model: AdminPageViewState) {
@@ -17,9 +18,9 @@ export function renderDashboardFilterBar(model: AdminPageViewState) {
     updatedAt,
   } = model
   return (
-    <div className="dashboard-filter-bar admin-filter-bar">
+    <div className={ADM.filterBar}>
       <div
-        className="dashboard-period-filter"
+        className={ADM.periodFilter}
         role="group"
         aria-label={t('Khoảng thời gian báo cáo', 'Report period')}
       >
@@ -38,7 +39,7 @@ export function renderDashboardFilterBar(model: AdminPageViewState) {
         ))}
       </div>
       <div
-        className="admin-custom-range"
+        className={ADM.customRange}
         aria-label={t('Khoảng thời gian tùy chỉnh', 'Custom date range')}
       >
         <CalendarDays size={14} aria-hidden="true" />
@@ -66,16 +67,16 @@ export function renderDashboardFilterBar(model: AdminPageViewState) {
         </button>
       </div>
       {customRange && (
-        <span className="dashboard-date-range">
+        <span className={DASH.dateRange}>
           <CalendarDays size={14} />
           {customRange.start}
           <span>–</span>
           {customRange.end}
         </span>
       )}
-      <span className="dashboard-updated">
+      <span className={ADM.updated}>
         <Clock3 size={13} />
-        {t('Cập nhật', 'Updated')}{' '}
+        <span>{t('Cập nhật', 'Updated')}</span>
         <time dateTime={updatedAt.toISOString()}>
           {updatedAt.toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
             hour: '2-digit',

@@ -1,10 +1,13 @@
+import { teamJobsService, hierarchyTierForRole } from '../../../team-jobs/service'
 import { Clock3, KeyRound, Pencil, Plus, RefreshCw } from 'lucide-react'
 import { Modal } from '../../../../components/shared'
-import { TeamScopeManager } from '../../../team-jobs/service'
+import { ADM } from '../../../../components/adminReportClasses'
+import TeamScopeManager from '../../../../components/teams/TeamScopeManager'
 import type { EmployeeManagementViewState } from './useEmployeeManagementModel'
 import { renderAdminAccountSummary } from './renderAdminAccountSummary'
 import { renderInvForm } from './renderInvForm'
 import { renderInvFormSection } from './renderInvFormSection'
+import { INV } from '../../../../components/inventoryShellClasses'
 
 export function renderInvPanel(model: EmployeeManagementViewState) {
   const {
@@ -42,18 +45,18 @@ export function renderInvPanel(model: EmployeeManagementViewState) {
   } = model
   return (
     <>
-      <section className="inv-panel">
+      <section className={INV.panel}>
         <header>
-          <div className="inv-section-title">
+          <div className={INV.sectionTitle}>
             <h2>{t('Danh sách tài khoản', 'Account directory')}</h2>
-            <p className="inv-note">
+            <p className={INV.note}>
               {t(
                 'Trạng thái online dựa trên hoạt động thực tế 5 phút gần nhất; lịch sử ghi lại đăng nhập và thao tác.',
                 'Online status reflects activity within 5 minutes; history records sign-ins and actions.',
               )}
             </p>
           </div>
-          <div className="inv-actions">
+          <div className={INV.actions}>
             <button
               className="button button-secondary"
               disabled={busy || loading}
@@ -84,24 +87,28 @@ export function renderInvPanel(model: EmployeeManagementViewState) {
           </div>
         </header>
         {error && (
-          <div className="inv-error" role="alert">
+          <div className={INV.error} role="alert">
             {error}
           </div>
         )}
         {notice && (
-          <div className="inv-success" role="status">
+          <div className={INV.success} role="status">
             {notice}
           </div>
         )}
         {loading ? (
-          <p className="inv-note inv-panel-note" role="status">
+          <p className={INV.panelNote} role="status">
             {t('Đang tải danh sách nhân viên…', 'Loading employee accounts…')}
           </p>
         ) : (
           renderAdminAccountSummary(model)
         )}
       </section>
-      <TeamScopeManager users={users} />
+      <TeamScopeManager
+        service={teamJobsService}
+        hierarchyTierForRole={hierarchyTierForRole}
+        users={users}
+      />
       {formOpen && renderInvForm(model)}
       {roleUser && (
         <Modal
@@ -110,8 +117,8 @@ export function renderInvPanel(model: EmployeeManagementViewState) {
             if (!busy) setRoleUser(null)
           }}
         >
-          <form className="inv-form modal-body" onSubmit={(event) => void saveRole(event)}>
-            <p className="inv-note">
+          <form className={INV.form} onSubmit={(event) => void saveRole(event)}>
+            <p className={INV.formNote}>
               {t(
                 `Vai trò hiện tại: ${roleName(roleUser.role)}. Đổi vai trò sẽ xóa quyền tùy chỉnh và thu hồi phiên đăng nhập cũ.`,
                 `Current role: ${roleName(roleUser.role)}. Changing the role clears custom permissions and revokes existing sessions.`,
@@ -134,8 +141,8 @@ export function renderInvPanel(model: EmployeeManagementViewState) {
                 </select>
               </label>
             </fieldset>
-            <p className="admin-account-role-description">{roleDescription(selectedRole)}</p>
-            <div className="inv-actions">
+            <p className={ADM.roleDescription}>{roleDescription(selectedRole)}</p>
+            <div className={INV.formActions}>
               <button
                 type="button"
                 className="button button-secondary"
@@ -162,8 +169,8 @@ export function renderInvPanel(model: EmployeeManagementViewState) {
             if (!busy) setPasswordUser(null)
           }}
         >
-          <form className="inv-form modal-body" onSubmit={(event) => void resetPassword(event)}>
-            <p className="inv-note">
+          <form className={INV.form} onSubmit={(event) => void resetPassword(event)}>
+            <p className={INV.formNote}>
               {t(
                 `Tạo mật khẩu mới cho ${passwordUser.name}. Các phiên đăng nhập hiện tại của nhân viên sẽ bị thu hồi.`,
                 `Set a new password for ${passwordUser.name}. Their active sessions will be revoked.`,
@@ -182,7 +189,7 @@ export function renderInvPanel(model: EmployeeManagementViewState) {
                 />
               </label>
             </fieldset>
-            <div className="inv-actions">
+            <div className={INV.formActions}>
               <button
                 type="button"
                 className="button button-secondary"
@@ -204,8 +211,8 @@ export function renderInvPanel(model: EmployeeManagementViewState) {
           title={t('Lịch sử đăng nhập', 'Login history')}
           onClose={() => setHistoryOpen(false)}
         >
-          <div className="inv-table-scroll modal-body">
-            <table className="inv-table">
+          <div className={`${INV.tableScroll} modal-body`}>
+            <table className={INV.table}>
               <thead>
                 <tr>
                   <th scope="col">{t('Tài khoản', 'Account')}</th>
@@ -232,7 +239,7 @@ export function renderInvPanel(model: EmployeeManagementViewState) {
                 ))}
                 {!loginEvents.length && (
                   <tr>
-                    <td colSpan={4} className="inv-empty">
+                    <td colSpan={4} className={INV.empty}>
                       {t('Chưa có lịch sử đăng nhập.', 'No login history yet.')}
                     </td>
                   </tr>
@@ -252,8 +259,8 @@ export function renderInvPanel(model: EmployeeManagementViewState) {
             if (!busy) setActivityUser(null)
           }}
         >
-          <div className="inv-table-scroll modal-body">
-            <table className="inv-table">
+          <div className={`${INV.tableScroll} modal-body`}>
+            <table className={INV.table}>
               <thead>
                 <tr>
                   <th scope="col">{t('Hoạt động', 'Activity')}</th>
@@ -284,7 +291,7 @@ export function renderInvPanel(model: EmployeeManagementViewState) {
                 ))}
                 {!activityEvents.length && (
                   <tr>
-                    <td colSpan={3} className="inv-empty">
+                    <td colSpan={3} className={INV.empty}>
                       {t('Chưa ghi nhận hoạt động nào.', 'No activity recorded yet.')}
                     </td>
                   </tr>
@@ -298,7 +305,7 @@ export function renderInvPanel(model: EmployeeManagementViewState) {
         <Modal
           title={t(`Phân quyền · ${permissionUser.name}`, `Permissions · ${permissionUser.name}`)}
           wide
-          className="modal-permissions"
+          className={INV.modalPermissions}
           onClose={() => {
             if (!busy) setPermissionUser(null)
           }}

@@ -13,6 +13,7 @@ import {
 import { Link } from 'react-router-dom'
 import type { ProfileData, Translate } from './profile-types'
 import { formatDate, initials, roleLabel } from './profile-display'
+import { PROF, PROFILE_METRIC_TONES } from './profileClasses'
 
 export function ProfileOverviewTab({
   data,
@@ -37,12 +38,9 @@ export function ProfileOverviewTab({
     (assignment) => assignment.leaderId === data.user.id,
   )
   return (
-    <div className="employee-profile-content">
+    <div className={PROF.content}>
       {summary && (
-        <section
-          className="employee-profile-metrics"
-          aria-label={t('Thống kê công việc', 'Work metrics')}
-        >
+        <section className={PROF.metrics} aria-label={t('Thống kê công việc', 'Work metrics')}>
           {[
             {
               label: t('Tổng công việc', 'Total jobs'),
@@ -69,8 +67,8 @@ export function ProfileOverviewTab({
               tone: 'pending',
             },
           ].map(({ label, value, icon: Icon, tone }) => (
-            <article className={`employee-profile-metric tone-${tone}`} key={label}>
-              <span>
+            <article className={PROF.metric} key={label}>
+              <span className={`${PROF.metricIcon} ${PROFILE_METRIC_TONES[tone] ?? ''}`}>
                 <Icon size={17} />
               </span>
               <div>
@@ -83,10 +81,10 @@ export function ProfileOverviewTab({
       )}
 
       {editing && canManageTarget && (
-        <section className="employee-profile-card employee-profile-edit-card">
-          <div className="employee-profile-section-heading">
+        <section className={PROF.editCard}>
+          <div className={PROF.sectionHeading}>
             <div>
-              <span className="employee-profile-section-icon">
+              <span className={PROF.sectionIcon}>
                 <Pencil size={16} />
               </span>
               <h2>{t('Thông tin hồ sơ', 'Profile information')}</h2>
@@ -98,7 +96,7 @@ export function ProfileOverviewTab({
               )}
             </p>
           </div>
-          <form className="employee-profile-form" onSubmit={onSave}>
+          <form className={PROF.form} onSubmit={onSave}>
             <label>
               <span>{t('Họ và tên', 'Full name')}</span>
               <input
@@ -119,8 +117,8 @@ export function ProfileOverviewTab({
                 required
               />
             </label>
-            <div className="employee-profile-form-actions">
-              <button className="employee-profile-button is-primary" disabled={Boolean(busyAction)}>
+            <div className="col-span-full flex justify-end">
+              <button className={PROF.btnPrimary} disabled={Boolean(busyAction)}>
                 {busyAction === 'profile' ? (
                   <RefreshCw size={15} className="spin" />
                 ) : (
@@ -129,7 +127,7 @@ export function ProfileOverviewTab({
                 {t('Lưu thay đổi', 'Save changes')}
               </button>
             </div>
-            <p className="employee-profile-hint">
+            <p className={`col-span-full ${PROF.hint}`}>
               {t(
                 'Hệ thống hiện chỉ lưu tên và email cho hồ sơ cá nhân; chưa có trường dữ liệu điện thoại, địa chỉ hoặc chức danh riêng.',
                 'The current account profile stores name and email only; phone, address, and a separate job-title field are not available.',
@@ -139,11 +137,11 @@ export function ProfileOverviewTab({
         </section>
       )}
 
-      <div className="employee-profile-columns">
-        <section className="employee-profile-card">
-          <div className="employee-profile-section-heading">
+      <div className={PROF.columns}>
+        <section className={PROF.card}>
+          <div className={PROF.sectionHeading}>
             <div>
-              <span className="employee-profile-section-icon">
+              <span className={PROF.sectionIcon}>
                 <UserRound size={16} />
               </span>
               <h2>{t('Thông tin cá nhân', 'Personal information')}</h2>
@@ -155,7 +153,7 @@ export function ProfileOverviewTab({
               )}
             </p>
           </div>
-          <dl className="employee-profile-details">
+          <dl className={PROF.details}>
             <div>
               <dt>{t('Họ và tên', 'Full name')}</dt>
               <dd>{data.user.name}</dd>
@@ -180,17 +178,17 @@ export function ProfileOverviewTab({
           </dl>
         </section>
 
-        <section className="employee-profile-card">
-          <div className="employee-profile-section-heading">
+        <section className={PROF.card}>
+          <div className={PROF.sectionHeading}>
             <div>
-              <span className="employee-profile-section-icon">
+              <span className={PROF.sectionIcon}>
                 <Users size={16} />
               </span>
               <h2>{t('Nhóm & phạm vi phụ trách', 'Team & responsibilities')}</h2>
             </div>
             <Link to="/team-jobs">{t('Quản lý nhóm', 'Manage teams')}</Link>
           </div>
-          <dl className="employee-profile-details">
+          <dl className={PROF.details}>
             <div>
               <dt>{t('Trưởng nhóm', 'Team leader')}</dt>
               <dd>
@@ -211,32 +209,30 @@ export function ProfileOverviewTab({
             </div>
           </dl>
           {directReports.length > 0 && (
-            <div className="employee-profile-member-list">
+            <div className={PROF.memberList}>
               {directReports.map((member) => (
                 <Link
                   key={member.userId}
                   to={`/admin/employees/${encodeURIComponent(member.userId)}`}
                 >
-                  <span className="employee-profile-member-avatar">
-                    {initials(member.userName)}
-                  </span>
+                  <span className={PROF.memberAvatar}>{initials(member.userName)}</span>
                   <span>
                     {member.userName}
                     <small>{roleLabel(member.userRole, t)}</small>
                   </span>
                   <span
-                    className={`employee-profile-member-state ${member.userActive ? 'is-active' : ''}`}
+                    className={`ml-auto size-[7px] rounded-full ${member.userActive ? 'bg-[#22c55e]' : 'bg-[#cbd5e1]'}`}
                   />
                 </Link>
               ))}
             </div>
           )}
-          <div className="employee-profile-scope-list">
+          <div className={PROF.scopeList}>
             <span>{t('Danh mục phụ trách', 'Assigned categories')}</span>
             {data.scopes.length ? (
               <div>
                 {data.scopes.map((scope) => (
-                  <span className="employee-profile-category" key={scope.id}>
+                  <span className={PROF.category} key={scope.id}>
                     {scope.category}
                   </span>
                 ))}

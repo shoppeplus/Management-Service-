@@ -1,21 +1,26 @@
+import { teamJobsService, hierarchyTierForRole } from '../../service'
 import {
   AlertTriangle,
-  Activity,
-  BarChart3,
-  Briefcase,
   CheckCircle2,
+  ClipboardList,
   LogIn,
   LogOut,
+  Plus,
   RefreshCw,
   ShieldCheck,
+  Store,
   Users,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import TeamScopeManager from '../TeamScopeManager'
+import ChannelDistributionPanel from '../../../../components/channels/ChannelDistributionPanel'
+import { Modal } from '../../../../components/shared'
+import TeamScopeManager from '../../../../components/teams/TeamScopeManager'
 import TikTokShopAssignmentManager from '../../../../components/TikTokShopAssignmentManager'
 import type { TeamJobsPageViewState } from './useTeamJobsPageModel'
+import { TeamJobsSummaryBar } from './TeamJobsSummaryBar'
 import { renderTeamJobsPanel } from './renderTeamJobsPanel'
 import { renderTeamJobsPanelSection } from './renderTeamJobsPanelSection'
+import { TJ, teamAssignmentTableClass } from './classes'
 
 export function renderTeamJobsPage(model: TeamJobsPageViewState) {
   const {
@@ -32,67 +37,112 @@ export function renderTeamJobsPage(model: TeamJobsPageViewState) {
     loading,
     error,
     notice,
+    statusFilter,
+    activeTab,
+    setActiveTab,
+    createModalOpen,
+    setCreateModalOpen,
+    refreshKey,
+    handleManualRefresh,
+    openJobsWithFilter,
     loadData,
     assignableShopUsers,
     summary,
     handleSignOut,
   } = model
+
+  const showJobs = tier !== 'F0'
+  const canAssignJobsHere = allowJobAssign && showJobs
+  const hasTeamTab = isLive && (allowTeamManage || (allowTeamRead && assignments.length > 0))
+  const hasChannelsTab = isLive && tier === 'F1'
+  const tabCount = Number(hasTeamTab) + Number(showJobs) + Number(hasChannelsTab)
+  const showTabs = isLive && tabCount > 1
+  const resolvedTab =
+    activeTab === 'team' && hasTeamTab
+      ? 'team'
+      : activeTab === 'channels' && hasChannelsTab
+        ? 'channels'
+        : showJobs
+          ? 'jobs'
+          : hasTeamTab
+            ? 'team'
+            : 'jobs'
+
   return (
-    <main className="team-jobs-page space-y-6" aria-label={t('Nhóm & Công việc', 'Team & Jobs')}>
-      <header className="team-jobs-header flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="team-jobs-tier inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-indigo-600">
-            <ShieldCheck size={14} />
-            <span>
-              {tier} · {access.role}
+    <main className={TJ.page} aria-label={t('Nhóm & Công việc', 'Team & Jobs')}>
+      <header className={TJ.header}>
+        <div className={TJ.headingCopy}>
+          <div className={TJ.titleRow}>
+            <h1 className={TJ.title}>
+              {showJobs
+                ? t('Phân nhóm & Quản lý công việc', 'Team Hierarchy & Work Jobs')
+                : t('Phân nhóm & Phạm vi ngành hàng', 'Team Hierarchy & Category Scopes')}
+            </h1>
+            <span className={TJ.tier}>
+              <ShieldCheck size={12} aria-hidden="true" />
+              <span>
+                {tier} · {access.role}
+              </span>
             </span>
           </div>
-          <h1 className="team-jobs-title text-2xl font-bold text-slate-900">
-            {t('Phân nhóm & Quản lý công việc', 'Team Hierarchy & Work Jobs')}
-          </h1>
-          <p className="team-jobs-description text-sm text-slate-600">
-            {t(
-              'Điều phối phạm vi dữ liệu F0/F1/F2, danh mục sản phẩm và tiến độ thực thi công việc.',
-              'Manage F0/F1/F2 team scopes, product categories, and job execution.',
-            )}
+          <p className={TJ.description}>
+            {showJobs
+              ? t(
+                  'Điều phối phân nhóm, kênh bán và tiến độ thực thi công việc.',
+                  'Manage team structure, channels, and work execution.',
+                )
+              : t(
+                  'Điều phối cơ cấu nhân sự F1/F2 và phân quyền phạm vi ngành hàng theo từng tài khoản.',
+                  'Manage F1/F2 team structure and product category scopes per account.',
+                )}
           </p>
         </div>
-        <div className="team-jobs-actions flex flex-wrap items-center gap-2">
+
+        <div className={TJ.actions}>
           {isLive ? (
             <>
+              {canAssignJobsHere && (
+                <button
+                  type="button"
+                  onClick={() => setCreateModalOpen(true)}
+                  className={TJ.btnPrimary}
+                >
+                  <Plus size={15} aria-hidden="true" />
+                  {t('Giao công việc', 'Assign Job')}
+                </button>
+              )}
               {allowTeamManage && (
                 <Link
                   to="/admin/team"
-                  className="team-jobs-primary-action inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                  className={canAssignJobsHere ? TJ.btnSecondary : TJ.btnPrimary}
                 >
-                  <Users size={15} />
-                  {t('Tạo / Quản lý tài khoản F1, F2', 'Create / Manage F1 & F2 Accounts')}
+                  <Users size={14} aria-hidden="true" />
+                  {t('Quản lý tài khoản', 'Manage Accounts')}
                 </Link>
               )}
               <button
                 type="button"
                 disabled={loading}
-                onClick={() => void loadData()}
-                className="team-jobs-secondary-action inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                onClick={() => void handleManualRefresh()}
+                className={TJ.btnIcon}
+                title={t('Làm mới dữ liệu', 'Refresh data')}
+                aria-label={t('Làm mới dữ liệu', 'Refresh data')}
               >
-                <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-                {t('Làm mới', 'Refresh')}
+                <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
               </button>
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
-                className="team-jobs-danger-action inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
+                className={TJ.btnGhost}
+                title={t('Đăng xuất / Đổi tài khoản', 'Sign out / Switch account')}
               >
-                <LogOut size={15} />
-                {t('Đăng xuất / Đổi tài khoản', 'Sign out / Switch account')}
+                <LogOut size={14} aria-hidden="true" />
+                <span>{t('Đổi tài khoản', 'Switch account')}</span>
               </button>
             </>
           ) : (
-            <Link
-              to="/login"
-              className="team-jobs-primary-action inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-            >
-              <LogIn size={15} />
+            <Link to="/login" className={TJ.btnPrimary}>
+              <LogIn size={15} aria-hidden="true" />
               {t('Trang đăng nhập (/login)', 'Go to Login (/login)')}
             </Link>
           )}
@@ -100,7 +150,7 @@ export function renderTeamJobsPage(model: TeamJobsPageViewState) {
       </header>
 
       {!isLive && (
-        <div className="team-jobs-warning rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
           {t(
             'Chức năng phân nhóm và công việc theo RBAC yêu cầu kết nối Live API Mode.',
             'RBAC team hierarchy and work jobs require Live API Mode.',
@@ -111,9 +161,9 @@ export function renderTeamJobsPage(model: TeamJobsPageViewState) {
       {error && (
         <div
           role="alert"
-          className="team-jobs-alert flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800"
+          className="flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800"
         >
-          <AlertTriangle size={18} className="shrink-0 mt-0.5" />
+          <AlertTriangle size={18} className="shrink-0 mt-0.5" aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
@@ -121,15 +171,15 @@ export function renderTeamJobsPage(model: TeamJobsPageViewState) {
       {notice && (
         <div
           role="status"
-          className="team-jobs-notice flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800"
+          className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800"
         >
-          <CheckCircle2 size={16} />
+          <CheckCircle2 size={16} aria-hidden="true" />
           <span>{notice}</span>
         </div>
       )}
 
       {scope && !scope.isTenantWide && (
-        <section className="team-jobs-scope-notice rounded-xl border border-slate-200 bg-white p-4 text-sm">
+        <section className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <strong className="text-slate-800">
             {t('Danh mục sản phẩm được giao:', 'Assigned product categories:')}
           </strong>{' '}
@@ -141,75 +191,96 @@ export function renderTeamJobsPage(model: TeamJobsPageViewState) {
         </section>
       )}
 
-      <section
-        className="team-jobs-metrics grid grid-cols-2 md:grid-cols-5 gap-3"
-        aria-label={t('Tổng quan công việc', 'Job metrics')}
-      >
-        <article className="team-jobs-metric team-jobs-metric-total">
-          <span className="team-jobs-metric-icon">
-            <Briefcase size={16} />
-          </span>
-          <div className="team-jobs-metric-label">{t('Tổng công việc', 'Total')}</div>
-          <strong>{summary.total}</strong>
-        </article>
-        <article className="team-jobs-metric team-jobs-metric-pending">
-          <span className="team-jobs-metric-icon">
-            <RefreshCw size={16} />
-          </span>
-          <div className="team-jobs-metric-label">{t('Chờ xử lý', 'Pending')}</div>
-          <strong>{summary.pending}</strong>
-        </article>
-        <article className="team-jobs-metric team-jobs-metric-progress">
-          <span className="team-jobs-metric-icon">
-            <Activity size={16} />
-          </span>
-          <div className="team-jobs-metric-label">{t('Đang thực hiện', 'In Progress')}</div>
-          <strong>{summary.inProgress}</strong>
-        </article>
-        <article className="team-jobs-metric team-jobs-metric-completed">
-          <span className="team-jobs-metric-icon">
-            <CheckCircle2 size={16} />
-          </span>
-          <div className="team-jobs-metric-label">{t('Hoàn thành', 'Completed')}</div>
-          <strong>{summary.completed}</strong>
-        </article>
-        <article className="team-jobs-metric team-jobs-metric-rate">
-          <span className="team-jobs-metric-icon">
-            <BarChart3 size={16} />
-          </span>
-          <div className="team-jobs-metric-label">{t('Tỷ lệ xong', 'Completion')}</div>
-          <strong>{summary.completionRate}%</strong>
-          <span
-            className="team-jobs-progress-track"
-            role="progressbar"
-            aria-label={t('Tỷ lệ hoàn thành', 'Completion rate')}
-            aria-valuenow={summary.completionRate}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <span style={{ width: `${summary.completionRate}%` }} />
-          </span>
-        </article>
-      </section>
-
-      {allowTeamManage && isLive && <TeamScopeManager users={tenantUsers} onChanged={loadData} />}
-      {isLive && (allowTeamManage || tier === 'F1') && (
-        <TikTokShopAssignmentManager users={assignableShopUsers} />
+      {showJobs && (
+        <TeamJobsSummaryBar
+          t={t}
+          summary={summary}
+          statusFilter={statusFilter}
+          isJobsActive={resolvedTab === 'jobs'}
+          onSelectStatus={openJobsWithFilter}
+        />
       )}
 
-      {!allowTeamManage && allowTeamRead && assignments.length > 0 && (
-        <section className="team-assignment-panel">
-          <header className="team-assignment-heading">
-            <span className="team-assignment-heading-icon">
+      {showTabs && (
+        <nav className={TJ.tabs} role="tablist" aria-label={t('Khu vực quản lý', 'Sections')}>
+          {hasTeamTab && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={resolvedTab === 'team'}
+              className={resolvedTab === 'team' ? TJ.tabActive : TJ.tab}
+              onClick={() => setActiveTab('team')}
+            >
+              <Users size={15} aria-hidden="true" />
+              <span>
+                {allowTeamManage
+                  ? t('Phân nhóm & Ngành hàng', 'Team & Categories')
+                  : t('Phân công nhóm', 'Team Assignments')}
+              </span>
+              <span className={resolvedTab === 'team' ? TJ.tabCountActive : TJ.tabCount}>
+                {assignments.length}
+              </span>
+            </button>
+          )}
+          {showJobs && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={resolvedTab === 'jobs'}
+              className={resolvedTab === 'jobs' ? TJ.tabActive : TJ.tab}
+              onClick={() => setActiveTab('jobs')}
+            >
+              <ClipboardList size={15} aria-hidden="true" />
+              <span>{t('Danh sách công việc', 'Work Jobs')}</span>
+              <span className={resolvedTab === 'jobs' ? TJ.tabCountActive : TJ.tabCount}>
+                {summary.total}
+              </span>
+            </button>
+          )}
+          {hasChannelsTab && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={resolvedTab === 'channels'}
+              className={resolvedTab === 'channels' ? TJ.tabActive : TJ.tab}
+              onClick={() => setActiveTab('channels')}
+            >
+              <Store size={15} aria-hidden="true" />
+              <span>{t('Kênh & Shop', 'Channels & Shops')}</span>
+            </button>
+          )}
+        </nav>
+      )}
+
+      {resolvedTab === 'team' && allowTeamManage && isLive && (
+        <TeamScopeManager
+          service={teamJobsService}
+          hierarchyTierForRole={hierarchyTierForRole}
+          users={tenantUsers}
+          onChanged={loadData}
+          refreshKey={refreshKey}
+          embedded
+        />
+      )}
+
+      {resolvedTab === 'team' && !allowTeamManage && allowTeamRead && assignments.length > 0 && (
+        <section className="mx-auto w-[min(100%,1440px)] rounded-[12px] border border-[#e2e5ed] bg-white p-5 shadow-[0_2px_6px_rgb(15_23_42/3%)] max-[640px]:rounded-[10px] max-[640px]:p-[14px]">
+          <header className="mb-[15px] flex items-center gap-[10px]">
+            <span
+              className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-[9px] bg-[#f1efff] text-[#6157d8]"
+              aria-hidden="true"
+            >
               <Users size={17} />
             </span>
-            <h2>{t('Danh sách phân công nhóm', 'Team Assignments')}</h2>
-            <span className="team-assignment-count">
+            <h2 className="m-0 text-[15px] font-bold text-[#25263a]">
+              {t('Danh sách phân công nhóm', 'Team Assignments')}
+            </h2>
+            <span className="ml-auto rounded-full bg-[#f3f4f8] px-[9px] py-[5px] text-[11px] font-[650] whitespace-nowrap text-[#606779]">
               {assignments.length} {t('thành viên', 'members')}
             </span>
           </header>
-          <div className="team-assignment-table-wrap">
-            <table className="team-assignment-table">
+          <div className="overflow-x-auto rounded-[9px] border border-[#e4e6ed]">
+            <table className={teamAssignmentTableClass}>
               <thead>
                 <tr className="border-b text-slate-500">
                   <th scope="col">{t('Nhân viên (F2)', 'Member (F2)')}</th>
@@ -220,11 +291,13 @@ export function renderTeamJobsPage(model: TeamJobsPageViewState) {
               <tbody>
                 {assignments.map((item) => (
                   <tr key={item.id}>
-                    <td className="team-assignment-member">{item.userName}</td>
+                    <td className="font-[650] !text-[#252b3a]">{item.userName}</td>
                     <td>
-                      <span className="team-assignment-role">{item.userRole}</span>
+                      <span className="inline-flex rounded-[6px] bg-[#f1f3f7] px-2 py-1 text-[11px] font-semibold text-[#596273]">
+                        {item.userRole}
+                      </span>
                     </td>
-                    <td className="team-assignment-leader">{item.leaderName}</td>
+                    <td className="font-semibold !text-[#5146aa]">{item.leaderName}</td>
                   </tr>
                 ))}
               </tbody>
@@ -233,9 +306,41 @@ export function renderTeamJobsPage(model: TeamJobsPageViewState) {
         </section>
       )}
 
-      {allowJobAssign && isLive && renderTeamJobsPanel(model)}
+      {resolvedTab === 'channels' && isLive && tier === 'F1' && (
+        <section
+          className="space-y-3"
+          aria-label={t('Phân bổ kênh cho Sale trong nhóm', 'Channel distribution for team sales')}
+        >
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              {t('Phân bổ kênh & chia hội thoại cho Sale', 'Assigned channels & sale distribution')}
+            </h2>
+            <p className="text-sm text-slate-600">
+              {t(
+                'Các kênh Messenger, TikTok, Shopee, Lazada được Admin giao cho bạn. Chọn Sale trong nhóm để chia hội thoại.',
+                'Channels assigned to you by Admin. Choose team sales to distribute conversations.',
+              )}
+            </p>
+          </div>
+          <ChannelDistributionPanel mode="live" />
+        </section>
+      )}
 
-      {renderTeamJobsPanelSection(model)}
+      {resolvedTab === 'channels' && isLive && tier === 'F1' && (
+        <TikTokShopAssignmentManager users={assignableShopUsers} />
+      )}
+
+      {showJobs && resolvedTab === 'jobs' && renderTeamJobsPanelSection(model)}
+
+      {createModalOpen && canAssignJobsHere && isLive && (
+        <Modal
+          title={t('Giao công việc mới', 'Assign New Job')}
+          wide
+          onClose={() => setCreateModalOpen(false)}
+        >
+          {renderTeamJobsPanel(model)}
+        </Modal>
+      )}
     </main>
   )
 }

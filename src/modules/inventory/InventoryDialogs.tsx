@@ -1,3 +1,4 @@
+import { CatalogDialog } from './CatalogDialog'
 import { Modal } from '../../components/shared'
 import { useNavigate } from 'react-router-dom'
 import { money } from '../../lib/operationDomain'
@@ -18,6 +19,7 @@ import { Table } from './ui/InventoryPrimitives'
 import type { useInventoryDerived } from './useInventoryDerived'
 import type { useInventoryPageController } from './useInventoryPageController'
 import type { CategoryBranch } from '../../types/productCatalog'
+import { INV } from '../../components/inventoryShellClasses'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 type Derived = ReturnType<typeof useInventoryDerived>
@@ -67,14 +69,25 @@ export function InventoryDialogs({
   return (
     <>
       {form === 'document' && (
-        <DocumentForm
-          data={data}
-          run={run}
-          onClose={() => setForm(null)}
-          canCreateStandaloneReceipt={canCreateStandaloneReceipt}
-        />
+        <CatalogDialog data={data} close={() => setForm(null)}>
+          {(catalog) => (
+            <DocumentForm
+              data={catalog}
+              run={run}
+              onClose={() => setForm(null)}
+              canCreateStandaloneReceipt={canCreateStandaloneReceipt}
+            />
+          )}
+        </CatalogDialog>
       )}
-      {form && form !== 'document' && (
+      {form === 'reservation' && (
+        <CatalogDialog data={data} close={() => setForm(null)}>
+          {(catalog) => (
+            <SetupForm kind="reservation" data={catalog} run={run} onClose={() => setForm(null)} />
+          )}
+        </CatalogDialog>
+      )}
+      {form && form !== 'document' && form !== 'reservation' && (
         <SetupForm kind={form} data={data} run={run} onClose={() => setForm(null)} />
       )}
       {editRecord && (
@@ -91,22 +104,30 @@ export function InventoryDialogs({
         <InventoryConfigForm data={data} run={run} onClose={() => setConfigOpen(false)} />
       )}
       {purchaseOrderCreateOpen && (
-        <PurchaseOrderCreateForm
-          data={data}
-          request={restockRequestForOrder ?? undefined}
-          run={run}
-          onClose={() => {
-            setPurchaseOrderCreateOpen(false)
-            setRestockRequestForOrder(null)
-          }}
-        />
+        <CatalogDialog data={data} close={() => setPurchaseOrderCreateOpen(false)}>
+          {(catalog) => (
+            <PurchaseOrderCreateForm
+              data={catalog}
+              request={restockRequestForOrder ?? undefined}
+              run={run}
+              onClose={() => {
+                setPurchaseOrderCreateOpen(false)
+                setRestockRequestForOrder(null)
+              }}
+            />
+          )}
+        </CatalogDialog>
       )}
       {restockRequestCreateOpen && (
-        <RestockRequestCreateForm
-          data={data}
-          run={run}
-          onClose={() => setRestockRequestCreateOpen(false)}
-        />
+        <CatalogDialog availability data={data} close={() => setRestockRequestCreateOpen(false)}>
+          {(catalog) => (
+            <RestockRequestCreateForm
+              data={catalog}
+              run={run}
+              onClose={() => setRestockRequestCreateOpen(false)}
+            />
+          )}
+        </CatalogDialog>
       )}
       {purchaseOrderReceive && (
         <PurchaseOrderReceiveForm
@@ -121,11 +142,15 @@ export function InventoryDialogs({
         />
       )}
       {productImportOpen && (
-        <ProductImportForm
-          data={data}
-          categories={categories}
-          onClose={() => setProductImportOpen(false)}
-        />
+        <CatalogDialog data={data} close={() => setProductImportOpen(false)}>
+          {(catalog) => (
+            <ProductImportForm
+              data={catalog}
+              categories={categories}
+              onClose={() => setProductImportOpen(false)}
+            />
+          )}
+        </CatalogDialog>
       )}
       {recordCount && (
         <CountRecordForm
@@ -251,14 +276,14 @@ export function InventoryDialogs({
           onClose={() => setSelectedDocument(null)}
         >
           <div className="modal-body">
-            <p className="inv-note">
+            <p className={INV.note}>
               {warehouseName(selectedDocument.warehouseId)}
               {selectedDocument.targetWarehouseId
                 ? ` → ${warehouseName(selectedDocument.targetWarehouseId)}`
                 : ''}{' '}
               · {statusName(selectedDocument.status)}
             </p>
-            <p className="inv-note">
+            <p className={INV.note}>
               {selectedDocument.reason || selectedDocument.reference || '—'}
             </p>
             <Table

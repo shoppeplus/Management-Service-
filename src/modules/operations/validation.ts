@@ -14,11 +14,11 @@ const str = (value: unknown, min = 0, max = 10000): value is string =>
 const date = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value))
 const money = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-const oneOf = (value: unknown, values: string[]) =>
+const oneOf = (value: unknown, values: string[]): value is string =>
   typeof value === 'string' && values.includes(value)
 const list = (value: unknown): value is Record<string, unknown>[] =>
   Array.isArray(value) && value.every(isRecord)
-const idsUnique = (values: { id: unknown }[]) =>
+const idsUnique = (values: Record<string, unknown>[]) =>
   new Set(values.map((value) => value.id)).size === values.length
 const priorities = ['low', 'normal', 'high', 'urgent']
 const orderStates = [
@@ -50,12 +50,18 @@ const sources = [
 export function assertOperationsData(
   value: unknown,
   inbox: InboxData,
+  source: 'demo' | 'api' = 'demo',
 ): asserts value is OperationsData {
-  const invalid = () =>
-    reject(
-      'Dữ liệu vận hành không hợp lệ hoặc sai phiên bản. Hãy khôi phục dữ liệu Demo hoặc kiểm tra API.',
-      'Operations data is invalid or uses an unsupported version. Restore Demo data or check the API.',
-    )
+  const invalid: () => never = () =>
+    source === 'api'
+      ? reject(
+          'Dữ liệu vận hành từ API không hợp lệ hoặc sai phiên bản. Hãy tải lại trang hoặc liên hệ quản trị viên.',
+          'Operations API data is invalid or uses an unsupported version. Reload the page or contact your administrator.',
+        )
+      : reject(
+          'Dữ liệu vận hành không hợp lệ hoặc sai phiên bản. Hãy khôi phục dữ liệu Demo.',
+          'Operations data is invalid or uses an unsupported version. Restore Demo data.',
+        )
   if (
     !isRecord(value) ||
     value.schemaVersion !== 1 ||
@@ -70,8 +76,8 @@ export function assertOperationsData(
     !list(value.auditEvents)
   )
     invalid()
-  // Structural guards below deliberately validate runtime data before the typed assertion.
-  const data = value as unknown as OperationsData
+  const { products, orders, shipments, tickets, auditEvents, customerProfiles } = value
+  const data = { products, orders, shipments, tickets, auditEvents, customerProfiles }
   const ticketCustomerIds = new Set(
     data.tickets
       .filter(
@@ -126,6 +132,7 @@ export function assertOperationsData(
         !str(note.id, 1) ||
         !str(note.text, 1, 5000) ||
         !date(note.createdAt) ||
+        !str(note.authorId, 1) ||
         !agentIds.has(note.authorId)
       )
         invalid()
@@ -158,6 +165,7 @@ export function assertOperationsData(
     if (
       !str(order.id, 1) ||
       !str(order.number, 1, 50) ||
+      !str(order.customerId, 1) ||
       !customerIds.has(order.customerId) ||
       (order.sourceShopId !== undefined && !str(order.sourceShopId, 1, 200)) ||
       !oneOf(order.status, orderStates) ||
@@ -194,10 +202,14 @@ export function assertOperationsData(
         invalid()
     }
     if (order.clientRequestId !== undefined && !str(order.clientRequestId, 1, 100)) invalid()
-    if (order.clientRequestHash !== undefined && !/^[a-f0-9]{64}$/.test(order.clientRequestHash))
+    if (
+      order.clientRequestHash !== undefined &&
+      (!str(order.clientRequestHash) || !/^[a-f0-9]{64}$/.test(order.clientRequestHash))
+    )
       invalid()
     if (order.paymentStatus === 'paid' && order.status === 'draft') invalid()
-    for (const line of order.items)
+    let subtotal = 0
+    for (const line of order.items) {
       if (
         !productIds.has(line.productId) ||
         !str(line.sku, 1, 50) ||
@@ -208,12 +220,9 @@ export function assertOperationsData(
         !money(line.unitPrice)
       )
         invalid()
-    if (
-      order.items.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0) !==
-        order.subtotal ||
-      !Number.isSafeInteger(order.subtotal)
-    )
-      invalid()
+      subtotal += line.quantity * line.unitPrice
+    }
+    if (subtotal !== order.subtotal || !Number.isSafeInteger(order.subtotal)) invalid()
     if (order.paymentStatus === 'refunded' && !['cancelled', 'returned'].includes(order.status))
       invalid()
   }
@@ -223,6 +232,8 @@ export function assertOperationsData(
     if (
       !order ||
       !str(shipment.id, 1) ||
+      !str(shipment.orderId, 1) ||
+      !money(order.total) ||
       !str(shipment.trackingNumber, 1, 80) ||
       !oneOf(shipment.carrierId, ['manual', 'demo-express', 'demo-economy']) ||
       !oneOf(shipment.status, shipmentStates) ||
@@ -261,7 +272,10 @@ export function assertOperationsData(
     if (
       (shipment.status === 'ready' && order.status !== 'packing') ||
       (['in_transit', 'exception'].includes(shipment.status) && order.status !== 'shipped') ||
-      (shipment.status === 'delivered' && order.status !== 'delivered') ||
+      // A completed delivery remains in history after a subsequent warehouse return.
+      (shipment.status === 'delivered' &&
+        order.status !== 'delivered' &&
+        order.status !== 'returned') ||
       (shipment.status === 'returned' && order.status !== 'returned')
     )
       invalid()
@@ -276,6 +290,7 @@ export function assertOperationsData(
     if (
       !str(ticket.id, 1) ||
       !str(ticket.number, 1, 50) ||
+      !str(ticket.customerId, 1) ||
       !customerIds.has(ticket.customerId) ||
       (ticket.customer !== undefined &&
         (!isRecord(ticket.customer) ||
@@ -311,6 +326,7 @@ export function assertOperationsData(
         !str(comment.id, 1) ||
         !str(comment.text, 1, 5000) ||
         !date(comment.createdAt) ||
+        !str(comment.authorId, 1) ||
         !agentIds.has(comment.authorId)
       )
         invalid()
@@ -323,6 +339,7 @@ export function assertOperationsData(
       !str(event.action, 1, 100) ||
       !str(event.description, 1, 2000) ||
       !date(event.createdAt) ||
+      !str(event.actorId, 1) ||
       !agentIds.has(event.actorId)
     )
       invalid()

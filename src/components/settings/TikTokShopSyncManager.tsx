@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Download, RefreshCw, Save } from 'lucide-react'
 import { useI18n } from '../../i18n'
+import { notifyInboxUpdated } from '../notifications/inboxEvents'
 import {
   integrationSettingsService,
   type TikTokShopCatalog,
@@ -141,6 +142,7 @@ export default function TikTokShopSyncManager({
     setNotice('')
     try {
       const synced = await integrationSettingsService.syncTikTokShopMessages(shopId)
+      notifyInboxUpdated()
       setNotice(
         t(
           `Đã nhập ${synced.importedMessages} tin nhắn trong ${synced.importedConversations} hội thoại.${synced.hasMoreConversations ? ' Còn hội thoại khác, hãy đồng bộ lại.' : ''}`,

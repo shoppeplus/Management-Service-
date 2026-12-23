@@ -122,6 +122,7 @@ export type CustomerPatch = Partial<
 >
 export type CustomerInput = Omit<Customer, 'id' | 'avatarColor' | CustomerClassificationFields>
 export interface SendMessageInput {
+  requestId?: string
   text: string
   type: 'outgoing' | 'note'
   attachments?: Attachment[]

@@ -1,3 +1,4 @@
+import { notifyAuthenticationExpired } from './authSession'
 import { z } from 'zod'
 import { categoryList, productList } from '../types/productCatalog'
 import { APP_MODE } from './inboxService'
@@ -21,6 +22,7 @@ export async function catalogRequest(
   })
   const value: unknown = await res.json().catch(() => null)
   if (!res.ok) {
+    if (res.status === 401) notifyAuthenticationExpired()
     const error = z.object({ error: z.object({ message: z.string() }) }).safeParse(value)
     throw new Error(
       error.success ? error.data.error.message : 'API danh mục trả lỗi HTTP ' + res.status,

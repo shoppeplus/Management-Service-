@@ -1,6 +1,7 @@
 import { RefreshCw, Shield } from 'lucide-react'
 import { permissionGroups, permissionLabel } from '../employeePermissions'
 import type { EmployeeManagementViewState } from './useEmployeeManagementModel'
+import { INV } from '../../../../components/inventoryShellClasses'
 
 export function renderInvFormSection(model: EmployeeManagementViewState) {
   const {
@@ -16,17 +17,14 @@ export function renderInvFormSection(model: EmployeeManagementViewState) {
     updatePermissions,
   } = model
   return (
-    <form
-      className="inv-form modal-body inv-permission-form"
-      onSubmit={(event) => void updatePermissions(event)}
-    >
-      <p className="inv-note">
+    <form className={INV.permissionForm} onSubmit={(event) => void updatePermissions(event)}>
+      <p className={`${INV.formNote} mb-3 flex-none`}>
         {t(
           'Quyền được kiểm tra tại máy chủ. Chọn “Khôi phục vai trò” để bỏ các quyền tùy chỉnh.',
           'Permissions are enforced by the server. Choose “Restore role defaults” to clear custom overrides.',
         )}
       </p>
-      <div className="inv-permission-toolbar">
+      <div className={INV.permissionToolbar}>
         <span>
           {t('Đang chọn', 'Selected')}{' '}
           <strong>
@@ -43,7 +41,7 @@ export function renderInvFormSection(model: EmployeeManagementViewState) {
           {t('Khôi phục vai trò', 'Restore role defaults')}
         </button>
       </div>
-      <fieldset className="inv-permission-list" disabled={busy}>
+      <fieldset className={INV.permissionList} disabled={busy}>
         <legend>
           <span>{t('Danh sách quyền có thể cấp', 'Available permissions')}</span>
           <small>
@@ -57,11 +55,11 @@ export function renderInvFormSection(model: EmployeeManagementViewState) {
           const permissions = groupedPermissions[key] ?? []
           if (!permissions.length) return null
           return (
-            <section className="inv-permission-group" key={key}>
+            <section className={INV.permissionGroup} key={key}>
               <h3>{t(vi, en)}</h3>
-              <div className="inv-permission-options">
+              <div className={INV.permissionOptions}>
                 {permissions.map((permission) => (
-                  <label className="inv-permission-option" key={permission}>
+                  <label className={INV.permissionOption} key={permission}>
                     <input
                       type="checkbox"
                       checked={selectedPermissions.includes(permission)}
@@ -81,7 +79,7 @@ export function renderInvFormSection(model: EmployeeManagementViewState) {
           )
         })}
       </fieldset>
-      <div className="inv-actions inv-permission-actions">
+      <div className={`${INV.formActions} ${INV.permissionActions}`}>
         <button
           type="button"
           className="button button-secondary"

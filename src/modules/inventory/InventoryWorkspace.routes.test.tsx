@@ -14,20 +14,19 @@ import {
   snapshot,
   userEvent,
   within,
-} from './InventoryPage.testing'
+} from '../../test-utils/InventoryPage.testing'
 
 vi.mock('./service', async (importOriginal) => {
   const original = await importOriginal<typeof import('./service')>()
   return {
     ...original,
+    workspaceService: { load: vi.fn(), command: vi.fn() },
     inventoryService: {
       ...original.inventoryService,
-      load: vi.fn(),
       checkSession: vi.fn(),
       login: vi.fn(),
       register: vi.fn(),
       logout: vi.fn(),
-      command: vi.fn(),
       warrantyAging: vi.fn(),
     },
   }
@@ -37,6 +36,76 @@ beforeEach(resetInventoryMocks)
 afterEach(cleanupInventoryPage)
 
 describe('Inventory workspace routes', () => {
+  it.each([
+    '',
+    '?warehouse=w',
+    '?sku=s',
+    '?sku=%20&warehouse=w',
+    '?sku=s&warehouse=w&location=' + 'a'.repeat(201),
+  ])('redirects incomplete FEFO URLs before loading invalid filters (%#)', async (suffix) => {
+    renderProtected('/inventory/stock/lots' + suffix, <InventoryPage />)
+    await screen.findByRole('textbox', { name: 'Tìm tên hàng hoặc SKU' })
+    expect(inventoryService.load).toHaveBeenCalled()
+    for (const [filters] of vi.mocked(inventoryService.load).mock.calls) {
+      expect(filters).toEqual(
+        expect.objectContaining({ query: expect.stringContaining('view=stock') }),
+      )
+    }
+  })
+  it('allows the default shelf when the location is empty', async () => {
+    const data = snapshot()
+    const row = data.balances[0]
+    row.locationId = null
+    vi.mocked(inventoryService.load).mockResolvedValue(data)
+    renderProtected(
+      '/inventory/stock/lots?sku=' + row.skuId + '&warehouse=' + row.warehouseId + '&location=',
+      <InventoryPage />,
+    )
+    expect(await screen.findByRole('heading', { name: 'Chi tiết lô FEFO' })).toBeVisible()
+    expect(screen.queryByText('Không tìm thấy tồn kho tại vị trí này.')).toBeNull()
+  })
+  it('requests the next document page and renders its records', async () => {
+    const user = userEvent.setup()
+    vi.mocked(inventoryService.load).mockImplementation(async (filters) => {
+      const page = filters && 'query' in filters && filters.query.includes('page=2') ? 2 : 1
+      const data = snapshot()
+      data.documents = [
+        {
+          id: String(page),
+          number: 'PN-' + page,
+          type: 'receipt',
+          status: 'posted',
+          warehouseId: 'warehouse-a',
+          targetWarehouseId: null,
+          supplierId: null,
+          reference: '',
+          reason: '',
+          createdAt: '2026-12-16T08:00:00Z',
+          postedAt: null,
+          lines: [
+            {
+              id: 'line',
+              skuId: 'sku-a',
+              quantity: 2,
+              unitCost: 100,
+              inventoryValue: 200,
+              serialNumbers: [],
+              locationId: null,
+              targetLocationId: null,
+            },
+          ],
+        },
+      ]
+      return { ...data, workspace: { view: 'documents', page, pages: 2, total: 11 } }
+    })
+    renderProtected('/inventory/documents', <InventoryPage />)
+    expect(await screen.findByText('PN-1')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Trang trước' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Trang sau' }))
+    expect(await screen.findByText('PN-2')).toBeVisible()
+    expect(screen.queryByText('PN-1')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Trang sau' })).toBeDisabled()
+  })
   it('opens only the selected shelf and retains stock filters on return', async () => {
     const data = snapshot()
     const balance = data.balances[0]
@@ -74,14 +143,23 @@ describe('Inventory workspace routes', () => {
       {
         ...balance,
         locationId: 'other',
-        lots: [{ ...lot, id: 'second', locationId: 'other', quantityRemaining: 7 }],
+        lots: [
+          { ...lot, id: 'second', locationId: 'other', quantityRemaining: 7 },
+          { ...lot, id: 'third', locationId: 'other', quantityRemaining: 3 },
+        ],
       },
+      { ...balance, locationId: 'empty', onHand: 0, available: 0, reserved: 0, lots: [] },
     ]
     vi.mocked(inventoryService.load).mockResolvedValue(data)
     const user = userEvent.setup()
     renderProtected('/inventory/stock', <InventoryPage />)
     const input = await screen.findByRole('textbox', { name: 'Tìm tên hàng hoặc SKU' })
     await user.type(input, 'A-1')
+    const column = screen.getByRole('columnheader', { name: 'Số lô' }) as HTMLTableCellElement
+    const rows = within(column.closest('table')!).getAllByRole('row').slice(1)
+    const counts = rows.map((row) => within(row).getAllByRole('cell')[column.cellIndex])
+    expect(counts.map((cell) => cell.textContent)).toEqual(['1', '2', '0'])
+    expect(within(rows[2]).queryByRole('link')).toBeNull()
     await user.click(screen.getAllByRole('link', { name: 'Xem lô FEFO' })[0])
     expect(screen.getByRole('heading', { name: 'Chi tiết lô FEFO' })).toBeVisible()
     expect(screen.getByText('5 Cái')).toBeVisible()

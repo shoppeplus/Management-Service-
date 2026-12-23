@@ -1,5 +1,6 @@
 import { Package } from 'lucide-react'
 import { Panel } from '../DashboardCharts'
+import { DB } from '../classes'
 import { formatVndInteger } from '../../../../lib/productCategories'
 import type { DashboardPageViewState } from './useDashboardPageModel'
 export function DashboardCategoryPanel({ model }: { model: DashboardPageViewState }) {
@@ -24,34 +25,39 @@ export function DashboardCategoryPanel({ model }: { model: DashboardPageViewStat
         'Toàn bộ danh mục mặt hàng đang kinh doanh kèm các sản phẩm con đã phân loại.',
         'All active product categories with their classified sub-items.',
       )}
-      className="dashboard-category-tree"
+      className={DB.categoryPanel}
+      action={
+        <label className={DB.categoryFilter}>
+          <span>{t('Lọc tổng quan theo danh mục', 'Filter overview by category')}</span>
+          <select value={filterId} onChange={(e) => setFilterId(e.target.value)}>
+            <option value="">{t('Tất cả danh mục', 'All categories')}</option>
+            {visibleCategoryTree.map((c) => (
+              <optgroup key={c.id} label={c.name}>
+                <option value={c.id}>{c.name}</option>
+                {c.children.map((child) => (
+                  <option key={child.id} value={child.id}>
+                    {child.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      }
     >
-      <label>
-        {t('Lọc tổng quan theo danh mục', 'Filter overview by category')}{' '}
-        <select value={filterId} onChange={(e) => setFilterId(e.target.value)}>
-          <option value="">{t('Tất cả danh mục', 'All categories')}</option>
-          {visibleCategoryTree.map((c) => (
-            <optgroup key={c.id} label={c.name}>
-              <option value={c.id}>{c.name}</option>
-              {c.children.map((child) => (
-                <option key={child.id} value={child.id}>
-                  {child.name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-      </label>
       {catalogError && (
-        <p role="alert">
-          {catalogError} <button onClick={retryCatalog}>{t('Thử lại', 'Retry')}</button>
+        <p className={DB.categoryError} role="alert">
+          {catalogError}{' '}
+          <button type="button" onClick={retryCatalog}>
+            {t('Thử lại', 'Retry')}
+          </button>
         </p>
       )}
-      <div className="dashboard-stock-grid">
+      <div className={DB.stockGrid}>
         {categorySummaries.map((cat) => {
           return (
             <article key={cat.id}>
-              <span className="dashboard-stock-indicator">
+              <span className={DB.stockIndicator} aria-hidden="true">
                 <Package size={18} />
               </span>
               <div>
@@ -63,7 +69,7 @@ export function DashboardCategoryPanel({ model }: { model: DashboardPageViewStat
                     )
                     .join(' · ')}
                 </small>
-                <small style={{ display: 'block', marginTop: 4 }}>
+                <small className={DB.categoryProducts}>
                   {cat.products
                     .map(
                       (product) =>
@@ -72,14 +78,14 @@ export function DashboardCategoryPanel({ model }: { model: DashboardPageViewStat
                     .join(', ')}
                 </small>
               </div>
-              <span className="dashboard-stock-value">
+              <span className={DB.stockValue}>
                 {cat.products.length} {t('sản phẩm', 'products')}
               </span>
             </article>
           )
         })}
         {!categoryScope.isTenantWide && categorySummaries.length === 0 && (
-          <p className="dashboard-panel-note">
+          <p className={DB.panelNote}>
             {t(
               'Tài khoản này chưa được Admin (F0) phân công ngành hàng nào.',
               'No product categories have been assigned to this account by Admin (F0).',

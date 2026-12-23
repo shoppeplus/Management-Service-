@@ -5,6 +5,7 @@ import type { SalesReportViewState } from './useSalesReportModel'
 import { renderDashboardMetrics } from './renderDashboardMetrics'
 import { renderAdminReportPanel } from './renderAdminReportPanel'
 import { renderAdminReportGrid } from './renderAdminReportGrid'
+import { ADM } from '../../adminReportClasses'
 
 export function renderAdminReportPanelSection(model: SalesReportViewState) {
   const { overview, t, locale, count, totalUnits, previousUnits, maxDailyValue, changeLabel } =
@@ -13,7 +14,7 @@ export function renderAdminReportPanelSection(model: SalesReportViewState) {
     <>
       {renderDashboardMetrics(model)}
 
-      <section className="admin-report-panel admin-report-full">
+      <section className={`${ADM.reportPanel} ${ADM.reportFull}`}>
         <header>
           <h2>{t('So sánh kỳ báo cáo', 'Period comparison')}</h2>
           <p>
@@ -23,8 +24,8 @@ export function renderAdminReportPanelSection(model: SalesReportViewState) {
             )}
           </p>
         </header>
-        <div className="admin-report-table-wrap">
-          <table className="admin-report-table">
+        <div className={ADM.tableWrap}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Chỉ số', 'Metric')}</th>
@@ -72,7 +73,7 @@ export function renderAdminReportPanelSection(model: SalesReportViewState) {
         </div>
       </section>
 
-      <section className="admin-report-panel admin-report-full">
+      <section className={`${ADM.reportPanel} ${ADM.reportFull}`}>
         <header>
           <h2>{t('Xu hướng đơn hàng theo ngày', 'Daily order trend')}</h2>
           <p>
@@ -82,28 +83,28 @@ export function renderAdminReportPanelSection(model: SalesReportViewState) {
             )}
           </p>
         </header>
-        <div className="admin-trend-scroll">
-          <div className="admin-sales-trend">
+        <div className={ADM.trendScroll}>
+          <div className={ADM.salesTrend}>
             {overview.trend.map((day) => {
               const height = Math.max(3, (day.orderValue / maxDailyValue) * 100)
               return (
                 <div
-                  className="admin-sales-trend-day"
+                  className={ADM.salesTrendDay}
                   key={day.date}
                   title={`${day.date} · ${money(day.orderValue, locale)} · ${count(day.orderCount)} ${t('đơn', 'orders')}`}
                 >
-                  <span className="admin-sales-trend-value">
+                  <span className={ADM.salesTrendValue}>
                     {day.orderValue ? count(day.orderCount) : ''}
                   </span>
-                  <span className="admin-sales-trend-bar" style={{ height: `${height}%` }} />
+                  <span className={ADM.salesTrendBar} style={{ height: `${height}%` }} />
                   <time>{day.date.slice(5)}</time>
                 </div>
               )
             })}
           </div>
         </div>
-        <div className="admin-report-table-wrap admin-table-scroll">
-          <table className="admin-report-table">
+        <div className={`${ADM.tableWrap} ${ADM.tableScroll}`}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Ngày', 'Date')}</th>
@@ -129,7 +130,7 @@ export function renderAdminReportPanelSection(model: SalesReportViewState) {
       {renderAdminReportPanel(model)}
 
       {renderAdminReportGrid(model)}
-      <p className="admin-readonly-note">
+      <p className={ADM.readonlyNote}>
         <ShoppingBag size={14} />
         {t(
           'Báo cáo chỉ đọc. Kỳ lọc theo ngày tạo đơn/vận đơn; trạng thái là trạng thái hiện tại. Giá trị không phải doanh thu thuần, chưa trừ chi phí và chưa đối soát tiền thực nhận.',

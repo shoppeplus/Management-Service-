@@ -193,6 +193,9 @@ export interface StockRestockRequest {
 }
 export interface StockLedgerEntry {
   id: string
+  reservationId?: string | null
+  reservedDelta?: number
+  reservedAfter?: number | null
   sequence: number
   warehouseId: string
   locationId: string | null

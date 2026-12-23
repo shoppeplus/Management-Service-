@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Search } from 'lucide-react'
 import { useI18n } from '../../i18n'
+import { CH } from './classes'
 
 export default function ChannelPeopleSection({
   label,
@@ -26,8 +27,8 @@ export default function ChannelPeopleSection({
   const { t } = useI18n()
   const allSelected = people.length > 0 && people.every((person) => selectedIds.includes(person.id))
   return (
-    <section className="channel-drawer-section">
-      <div className="channel-drawer-section-heading">
+    <section className={CH.drawerSection}>
+      <div className={CH.drawerSectionHeading}>
         <div>
           <h3>{label}</h3>
           <small>{t(`${selectedIds.length} đã chọn`, `${selectedIds.length} selected`)}</small>
@@ -37,7 +38,7 @@ export default function ChannelPeopleSection({
         </button>
       </div>
       {people.length > 4 && (
-        <label className="channel-drawer-search">
+        <label className={CH.drawerSearch}>
           <Search size={14} />
           <input
             value={search}
@@ -47,9 +48,9 @@ export default function ChannelPeopleSection({
           />
         </label>
       )}
-      <div className="channel-drawer-checklist channel-drawer-people-list">
+      <div className={CH.drawerChecklist}>
         {people.map((person) => (
-          <label className="channel-drawer-option channel-drawer-person" key={person.id}>
+          <label className={CH.drawerPerson} key={person.id}>
             <input
               type="checkbox"
               aria-label={person.name}
@@ -57,15 +58,15 @@ export default function ChannelPeopleSection({
               disabled={busy}
               onChange={(event) => onToggle(person.id, event.target.checked)}
             />
-            <span className="channel-person-avatar" aria-hidden="true">
+            <span className={CH.personAvatar} aria-hidden="true">
               {person.name.trim().charAt(0).toUpperCase()}
             </span>
-            <span className="channel-drawer-person-name">{person.name}</span>
+            <span className={CH.drawerPersonName}>{person.name}</span>
             {renderPerson?.(person.id)}
           </label>
         ))}
         {!people.length && (
-          <p className="channel-drawer-no-results">
+          <p className={CH.drawerNoResults}>
             {t('Không có nhân sự phù hợp.', 'No matching people.')}
           </p>
         )}

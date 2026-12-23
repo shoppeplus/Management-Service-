@@ -1,7 +1,4 @@
 import { Navigate } from 'react-router-dom'
-import '../../components/shared-panels.css'
-import '../../components/panels/inventory.css'
-import './admin.css'
 import { useAdminPageModel } from './ui/overview/useAdminPageModel'
 import { renderDashboardPage } from './ui/overview/renderDashboardPage'
 

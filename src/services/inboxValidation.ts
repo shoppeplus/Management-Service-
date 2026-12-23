@@ -290,7 +290,7 @@ export function assertInboxSnapshot(
   )
     throw invalid()
   if (value.connections !== undefined) assertConnections(value.connections, source === 'demo')
-  const { customers, agents, teams, conversations } = value as unknown as InboxData
+  const { customers, agents, teams, conversations } = value
   if (
     conversations.some(
       (conversation) =>

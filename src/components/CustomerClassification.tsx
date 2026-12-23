@@ -6,7 +6,7 @@ import {
 } from '../lib/customerClassification'
 import type { CustomerPotentialStatus } from '../lib/customerClassification'
 import { useI18n } from '../i18n'
-import './customer-classification.css'
+import { CC, POTENTIAL_BADGE, TENURE_BADGE } from './customerClassificationClasses'
 
 export function CustomerClassificationBadges({
   firstInboundAt,
@@ -47,23 +47,23 @@ export function CustomerClassificationBadges({
       })()
     : t('Chưa ghi nhận tin nhắn đến.', 'No inbound message recorded.')
   return (
-    <span className={`customer-classification-badges${compact ? ' compact' : ''}`}>
+    <span className={compact ? CC.badgesCompact : CC.badges}>
       <span
-        className={`customer-classification-badge tenure-${classification.tenure}`}
+        className={`${CC.badgeBase} ${TENURE_BADGE[classification.tenure]}`}
         title={`${customerTenureLabel(classification.tenure, locale)} · ${firstInboundTitle}`}
       >
         {customerTenureLabel(classification.tenure, locale)}
       </span>
       {showPotential && potentialStatus !== 'unrated' && (
         <span
-          className={`customer-classification-badge potential-${potentialStatus}`}
+          className={`${CC.badgeBase} ${POTENTIAL_BADGE[potentialStatus]}`}
           title={customerPotentialLabel(potentialStatus, locale)}
         >
           {customerPotentialLabel(potentialStatus, locale)}
         </span>
       )}
       {showElapsed && (
-        <small className="customer-classification-age">
+        <small className={CC.age}>
           {classification.daysSinceFirstInbound === null
             ? t('Chưa có tin nhắn đến', 'No inbound message')
             : t(
@@ -89,7 +89,7 @@ export function CustomerPotentialControl({
   const options: CustomerPotentialStatus[] = ['potential', 'non_potential']
   return (
     <div
-      className="customer-potential-control"
+      className={CC.potentialControl}
       role="group"
       aria-label={t('Đánh giá tiềm năng khách hàng', 'Customer potential rating')}
     >
@@ -97,7 +97,7 @@ export function CustomerPotentialControl({
         <button
           key={status}
           type="button"
-          className={`rating-${status}${value === status ? ' selected' : ''}`}
+          className={`rating-${status} ${CC.potentialBtn}${value === status ? ` ${CC.potentialBtnSelected}` : ''}`}
           aria-pressed={value === status}
           disabled={disabled}
           onClick={() => onChange(value === status ? 'unrated' : status)}

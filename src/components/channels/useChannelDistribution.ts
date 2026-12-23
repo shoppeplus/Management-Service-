@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n'
 import type {
+  AdminDistributionChannel,
   AdminDistributionSnapshot,
   ChannelDistributionSnapshot,
   DistributionPreview,
@@ -16,6 +17,7 @@ export interface DistributionApi {
     connectionId: string,
     categories: string[],
     leaderIds: string[],
+    confirmedRemoval?: string,
   ) => Promise<ChannelDistributionSnapshot>
   preview: (connectionId: string, saleIds: string[]) => Promise<DistributionPreview>
   distribute: (connectionId: string, saleIds: string[]) => Promise<LeadDistributionChannel>
@@ -31,6 +33,17 @@ export function useChannelDistribution(
   refreshKey = '',
 ) {
   const { t } = useI18n()
+  const saveSettings = (
+    connection: AdminDistributionChannel,
+    categories: string[],
+    leaderIds: string[],
+  ) => {
+    if (!connection.leaderIds.some((id) => !leaderIds.includes(id)))
+      return service.updateConnection(connection.id, categories, leaderIds)
+    const version = connection.removalImpact?.version
+    if (!version) throw new Error(t('Hãy tải lại danh sách kênh.', 'Reload the channel list.'))
+    return service.updateConnection(connection.id, categories, leaderIds, version)
+  }
   const [snapshot, setSnapshot] = useState<ChannelDistributionSnapshot | null>(null)
   const [channelDrafts, setChannelDrafts] = useState<Record<string, ChannelDraft>>({})
   const [saleDrafts, setSaleDrafts] = useState<Record<string, string[]>>({})
@@ -39,12 +52,21 @@ export function useChannelDistribution(
   const [loading, setLoading] = useState(mode === 'live')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [failedBulk, setFailedBulk] = useState<{
+    ids: string[]
+    categories: string[]
+    leaderIds: string[]
+    strategy: BulkAssignmentStrategy
+    versions: Map<string, string | undefined>
+  } | null>(null)
   const [notice, setNotice] = useState('')
   const [successIds, setSuccessIds] = useState<string[]>([])
   const [connectionId, setConnectionId] = useState<string | null>(null)
 
   const loadSnapshot = useCallback(async () => {
     setLoading(true)
+    setFailedBulk(null)
+    setNotice('')
     setError('')
     try {
       setSnapshot(await service.load())
@@ -108,6 +130,7 @@ export function useChannelDistribution(
 
   const openConnection = (id: string) => {
     setConnectionId(id)
+    setFailedBulk(null)
     setError('')
   }
   const closeConnection = () => setConnectionId(null)
@@ -137,11 +160,14 @@ export function useChannelDistribution(
     setNotice('')
     setSuccessIds((current) => current.filter((value) => value !== id))
     try {
-      setSnapshot(await service.updateConnection(id, draft.categories, draft.leaderIds))
+      setSnapshot(await saveSettings(connection, draft.categories, draft.leaderIds))
       resetConnection(id)
       setSuccessIds((current) => [...current, id])
       setNotice(t('Đã lưu phân công kênh.', 'Channel assignments saved.'))
     } catch (cause) {
+      // Keep the draft, but expose the error and reload button behind the drawer.
+      if (connection.leaderIds.some((leader) => !draft.leaderIds.includes(leader)))
+        closeConnection()
       setError(
         cause instanceof Error
           ? cause.message
@@ -190,15 +216,52 @@ export function useChannelDistribution(
     categories: string[],
     leaderIds: string[],
     strategy: BulkAssignmentStrategy,
+    retry?: Map<string, string | undefined>,
   ) => {
-    if (!snapshot || snapshot.role !== 'admin' || !ids.length) return
+    if (busy || !snapshot || snapshot.role !== 'admin' || !ids.length) return
     setBusy('bulk')
     setError('')
     setNotice('')
+    let source = snapshot
+    if (retry) {
+      // Re-read before retrying so append never merges against stale assignments.
+      try {
+        const latest = await service.load()
+        setSnapshot(latest)
+        if (
+          latest.role !== 'admin' ||
+          ids.some((id) => {
+            const row = latest.connections.find((item) => item.id === id)
+            return !row || (strategy === 'replace' && retry.get(id) !== row.removalImpact?.version)
+          })
+        ) {
+          setFailedBulk(null)
+          setError(
+            t(
+              'Danh sách kênh đã thay đổi. Hãy chọn lại.',
+              'Channel list changed. Select the channels again.',
+            ),
+          )
+          setBusy(null)
+          return
+        }
+        source = latest
+      } catch (cause) {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : t('Không tải được kênh.', 'Could not reload channels.'),
+        )
+        setBusy(null)
+        return
+      }
+    }
+    setFailedBulk(null)
     const failures: string[] = []
+    const failedIds: string[] = []
     let updated = 0
     const targets = ids.flatMap((id) => {
-      const connection = snapshot.connections.find((item) => item.id === id)
+      const connection = source.connections.find((item) => item.id === id)
       return connection ? [connection] : []
     })
     for (let offset = 0; offset < targets.length; offset += 4) {
@@ -214,11 +277,12 @@ export function useChannelDistribution(
               ? leaderIds
               : [...new Set([...connection.leaderIds, ...leaderIds])]
           try {
-            await service.updateConnection(connection.id, nextCategories, nextLeads)
-            return { succeeded: true, name: connection.accountName }
+            await saveSettings(connection, nextCategories, nextLeads)
+            return { succeeded: true as const }
           } catch (cause) {
             return {
-              succeeded: false,
+              id: connection.id,
+              succeeded: false as const,
               name: connection.accountName,
               reason:
                 cause instanceof Error ? cause.message : t('Lỗi không xác định', 'Unknown error'),
@@ -228,33 +292,49 @@ export function useChannelDistribution(
       )
       for (const result of results) {
         if (result.succeeded) updated += 1
-        else failures.push(`${result.name}: ${result.reason}`)
+        else {
+          failedIds.push(result.id)
+          failures.push(`${result.name}: ${result.reason}`)
+        }
       }
     }
+    let refreshError = ''
     try {
       setSnapshot(await service.load())
     } catch (cause) {
-      setError(
+      refreshError =
         cause instanceof Error
           ? cause.message
           : t(
               'Không thể tải lại danh sách kênh sau khi cập nhật.',
               'Could not refresh channels after bulk update.',
-            ),
-      )
+            )
     }
     setNotice(
       t(
         `Đã cập nhật ${updated}/${targets.length} kênh.`,
-        `Updated ${updated}/${targets.length} channels.`,
+        `Updated ${updated}/${targets.length} channel${targets.length === 1 ? '' : 's'}.`,
       ),
     )
+    if (refreshError) setError(refreshError)
     if (failures.length) {
+      setFailedBulk({
+        ids: failedIds,
+        categories,
+        leaderIds,
+        strategy,
+        versions: new Map(targets.map((row) => [row.id, row.removalImpact?.version])),
+      })
       setError(
-        t(
-          `Một số kênh chưa cập nhật được: ${failures.join('; ')}`,
-          `Some channels could not be updated: ${failures.join('; ')}`,
-        ),
+        [
+          refreshError,
+          t(
+            `Một số kênh chưa cập nhật được: ${failures.join('; ')}`,
+            `Some channels could not be updated: ${failures.join('; ')}`,
+          ),
+        ]
+          .filter(Boolean)
+          .join(' '),
       )
     }
     setBusy(null)
@@ -281,6 +361,16 @@ export function useChannelDistribution(
     updateAdminSettings,
     distribute,
     bulkAssign,
+    retryFailed: failedBulk
+      ? () =>
+          bulkAssign(
+            failedBulk.ids,
+            failedBulk.categories,
+            failedBulk.leaderIds,
+            failedBulk.strategy,
+            failedBulk.versions,
+          )
+      : null,
   }
 }
 

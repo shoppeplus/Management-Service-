@@ -2,8 +2,14 @@ import { AlertCircle, Bot, Check, ChevronDown, LoaderCircle, Sparkles, X } from 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n'
 import { AI_MODE_LABELS } from './aiModeLabels'
-import { AiBusinessSettingsSection } from './AiAssistantSections'
-import './inbox-assistant.css'
+import { AiBusinessSettingsSection, AiEscalationsSection } from './AiAssistantSections'
+import {
+  aiConversationControlsClass,
+  aiPopoverClass,
+  aiStatusDotTone,
+  aiSupportButtonBaseClass,
+  aiSupportButtonOpenClass,
+} from './assistantClasses'
 import type {
   AssistantControls,
   AssistantMode,
@@ -176,11 +182,11 @@ export function AiAssistantBar({
   }
 
   return (
-    <div className="dropdown-anchor ai-support-anchor" ref={anchorRef}>
+    <div className="dropdown-anchor relative" ref={anchorRef}>
       <button
         ref={triggerRef}
         type="button"
-        className={`icon-button ai-support-button ${open ? 'is-open' : ''}`}
+        className={`${aiSupportButtonBaseClass} ${open ? aiSupportButtonOpenClass : ''}`}
         aria-label="AI Support"
         title={t('Trợ lý AI Support', 'AI Support assistant')}
         aria-expanded={open}
@@ -188,27 +194,36 @@ export function AiAssistantBar({
         onClick={togglePopover}
       >
         <Sparkles size={15} />
-        <span className="ai-support-label">AI Support</span>
-        <span className={`ai-status-dot ${statusTone}`} aria-hidden="true" />
+        <span className="max-[640px]:hidden">AI Support</span>
+        <span
+          className={`h-[6px] w-[6px] shrink-0 rounded-full ${aiStatusDotTone[statusTone] ?? 'bg-[#a1a6b8]'}`}
+          aria-hidden="true"
+        />
         {assistant.escalations.length > 0 && (
-          <span className="ai-escalation-count">{assistant.escalations.length}</span>
+          <span className="inline-grid h-4 min-w-4 place-items-center rounded-full bg-[#bd3946] px-1 text-[10px] leading-none text-white">
+            {assistant.escalations.length}
+          </span>
         )}
-        <ChevronDown size={13} className="ai-support-chevron" aria-hidden="true" />
+        <ChevronDown
+          size={13}
+          className={`opacity-72 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
       </button>
 
       {open && (
         <div
           ref={popoverRef}
-          className="ai-assistant-popover"
+          className={aiPopoverClass}
           role="dialog"
           aria-label="AI Support"
           tabIndex={-1}
         >
-          <div className="ai-popover-header">
-            <div className="ai-popover-title">
+          <div className="sticky top-0 z-[2] flex items-center justify-between gap-2 border-b border-[#efedf6] bg-white/96 px-[13px] py-[11px] backdrop-blur-[8px]">
+            <div className="flex min-w-0 flex-wrap items-center gap-[6px] text-[13px] text-[#2f3344] [&>svg]:shrink-0 [&>svg]:text-[#6841c6]">
               <Sparkles size={15} />
               <strong>AI Support</strong>
-              <span className="ai-context-pill">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#f4f1fc] px-[7px] py-[2px] text-[11px] font-medium text-[#5939ae]">
                 <Bot size={12} />
                 {conversation.channel}
                 {conversation.shopId ? ` · #${conversation.shopId}` : ''}
@@ -223,7 +238,7 @@ export function AiAssistantBar({
             </div>
             <button
               type="button"
-              className="icon-button ai-popover-close"
+              className="icon-button h-[26px] w-[26px] shrink-0"
               aria-label={t('Đóng AI Support', 'Close AI Support')}
               onClick={() => closePopover(true)}
             >
@@ -231,21 +246,26 @@ export function AiAssistantBar({
             </button>
           </div>
 
-          <div className="ai-assistant-content">
+          <div className="grid gap-[11px] px-[13px] pt-3 pb-[13px]">
             {conversation.sourceUrl && /^https?:\/\//i.test(conversation.sourceUrl) && (
-              <div className="ai-assistant-meta">
-                <a href={conversation.sourceUrl} target="_blank" rel="noreferrer">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <a
+                  className="font-medium text-[#5939ae] no-underline hover:underline"
+                  href={conversation.sourceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   {t('Nguồn quảng cáo', 'Ad source')}
                 </a>
               </div>
             )}
 
-            <div className="ai-conversation-controls">
-              <div>
-                <strong>
+            <div className={aiConversationControlsClass}>
+              <div className="grid gap-[2px]">
+                <strong className="text-[12px] text-[#2f3344]">
                   {t('Trợ lý AI trong hội thoại', 'AI assistant for this conversation')}
                 </strong>
-                <span>
+                <span className="text-[11px] leading-[1.4] text-[#73798a]">
                   {handoverTag
                     ? t(
                         'Tạm dừng: hãy gỡ tag Ngắt chuỗi để tiếp tục.',
@@ -277,10 +297,10 @@ export function AiAssistantBar({
             </div>
 
             {canMessage && (
-              <div className="ai-suggestion-section">
+              <div className="grid justify-items-start gap-[5px]">
                 <button
                   type="button"
-                  className="button button-secondary ai-suggestion-button"
+                  className="button button-secondary inline-flex min-h-[30px] items-center gap-[6px] px-[10px] py-[5px] text-[12px]"
                   disabled={Boolean(suggestionDisabledReason) || generatingSuggestion}
                   onClick={() => void suggestReply()}
                 >
@@ -298,9 +318,11 @@ export function AiAssistantBar({
                       : t('Gợi ý trả lời', 'Suggest a reply')}
                 </button>
                 {suggestionDisabledReason ? (
-                  <small className="ai-suggestion-help">{suggestionDisabledReason}</small>
+                  <small className="text-[11px] leading-[1.4] text-[#73798a]">
+                    {suggestionDisabledReason}
+                  </small>
                 ) : suggestionApplied ? (
-                  <small className="ai-suggestion-help" role="status">
+                  <small className="text-[11px] leading-[1.4] text-[#73798a]" role="status">
                     {t(
                       'Đã thêm vào ô trả lời. Vui lòng kiểm tra trước khi gửi.',
                       'Added to the reply box. Review it before sending.',
@@ -310,61 +332,21 @@ export function AiAssistantBar({
               </div>
             )}
 
-            {assistant.escalations.length > 0 && (
-              <section
-                className="ai-escalations"
-                aria-label={t('Bàn giao cần tiếp nhận', 'Escalations needing attention')}
-              >
-                <h3>
-                  {t('Bàn giao cần tiếp nhận', 'Escalations needing attention')} (
-                  {assistant.escalations.length})
-                </h3>
-                <div className="ai-escalations-list">
-                  {assistant.escalations.map((escalation) => (
-                    <div key={escalation.id} className="ai-escalation-item">
-                      <button
-                        type="button"
-                        className="ai-escalation-open"
-                        onClick={() => {
-                          onSelectConversation(escalation.conversationId)
-                          closePopover(false)
-                        }}
-                      >
-                        <span>
-                          <strong>
-                            {escalation.category || t('Chưa phân loại', 'Uncategorized')}
-                          </strong>
-                          <small>{escalation.reason}</small>
-                        </span>
-                        <span className="ai-escalation-status">
-                          {escalation.status === 'waiting_leader'
-                            ? t('Chờ Leader', 'Waiting for leader')
-                            : t('Chờ Member', 'Waiting for member')}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="ai-escalation-resolve"
-                        aria-label={t('Đánh dấu đã xử lý', 'Mark as handled')}
-                        title={t('Đánh dấu đã xử lý', 'Mark as handled')}
-                        disabled={resolvingEscalationId !== null}
-                        onClick={() => void resolveEscalation(escalation.id)}
-                      >
-                        {resolvingEscalationId === escalation.id ? (
-                          <LoaderCircle size={13} className="spin" />
-                        ) : (
-                          <Check size={13} />
-                        )}
-                        <span>{t('Đã xử lý', 'Handled')}</span>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
+            <AiEscalationsSection
+              escalations={assistant.escalations}
+              resolvingId={resolvingEscalationId}
+              onSelect={(conversationId) => {
+                onSelectConversation(conversationId)
+                closePopover(false)
+              }}
+              onResolve={(escalationId) => void resolveEscalation(escalationId)}
+            />
 
             {error && (
-              <p className="ai-assistant-error" role="alert">
+              <p
+                className="m-0 flex items-center gap-[6px] text-[11px] leading-[1.4] text-[#b3323b]"
+                role="alert"
+              >
                 <AlertCircle size={14} />
                 {error}
               </p>

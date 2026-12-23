@@ -115,6 +115,11 @@ export function useInventoryDerived(
       transfer_receive: t('Nhận điều chuyển', 'Transfer receipt'),
       count_adjustment: t('Chênh lệch kiểm kê', 'Count variance'),
       quality_reclassify: t('Phân loại tồn', 'Stock classification'),
+      reserved: t('Giữ hàng', 'Reservation'),
+      released: t('Giải phóng hàng giữ', 'Reservation released'),
+      reservation_expired: t('Hết hạn giữ hàng', 'Reservation expired'),
+      reservation_consumed: t('Dùng hàng đã giữ', 'Reservation consumed'),
+      reservation_opening: t('Số dư giữ đầu kỳ', 'Opening reservation'),
     })[type] ?? type
   const empty = t('Chưa có dữ liệu phù hợp.', 'No matching records.')
   return {

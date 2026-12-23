@@ -4,6 +4,7 @@ import { money } from '../../../lib/operationDomain'
 import type { QuotationBuilderViewState } from './useQuotationBuilderModel'
 import { PAGE_SIZE } from './quotationEditorTypes'
 import { ProductImage } from './ProductImage'
+import { QUO } from './classes'
 
 export function renderQuotationCatalog(model: QuotationBuilderViewState) {
   const {
@@ -29,8 +30,8 @@ export function renderQuotationCatalog(model: QuotationBuilderViewState) {
     toggleProduct,
   } = model
   return (
-    <section className="quotation-catalog" aria-label={t('Kho sản phẩm', 'Product catalog')}>
-      <div className="quotation-section-heading">
+    <section className={QUO.catalog} aria-label={t('Kho sản phẩm', 'Product catalog')}>
+      <div className={QUO.sectionHeading}>
         <h3>
           <Package size={17} />
           {t('Kho sản phẩm', 'Product catalog')}
@@ -39,8 +40,8 @@ export function renderQuotationCatalog(model: QuotationBuilderViewState) {
           {products.length.toLocaleString(locale)} {t('sản phẩm', 'products')}
         </span>
       </div>
-      <div className="quotation-filters">
-        <label className="quotation-search">
+      <div className={QUO.filters}>
+        <label className={QUO.search}>
           <Search size={16} />
           <input
             aria-label={t('Tìm sản phẩm báo giá', 'Search quotation products')}
@@ -69,12 +70,12 @@ export function renderQuotationCatalog(model: QuotationBuilderViewState) {
         </select>
       </div>
       {loading ? (
-        <div className="quotation-empty" role="status">
+        <div className={QUO.empty} role="status">
           <LoaderCircle className="spin" size={26} />
           {t('Đang tải kho sản phẩm...', 'Loading product catalog...')}
         </div>
       ) : loadError ? (
-        <div className="quotation-empty">
+        <div className={QUO.empty}>
           <p role="alert">{loadError}</p>
           {needsLogin && (
             <Link
@@ -94,7 +95,7 @@ export function renderQuotationCatalog(model: QuotationBuilderViewState) {
           </button>
         </div>
       ) : !visible.length ? (
-        <div className="quotation-empty">
+        <div className={QUO.empty}>
           <Search size={28} />
           <strong>{t('Không tìm thấy sản phẩm', 'No products found')}</strong>
           <p>
@@ -102,42 +103,47 @@ export function renderQuotationCatalog(model: QuotationBuilderViewState) {
           </p>
         </div>
       ) : (
-        <div className="quotation-product-grid" data-testid="quotation-catalog-items">
-          {visible.map((product) => (
-            <button
-              type="button"
-              className={`quotation-product-card ${selected.has(product.id) ? 'is-selected' : ''}`}
-              key={product.id}
-              aria-pressed={selected.has(product.id)}
-              aria-label={`${selected.has(product.id) ? t('Bỏ chọn', 'Deselect') : t('Chọn', 'Select')} ${product.name}`}
-              onClick={() => toggleProduct(product)}
-            >
-              <ProductImage product={product} onUnavailable={markImageUnavailable} />
-              <span className="quotation-product-check">
-                {selected.has(product.id) && <Check size={13} />}
-              </span>
-              <span className="quotation-product-info">
-                <small>{product.sku}</small>
-                <strong>{product.name}</strong>
-                <b>
-                  {product.price === null
-                    ? t('Chưa có giá bán', 'Sale price not set')
-                    : money(product.price, locale)}
-                </b>
-                {product.description && (
-                  <span className="quotation-card-description">{product.description}</span>
-                )}
-                <span>
-                  {t('Khả dụng', 'Available')}: {product.stock}
-                  {product.unit ? ` ${product.unit}` : ''}
+        <div className={QUO.productGrid} data-testid="quotation-catalog-items">
+          {visible.map((product) => {
+            const isSelected = selected.has(product.id)
+            return (
+              <button
+                type="button"
+                className={`${QUO.productCard} ${isSelected ? QUO.productCardSelected : ''}`}
+                key={product.id}
+                aria-pressed={isSelected}
+                aria-label={`${isSelected ? t('Bỏ chọn', 'Deselect') : t('Chọn', 'Select')} ${product.name}`}
+                onClick={() => toggleProduct(product)}
+              >
+                <ProductImage product={product} onUnavailable={markImageUnavailable} />
+                <span
+                  className={`${QUO.productCheck} ${isSelected ? QUO.productCheckSelected : ''}`}
+                >
+                  {isSelected && <Check size={13} />}
                 </span>
-              </span>
-            </button>
-          ))}
+                <span className={QUO.productInfo}>
+                  <small>{product.sku}</small>
+                  <strong>{product.name}</strong>
+                  <b>
+                    {product.price === null
+                      ? t('Chưa có giá bán', 'Sale price not set')
+                      : money(product.price, locale)}
+                  </b>
+                  {product.description && (
+                    <span className={QUO.cardDescription}>{product.description}</span>
+                  )}
+                  <span>
+                    {t('Khả dụng', 'Available')}: {product.stock}
+                    {product.unit ? ` ${product.unit}` : ''}
+                  </span>
+                </span>
+              </button>
+            )
+          })}
         </div>
       )}
       {!loading && !loadError && filtered.length > 0 && (
-        <div className="quotation-pagination">
+        <div className={QUO.pagination}>
           <span>
             {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)}{' '}
             / {filtered.length.toLocaleString(locale)}

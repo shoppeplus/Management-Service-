@@ -15,19 +15,18 @@ import {
   userEvent,
   waitFor,
   within,
-} from './InventoryPage.testing'
+} from '../../test-utils/InventoryPage.testing'
 
 vi.mock('./service', async (importOriginal) => {
   const original = await importOriginal<typeof import('./service')>()
   return {
     ...original,
+    workspaceService: { load: vi.fn(), command: vi.fn() },
     inventoryService: {
-      load: vi.fn(),
       checkSession: vi.fn(),
       login: vi.fn(),
       register: vi.fn(),
       logout: vi.fn(),
-      command: vi.fn(),
       warrantyAging: vi.fn(),
     },
   }
@@ -37,6 +36,60 @@ beforeEach(resetInventoryMocks)
 afterEach(cleanupInventoryPage)
 
 describe('Inventory workspace', () => {
+  it('loads missing SKUs for a new document only when the dialog opens', async () => {
+    const user = userEvent.setup()
+    const data = snapshot()
+    const view = { ...data, skus: [], workspace: { view: 'documents' } }
+    const catalog = (page: number) => ({
+      ...data,
+      skus: [{ ...data.skus[0], id: 'item-' + page, sku: 'SKU-' + page }],
+      workspace: { view: 'catalog', page, pages: 2, total: 2 },
+    })
+    vi.mocked(inventoryService.load)
+      .mockResolvedValueOnce(view)
+      .mockResolvedValueOnce(catalog(1))
+      .mockResolvedValueOnce(catalog(2))
+    renderProtected('/inventory/documents', <InventoryPage />)
+    const trigger = await screen.findByRole('button', { name: 'Tạo phiếu kho' })
+    expect(inventoryService.load).toHaveBeenCalledTimes(1)
+    await user.click(trigger)
+    const picker = await screen.findByLabelText('SKU 1')
+    await user.selectOptions(picker, 'item-2')
+    expect(picker).toHaveValue('item-2')
+    expect(inventoryService.load).toHaveBeenLastCalledWith({
+      query: 'view=catalog&page=2',
+      scope: view,
+    })
+  })
+
+  it('queries all stock pages and resets pagination on category changes', async () => {
+    const user = userEvent.setup()
+    vi.mocked(inventoryService.load).mockImplementation(async (input) => {
+      const query = new URLSearchParams(input && 'query' in input ? input.query : '')
+      return {
+        ...snapshot(),
+        workspace: {
+          view: 'stock',
+          page: Number(query.get('page')),
+          pages: 2,
+          total: 101,
+          categories: ['Điện', 'Đèn'],
+        },
+      }
+    })
+    renderProtected('/inventory/stock', <InventoryPage />)
+    await user.click(await screen.findByRole('button', { name: 'Trang sau' }))
+    await waitFor(() =>
+      expect(inventoryService.load).toHaveBeenCalledWith({ query: 'view=stock&page=2' }),
+    )
+    await user.selectOptions(screen.getByLabelText('Nhóm hàng'), 'Đèn')
+    await waitFor(() =>
+      expect(inventoryService.load).toHaveBeenCalledWith({
+        query: new URLSearchParams({ view: 'stock', category: 'Đèn', page: '1' }).toString(),
+      }),
+    )
+  })
+
   it('signs in with an employee account and reports invalid credentials without losing the email', async () => {
     vi.mocked(inventoryService.login)
       .mockRejectedValueOnce(

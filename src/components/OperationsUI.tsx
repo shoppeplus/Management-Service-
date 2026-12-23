@@ -7,6 +7,7 @@ import { useI18n } from '../i18n'
 import { operationLabel } from '../lib/operationLabels'
 import { dateTime } from '../lib/operationDomain'
 import type { AuditEvent } from '../types/operations'
+import { OPS, OPS_METRIC_ICON_COLORS, opsBadgeClass } from './operationsClasses'
 
 export function ModulePageHeader({
   eyebrow,
@@ -20,9 +21,9 @@ export function ModulePageHeader({
   action?: ReactNode
 }) {
   return (
-    <div className="ops-page-heading">
+    <div className={OPS.pageHeading}>
       <div>
-        <span className="ops-eyebrow">{eyebrow}</span>
+        <span className={OPS.eyebrow}>{eyebrow}</span>
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
@@ -36,10 +37,12 @@ export function Metrics({
   items: { label: string; value: ReactNode; hint?: string; icon: LucideIcon; color?: string }[]
 }) {
   return (
-    <div className="ops-metrics">
+    <div className={OPS.metrics}>
       {items.map(({ label, value, hint, icon: Icon, color }) => (
-        <div className="ops-metric" key={label}>
-          <span className={`ops-metric-icon ${color || ''}`}>
+        <div className={OPS.metric} key={label}>
+          <span
+            className={`${OPS.metricIconBase} ${OPS_METRIC_ICON_COLORS[color || 'default'] ?? OPS_METRIC_ICON_COLORS.default}`}
+          >
             <Icon size={20} />
           </span>
           <div>
@@ -55,7 +58,7 @@ export function Metrics({
 export function StatusBadge({ value }: { value: string }) {
   const { locale } = useI18n()
   return (
-    <span className={`ops-badge ops-badge-${value}`}>
+    <span className={opsBadgeClass(value)}>
       <span />
       {operationLabel(value, locale)}
     </span>
@@ -64,7 +67,7 @@ export function StatusBadge({ value }: { value: string }) {
 export function EmptyState({ message, onClear }: { message: string; onClear?: () => void }) {
   const { t } = useI18n()
   return (
-    <div className="ops-empty">
+    <div className={OPS.empty}>
       <Search size={27} />
       <h3>{message}</h3>
       <p>
@@ -99,8 +102,8 @@ export function SearchToolbar({
     searchInput.current?.focus()
   }
   return (
-    <div className="ops-toolbar">
-      <div className="ops-search">
+    <div className={OPS.toolbar}>
+      <div className={OPS.search}>
         <Search size={16} aria-hidden="true" />
         <input
           ref={searchInput}
@@ -126,7 +129,7 @@ export function SearchToolbar({
           </button>
         )}
       </div>
-      <div className="ops-toolbar-filters">{children}</div>
+      <div className={OPS.toolbarFilters}>{children}</div>
     </div>
   )
 }
@@ -177,10 +180,10 @@ export function DetailDrawer({
     }
   }, [])
   return (
-    <aside ref={panelRef} className="ops-detail" aria-label={title}>
-      <div className="ops-detail-heading">
+    <aside ref={panelRef} className={OPS.detail} aria-label={title}>
+      <div className={OPS.detailHeading}>
         <div>
-          {subtitle && <span className="ops-eyebrow">{subtitle}</span>}
+          {subtitle && <span className={`${OPS.eyebrow} mb-1 text-[7px]`}>{subtitle}</span>}
           <h2>{title}</h2>
         </div>
         <button
@@ -192,13 +195,13 @@ export function DetailDrawer({
           <X size={19} />
         </button>
       </div>
-      <div className="ops-detail-body">{children}</div>
+      <div className={OPS.detailBody}>{children}</div>
     </aside>
   )
 }
 export function RecordLink({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <Link className="ops-record-link" to={to}>
+    <Link className={OPS.recordLink} to={to}>
       {children}
       <ArrowRight size={12} />
     </Link>
@@ -207,7 +210,7 @@ export function RecordLink({ to, children }: { to: string; children: ReactNode }
 export function ActivityTimeline({ events }: { events: AuditEvent[] }) {
   const { locale, t } = useI18n()
   return events.length ? (
-    <ol className="ops-timeline">
+    <ol className={OPS.timeline}>
       {events
         .slice()
         .reverse()
@@ -223,12 +226,12 @@ export function ActivityTimeline({ events }: { events: AuditEvent[] }) {
         ))}
     </ol>
   ) : (
-    <p className="ops-muted">{t('Chưa có hoạt động.', 'No activity yet.')}</p>
+    <p className={OPS.muted}>{t('Chưa có hoạt động.', 'No activity yet.')}</p>
   )
 }
 export function InlineNotice({ children }: { children: ReactNode }) {
   return (
-    <div className="ops-inline-notice">
+    <div className={OPS.inlineNotice}>
       <CheckCircle2 size={15} />
       <span>{children}</span>
     </div>

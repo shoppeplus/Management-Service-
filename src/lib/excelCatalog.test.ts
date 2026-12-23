@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { strToU8, zipSync } from 'fflate'
-import { parseVndInteger, validateCatalogRows } from './excelCatalogValidator'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { parseVndInteger, rowsFromSheet, validateCatalogRows } from './excelCatalogValidator'
 import {
+  createCatalogExportWorkbook,
   createCatalogIssuesWorkbook,
   createCatalogWorkbook,
   readCatalogWorkbook,
 } from './excelCatalogCodec'
+import { createWarehouseWorkbook } from './warehouseExportWriter'
 
 describe('catalog spreadsheet validation', () => {
   it('normalizes grouped Vietnamese currency and rejects fractional or negative amounts', () => {
@@ -146,6 +148,151 @@ describe('catalog spreadsheet validation', () => {
     expect(workbook.sheets[0].rows[0][16]).toBe('Chi tiết lỗi / Cảnh báo')
     expect(workbook.sheets[0].rows[1][16]).toBe('Price below cost')
     expect(workbook.sheets[0].rows).toHaveLength(2)
+    const archive = unzipSync(bytes)
+    const sheet1Xml = strFromU8(archive['xl/worksheets/sheet1.xml'])
+    const sheet3Xml = strFromU8(archive['xl/worksheets/sheet3.xml'])
+    const stylesXml = strFromU8(archive['xl/styles.xml'])
+    expect(stylesXml).toContain('formatCode="#,##0"')
+    expect(sheet1Xml).toContain('<cols>')
+    expect(sheet1Xml).toContain('s="13"')
+    expect(sheet3Xml).toContain('s="10"')
+    expect(sheet3Xml).toContain('s="11"')
+    expect(sheet3Xml).toContain('s="12"')
+    for (const key of [
+      'xl/workbook.xml',
+      'xl/styles.xml',
+      'xl/worksheets/sheet1.xml',
+      'xl/worksheets/sheet2.xml',
+      'xl/worksheets/sheet3.xml',
+    ]) {
+      const parsed = new DOMParser().parseFromString(strFromU8(archive[key]), 'application/xml')
+      expect(parsed.getElementsByTagName('parsererror')).toHaveLength(0)
+    }
+  })
+
+  it('round-trips exported catalog rows into import validation without data loss', () => {
+    const categories = [
+      {
+        id: 'parent',
+        code: 'THIET_BI',
+        name: 'Thiết bị',
+        englishName: 'Equipment',
+        parentId: null,
+        sortOrder: 1,
+        active: true,
+        children: [
+          {
+            id: 'child',
+            code: 'CAMERA',
+            name: 'Camera',
+            englishName: 'Camera',
+            parentId: 'parent',
+            sortOrder: 1,
+            active: true,
+          },
+        ],
+      },
+    ]
+    const bytes = createCatalogExportWorkbook(
+      { warehouses: [{ code: 'HN', name: 'Kho Hà Nội' }], categories },
+      [
+        [
+          'CAM-01',
+          'Camera Pro',
+          'Thiết bị',
+          'Camera',
+          'stocked',
+          'Cái',
+          1200000,
+          15,
+          800000,
+          3,
+          50,
+          5,
+          'Có',
+          24,
+          'https://example.com/cam.png',
+          'Camera an ninh',
+        ],
+      ],
+    )
+    const workbook = readCatalogWorkbook(bytes)
+    const rawRows = rowsFromSheet(workbook.sheets[0].rows)
+    const validated = validateCatalogRows(rawRows, 'update_catalog', categories, [
+      { sku: 'CAM-01', cost: 800000, onHand: 15 },
+    ])
+    expect(validated.errorCount).toBe(0)
+    expect(validated.rows[0].data).toEqual({
+      sku: 'CAM-01',
+      name: 'Camera Pro',
+      category: 'Thiết bị',
+      subCategory: 'Camera',
+      fulfillmentMode: 'stocked',
+      unit: 'Cái',
+      price: 1200000,
+      quantity: 15,
+      cost: 800000,
+      reorderPoint: 3,
+      maxStock: 50,
+      leadTimeDays: 5,
+      serialTracked: true,
+      warrantyMonths: 24,
+      imageUrl: 'https://example.com/cam.png',
+      description: 'Camera an ninh',
+    })
+  })
+
+  it('reads Danh mục SKU sheet exported by standard warehouse workbook for re-import', () => {
+    const categories = [
+      {
+        id: 'parent',
+        code: 'THIET_BI',
+        name: 'Thiết bị',
+        englishName: 'Equipment',
+        parentId: null,
+        sortOrder: 1,
+        active: true,
+        children: [],
+      },
+    ]
+    const bytes = createWarehouseWorkbook({
+      report: [['Thông tin báo cáo', 'Giá trị']],
+      sheets: [
+        {
+          name: 'Danh mục SKU',
+          columns: [
+            { key: 'sku', label: 'SKU' },
+            { key: 'name', label: 'Tên sản phẩm' },
+            { key: 'category', label: 'Danh mục Cha' },
+            { key: 'fulfillmentMode', label: 'Loại hình' },
+            { key: 'unit', label: 'Đơn vị' },
+            { key: 'price', label: 'Giá bán VND' },
+            { key: 'onHand', label: 'Số lượng tồn' },
+            { key: 'cost', label: 'Giá vốn VND' },
+          ],
+          rows: [
+            {
+              sku: 'DEV-01',
+              name: 'Thiết bị 1',
+              category: 'Thiết bị',
+              fulfillmentMode: 'stocked',
+              unit: 'Cái',
+              price: 500000,
+              onHand: 8,
+              cost: 300000,
+            },
+          ],
+        },
+      ],
+    })
+    const workbook = readCatalogWorkbook(bytes)
+    const rawRows = rowsFromSheet(workbook.sheets[0].rows)
+    const validated = validateCatalogRows(rawRows, 'reconcile_stock', categories, [
+      { sku: 'DEV-01', cost: 300000, onHand: 5 },
+    ])
+    expect(validated.errorCount).toBe(0)
+    expect(validated.rows[0].data.quantity).toBe(8)
+    expect(validated.rows[0].data.price).toBe(500000)
   })
 
   it('rejects compressed workbooks with oversized expanded files', () => {

@@ -1,30 +1,31 @@
 import { AlertTriangle, ClipboardList, Clock3, LayoutGrid, Table2 } from 'lucide-react'
 import { displayDate, initialsFor, isOverdue, priorityNames, statusNames } from './plan-display'
 import type { PlanTaskView, Translate } from './plan-ui-types'
+import { LANE_DOT_TONES, LP, PRIORITY_TONES, STATUS_TONES } from './classes'
 
 function TaskCard({ task, locale, t }: { task: PlanTaskView; locale: string; t: Translate }) {
   const overdue = isOverdue(task)
   return (
-    <article className={`leader-plans-task-card ${overdue ? 'is-overdue' : ''}`}>
-      <div className="leader-plans-task-card-top">
+    <article className={`${LP.taskCard} ${overdue ? LP.taskCardOverdue : ''}`}>
+      <div className={LP.taskCardTop}>
         {task.priority && (
-          <span className={`leader-plan-priority priority-${task.priority}`}>
+          <span className={`${LP.priorityPill} ${PRIORITY_TONES[task.priority] ?? ''}`}>
             {t(priorityNames[task.priority][0], priorityNames[task.priority][1])}
           </span>
         )}
-        {overdue && <span className="leader-plans-overdue-tag">{t('Quá hạn', 'Overdue')}</span>}
+        {overdue && <span className={LP.overdueTag}>{t('Quá hạn', 'Overdue')}</span>}
       </div>
       <h4>{task.jobTitle}</h4>
-      <p className="leader-plans-task-plan">{task.planTitle}</p>
-      {task.reportNote && <p className="leader-plans-task-note">{task.reportNote}</p>}
+      <p className={LP.taskPlan}>{task.planTitle}</p>
+      {task.reportNote && <p className={LP.taskNote}>{task.reportNote}</p>}
       <footer>
-        <span className="leader-plans-task-assignee">
-          <span className="leader-plans-avatar" aria-hidden="true">
+        <span className={LP.taskAssignee}>
+          <span className={LP.avatar} aria-hidden="true">
             {initialsFor(task.assigneeName)}
           </span>
           {task.assigneeName}
         </span>
-        <span className={overdue ? 'is-late' : ''}>
+        <span className={overdue ? 'text-[#a75e47]' : ''}>
           <Clock3 size={13} />
           {task.dueAt ? displayDate(task.dueAt, locale) : '—'}
         </span>
@@ -36,14 +37,14 @@ function TaskCard({ task, locale, t }: { task: PlanTaskView; locale: string; t: 
 function TaskRow({ task, locale, t }: { task: PlanTaskView; locale: string; t: Translate }) {
   const overdue = isOverdue(task)
   return (
-    <tr className={overdue ? 'is-overdue' : ''}>
+    <tr>
       <td>
         <strong>{task.jobTitle}</strong>
         {task.reportNote && <small>{task.reportNote}</small>}
       </td>
       <td>
-        <span className="leader-plans-table-assignee">
-          <span className="leader-plans-avatar" aria-hidden="true">
+        <span className={LP.tableInline}>
+          <span className={LP.avatarSm} aria-hidden="true">
             {initialsFor(task.assigneeName)}
           </span>
           {task.assigneeName}
@@ -51,14 +52,14 @@ function TaskRow({ task, locale, t }: { task: PlanTaskView; locale: string; t: T
       </td>
       <td>{task.planTitle}</td>
       <td>
-        <span className={`leader-plans-table-due ${overdue ? 'is-late' : ''}`}>
+        <span className={`${LP.tableInline} ${overdue ? 'text-[#a75e47]' : ''}`}>
           {overdue && <AlertTriangle size={13} />}
           {task.dueAt ? displayDate(task.dueAt, locale) : '—'}
         </span>
       </td>
       <td>
         {task.priority ? (
-          <span className={`leader-plan-priority priority-${task.priority}`}>
+          <span className={`${LP.priorityPill} ${PRIORITY_TONES[task.priority] ?? ''}`}>
             {t(priorityNames[task.priority][0], priorityNames[task.priority][1])}
           </span>
         ) : (
@@ -66,7 +67,7 @@ function TaskRow({ task, locale, t }: { task: PlanTaskView; locale: string; t: T
         )}
       </td>
       <td>
-        <span className={`leader-plan-status status-${task.status}`}>
+        <span className={`${LP.statusPill} ${STATUS_TONES[task.status] ?? ''}`}>
           {t(statusNames[task.status][0], statusNames[task.status][1])}
         </span>
       </td>
@@ -90,13 +91,10 @@ export function PlanTaskProgress({
   t: Translate
 }) {
   return (
-    <section
-      className="leader-plans-task-progress"
-      aria-label={t('Tiến độ công việc', 'Task progress')}
-    >
-      <div className="leader-plans-list-heading">
+    <section className={LP.surface} aria-label={t('Tiến độ công việc', 'Task progress')}>
+      <div className={LP.taskHeading}>
         <div>
-          <span className="leader-plans-section-eyebrow">{t('THỰC THI', 'DELIVERY')}</span>
+          <span className={LP.eyebrow}>{t('THỰC THI', 'DELIVERY')}</span>
           <h2>{t('Tiến độ công việc', 'Task progress')}</h2>
           <p>
             {t(
@@ -105,14 +103,10 @@ export function PlanTaskProgress({
             )}
           </p>
         </div>
-        <div
-          className="leader-plans-view-toggle"
-          role="group"
-          aria-label={t('Cách hiển thị', 'View mode')}
-        >
+        <div className={LP.viewToggle} role="group" aria-label={t('Cách hiển thị', 'View mode')}>
           <button
             type="button"
-            className={taskView === 'kanban' ? 'is-active' : ''}
+            className={taskView === 'kanban' ? LP.viewBtnActive : LP.viewBtn}
             aria-pressed={taskView === 'kanban'}
             onClick={() => setTaskView('kanban')}
           >
@@ -121,7 +115,7 @@ export function PlanTaskProgress({
           </button>
           <button
             type="button"
-            className={taskView === 'table' ? 'is-active' : ''}
+            className={taskView === 'table' ? LP.viewBtnActive : LP.viewBtn}
             aria-pressed={taskView === 'table'}
             onClick={() => setTaskView('table')}
           >
@@ -131,10 +125,10 @@ export function PlanTaskProgress({
         </div>
       </div>
       {loading ? (
-        <p className="leader-plans-empty">{t('Đang tải công việc…', 'Loading tasks…')}</p>
+        <p className={LP.empty}>{t('Đang tải công việc…', 'Loading tasks…')}</p>
       ) : tasks.length ? (
         taskView === 'kanban' ? (
-          <div className="leader-plans-kanban">
+          <div className={LP.kanban}>
             {(
               [
                 ['pending', t('Chờ xử lý', 'To do')],
@@ -145,13 +139,13 @@ export function PlanTaskProgress({
             ).map(([status, label]) => {
               const laneTasks = tasks.filter((task) => task.status === status)
               return (
-                <section className={`leader-plans-lane lane-${status}`} key={status}>
+                <section className={LP.lane} key={status}>
                   <header>
-                    <span className="leader-plans-lane-indicator" />
+                    <span className={`${LP.laneDot} ${LANE_DOT_TONES[status]}`} />
                     <h3>{label}</h3>
                     <span>{laneTasks.length}</span>
                   </header>
-                  <div className="leader-plans-lane-content">
+                  <div className={LP.laneContent}>
                     {laneTasks.length ? (
                       laneTasks.map((task) => (
                         <TaskCard key={task.jobId} task={task} locale={locale} t={t} />
@@ -165,8 +159,8 @@ export function PlanTaskProgress({
             })}
           </div>
         ) : (
-          <div className="leader-plans-table-wrap">
-            <table className="leader-plans-table">
+          <div className={LP.tableWrap}>
+            <table className={LP.table}>
               <thead>
                 <tr>
                   <th>{t('Công việc', 'Task')}</th>
@@ -186,7 +180,7 @@ export function PlanTaskProgress({
           </div>
         )
       ) : (
-        <div className="leader-plans-empty">
+        <div className={LP.empty}>
           <ClipboardList size={22} />
           <strong>{t('Chưa có công việc được liên kết', 'No linked tasks yet')}</strong>
           <span>

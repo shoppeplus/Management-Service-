@@ -2,12 +2,13 @@ import { FileText, ImageOff } from 'lucide-react'
 import { money } from '../../../lib/operationDomain'
 import type { QuotationBuilderViewState } from './useQuotationBuilderModel'
 import { ProductImage } from './ProductImage'
+import { QUO } from './classes'
 
 export function renderQuotationReview(model: QuotationBuilderViewState) {
   const { t, locale, form, totals, missingImages, markImageUnavailable } = model
   return (
-    <div className="quotation-review">
-      <div className="quotation-review-heading">
+    <div className={QUO.review}>
+      <div className={QUO.reviewHeading}>
         <div>
           <span>{t('BẢN XEM TRƯỚC', 'PREVIEW')}</span>
           <h3>{t('BÁO GIÁ SẢN PHẨM', 'PRODUCT QUOTATION')}</h3>
@@ -17,7 +18,7 @@ export function renderQuotationReview(model: QuotationBuilderViewState) {
         </div>
         <FileText size={38} />
       </div>
-      <div className="quotation-review-parties">
+      <div className={QUO.reviewParties}>
         {(['seller', 'customer'] as const).map((party) => (
           <section key={party}>
             <span>{party === 'seller' ? t('BÊN BÁN', 'SELLER') : t('KHÁCH HÀNG', 'CUSTOMER')}</span>
@@ -29,7 +30,7 @@ export function renderQuotationReview(model: QuotationBuilderViewState) {
         ))}
       </div>
       {missingImages > 0 && (
-        <p className="quotation-image-warning">
+        <p className={QUO.imageWarning}>
           <ImageOff size={16} />
           {t(
             `${missingImages} sản phẩm chưa có ảnh. PDF sẽ ghi rõ “Chưa có ảnh”.`,
@@ -37,8 +38,8 @@ export function renderQuotationReview(model: QuotationBuilderViewState) {
           )}
         </p>
       )}
-      <div className="quotation-review-table-wrap">
-        <table className="quotation-review-table">
+      <div className={QUO.reviewTableWrap}>
+        <table className={QUO.reviewTable}>
           <thead>
             <tr>
               <th>{t('Sản phẩm', 'Product')}</th>
@@ -51,7 +52,7 @@ export function renderQuotationReview(model: QuotationBuilderViewState) {
             {form.items.map(({ product, quantity }) => (
               <tr key={product.id}>
                 <td>
-                  <div className="quotation-review-product">
+                  <div className={QUO.reviewProduct}>
                     <ProductImage product={product} onUnavailable={markImageUnavailable} />
                     <div>
                       <strong>{product.name}</strong>
@@ -61,7 +62,7 @@ export function renderQuotationReview(model: QuotationBuilderViewState) {
                       </small>
                       {product.description && <p>{product.description}</p>}
                       {product.specifications?.length ? (
-                        <dl className="quotation-specifications">
+                        <dl className={QUO.specifications}>
                           {product.specifications.map((spec, index) => (
                             <div key={`${spec.label}-${index}`}>
                               <dt>{spec.label}</dt>
@@ -92,8 +93,8 @@ export function renderQuotationReview(model: QuotationBuilderViewState) {
           </tbody>
         </table>
       </div>
-      <div className="quotation-review-bottom">
-        <div className="quotation-review-terms">
+      <div className={QUO.reviewBottom}>
+        <div className={QUO.reviewTerms}>
           {[
             [t('Thanh toán', 'Payment'), form.paymentTerms],
             [t('Giao hàng', 'Delivery'), form.deliveryTerms],
@@ -107,7 +108,7 @@ export function renderQuotationReview(model: QuotationBuilderViewState) {
               </section>
             ))}
         </div>
-        <dl className="quotation-totals">
+        <dl className={QUO.totals}>
           <div>
             <dt>{t('Tiền hàng', 'Subtotal')}</dt>
             <dd>{money(totals.subtotal, locale)}</dd>
@@ -120,13 +121,13 @@ export function renderQuotationReview(model: QuotationBuilderViewState) {
             <dt>{t('Phí giao hàng', 'Shipping')}</dt>
             <dd>{money(totals.shippingFee, locale)}</dd>
           </div>
-          <div className="quotation-grand-total">
+          <div className={QUO.grandTotal}>
             <dt>{t('Tổng báo giá', 'Quotation total')}</dt>
             <dd>{money(totals.total, locale)}</dd>
           </div>
         </dl>
       </div>
-      <p className="quotation-footnote">
+      <p className={QUO.footnote}>
         {t(
           'File PDF sẽ được tải về thiết bị để bạn kiểm tra và gửi cho khách hàng.',
           'The PDF downloads to your device for you to check and share with the customer.',

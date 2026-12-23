@@ -1,3 +1,4 @@
+import { inflateSync } from 'node:zlib'
 import { readFile } from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { QuotationInput } from '../types/quotation'
@@ -112,7 +113,10 @@ function readPdf(bytes: Uint8Array) {
   const stream = (object: string) => {
     const start = object.indexOf('\nstream\n') + 8
     const length = Number(/\/Length\s+(\d+)/.exec(object)![1])
-    return object.slice(start, start + length)
+    const bytes = object.slice(start, start + length)
+    return object.slice(0, start).includes('/Filter /FlateDecode')
+      ? inflateSync(Buffer.from(bytes, 'latin1')).toString('latin1')
+      : bytes
   }
   const unicodeMap = (fontId: number) => {
     const font = get(fontId)
@@ -166,7 +170,7 @@ function readPdf(bytes: Uint8Array) {
     expect(text.length, `page ${id} text operations`).toBeGreaterThan(0)
     return { width: Number(bounds[1]), height: Number(bounds[2]), text }
   })
-  return { pages, objects }
+  return { pages, objects, stream }
 }
 
 function expectTextOnPages(pages: ParsedPage[]) {
@@ -239,7 +243,12 @@ describe('quotation PDF file', () => {
     for (const descriptor of fontDescriptors) {
       const fontFile = Number(/\/FontFile2\s+(\d+) 0 R/.exec(descriptor)![1])
       expect(parsed.objects.get(fontFile)).toMatch(/\/Length1 \d+/)
-      expect(parsed.objects.get(fontFile)!.length).toBeGreaterThan(100000)
+      const object = parsed.objects.get(fontFile)!
+      expect(object).toContain('/Filter /FlateDecode')
+      const size = Number(/\/Length1 (\d+)/.exec(object)![1])
+      const length = Number(/\/Length (\d+)/.exec(object)![1])
+      expect(length).toBeLessThan(size)
+      expect(parsed.stream(object)).toHaveLength(size)
     }
     expectTextOnPages(parsed.pages)
   })
@@ -372,7 +381,7 @@ describe('quotation PDF file', () => {
     input.items = [input.items[0]]
     input.items[0].product.imageUrl = '/products/mug.jpg'
     const result = await createQuotationPdf(input)
-    const { objects, pages } = readPdf(result.bytes)
+    const { objects, pages, stream } = readPdf(result.bytes)
     expect(result.missingImageCount).toBe(0)
     const images = [...objects.entries()].filter(([, object]) => object.includes('/Subtype /Image'))
     expect(images).toHaveLength(1)
@@ -385,7 +394,7 @@ describe('quotation PDF file', () => {
     const page = [...objects.values()].find((object) => object.includes('/Type /Page '))!
     expect(page).toContain(`/XObject << /Im0 ${imageId} 0 R >>`)
     const contentsId = Number(/\/Contents (\d+) 0 R/.exec(page)![1])
-    expect(objects.get(contentsId)).toContain('/Im0 Do')
+    expect(stream(objects.get(contentsId)!)).toContain('/Im0 Do')
     expect(pages.flatMap((entry) => entry.text.map((text) => text.value))).not.toContain(
       'Chưa có ảnh',
     )

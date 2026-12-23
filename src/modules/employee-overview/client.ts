@@ -1,3 +1,4 @@
+import { notifyAuthenticationExpired } from '../../services/authSession'
 import type {
   AvailableJob,
   CreateEmployeePlanInput,
@@ -51,6 +52,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
+    if (response.status === 401) notifyAuthenticationExpired()
     const error =
       payload && typeof payload === 'object' && 'error' in payload
         ? (payload as { error?: { code?: string; message?: string } }).error

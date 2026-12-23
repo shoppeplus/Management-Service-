@@ -1,6 +1,8 @@
 import { BriefcaseBusiness, Headphones, ShoppingBag, Truck, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { money } from '../../../../lib/operationDomain'
+import { ADM } from '../../../../components/adminReportClasses'
+import { DASH, DASH_TONES } from '../../../../components/dashboardShellClasses'
 import type { AdminPageViewState } from './useAdminPageModel'
 
 export function renderAdminDepartments(model: AdminPageViewState) {
@@ -19,10 +21,10 @@ export function renderAdminDepartments(model: AdminPageViewState) {
     employeeCompletionRate,
   } = model
   return (
-    <section className="admin-departments" aria-label={t('Tình hình bộ phận', 'Department status')}>
-      <Link className="admin-department-card" to="/orders">
+    <section className={ADM.departments} aria-label={t('Tình hình bộ phận', 'Department status')}>
+      <Link className={ADM.departmentCard} to="/orders">
         <header>
-          <span className="dashboard-icon dashboard-tone-blue">
+          <span className={`${DASH.icon} ${DASH_TONES.blue}`}>
             <ShoppingBag size={18} />
           </span>
           <div>
@@ -49,10 +51,7 @@ export function renderAdminDepartments(model: AdminPageViewState) {
             </dd>
           </div>
         </dl>
-        <div
-          className="admin-status-list"
-          aria-label={t('Đơn theo trạng thái', 'Orders by status')}
-        >
+        <div className={ADM.statusList} aria-label={t('Đơn theo trạng thái', 'Orders by status')}>
           {overview.orderStatuses
             .filter((item) => item.count > 0)
             .map((item) => (
@@ -62,9 +61,9 @@ export function renderAdminDepartments(model: AdminPageViewState) {
             ))}
         </div>
       </Link>
-      <Link className="admin-department-card" to="/care">
+      <Link className={ADM.departmentCard} to="/care">
         <header>
-          <span className="dashboard-icon dashboard-tone-amber">
+          <span className={`${DASH.icon} ${DASH_TONES.amber}`}>
             <Headphones size={18} />
           </span>
           <div>
@@ -88,9 +87,9 @@ export function renderAdminDepartments(model: AdminPageViewState) {
           </div>
         </dl>
       </Link>
-      <Link className="admin-department-card" to="/logistics">
+      <Link className={ADM.departmentCard} to="/logistics">
         <header>
-          <span className="dashboard-icon dashboard-tone-red">
+          <span className={`${DASH.icon} ${DASH_TONES.red}`}>
             <Truck size={18} />
           </span>
           <div>
@@ -114,9 +113,9 @@ export function renderAdminDepartments(model: AdminPageViewState) {
           </div>
         </dl>
       </Link>
-      <Link className="admin-department-card" to="/team-jobs">
+      <Link className={ADM.departmentCard} to="/team-jobs">
         <header>
-          <span className="dashboard-icon dashboard-tone-purple">
+          <span className={`${DASH.icon} ${DASH_TONES.purple}`}>
             <BriefcaseBusiness size={18} />
           </span>
           <div>
@@ -140,9 +139,9 @@ export function renderAdminDepartments(model: AdminPageViewState) {
           </div>
         </dl>
       </Link>
-      <Link className="admin-department-card" to="/admin/employees">
+      <Link className={ADM.departmentCard} to="/admin/employees">
         <header>
-          <span className="dashboard-icon dashboard-tone-blue">
+          <span className={`${DASH.icon} ${DASH_TONES.blue}`}>
             <Users size={18} />
           </span>
           <div>

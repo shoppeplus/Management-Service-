@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, DollarSign, Package, ShoppingBag, Truck } from 'lucide-react'
 import { money } from '../../../lib/operationDomain'
 import { Metric } from '../ReportMetric'
+import { DASH } from '../../dashboardShellClasses'
 import type { SalesReportViewState } from './useSalesReportModel'
 
 export function renderDashboardMetrics(model: SalesReportViewState) {
@@ -18,7 +19,7 @@ export function renderDashboardMetrics(model: SalesReportViewState) {
     exceptions,
   } = model
   return (
-    <section className="dashboard-metrics" aria-label={t('Báo cáo bán hàng', 'Sales report')}>
+    <section className={DASH.metrics} aria-label={t('Báo cáo bán hàng', 'Sales report')}>
       <Metric
         title={t('Giá trị đơn hợp lệ', 'Eligible order value')}
         value={money(validOrderValue, locale)}

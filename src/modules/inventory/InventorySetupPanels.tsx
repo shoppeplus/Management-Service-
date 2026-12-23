@@ -1,6 +1,7 @@
 import { Panel, Table } from './ui/InventoryPrimitives'
 import type { useInventoryDerived } from './useInventoryDerived'
 import type { useInventoryPageController } from './useInventoryPageController'
+import { INV } from '../../components/inventoryShellClasses'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 type Derived = ReturnType<typeof useInventoryDerived>
@@ -39,7 +40,7 @@ export function SetupPanels({ controller, derived }: { controller: Controller; d
               )
             }
           >
-            <p className="inv-note inv-panel-note">
+            <p className={INV.panelNote}>
               {t('Phân hệ kho', 'Inventory module')}:{' '}
               <strong>
                 {inventoryEnabled ? t('Đang bật', 'Enabled') : t('Đang tắt', 'Disabled')}
@@ -61,7 +62,7 @@ export function SetupPanels({ controller, derived }: { controller: Controller; d
           <Panel
             title={t('Kho và vị trí lưu trữ', 'Warehouses and storage locations')}
             action={
-              <div className="inv-actions">
+              <div className={INV.actions}>
                 {actionButton('location', 'location.create', t('Thêm vị trí', 'Add location'))}
                 {actionButton('warehouse', 'warehouse.create', t('Tạo kho', 'Create warehouse'))}
               </div>

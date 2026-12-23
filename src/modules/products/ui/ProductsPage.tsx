@@ -1,5 +1,18 @@
-import { useEffect, useState } from 'react'
-import { ArrowDownUp, FileSpreadsheet, Plus, Search } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowDownUp,
+  FileSpreadsheet,
+  Plus,
+  Search,
+  Package,
+  PackageCheck,
+  PackageX,
+  TriangleAlert,
+  SlidersHorizontal,
+  RotateCcw,
+  LoaderCircle,
+  ChevronDown,
+} from 'lucide-react'
 import { CatalogImportWizard } from '../../../components/catalog-import/CatalogImportWizard'
 import { useI18n } from '../../../i18n'
 import { useAppAccess, isAdministrator } from '../../../lib/access'
@@ -7,14 +20,14 @@ import { useCatalogCategoryTree } from '../../../lib/useCatalogCategoryTree'
 import { APP_MODE } from '../../../services/inboxService'
 import { inventoryService } from '../../../services/inventory'
 import { loadMarketplaceReconciliation } from '../../../services/marketplaceInventory'
-import { filterProducts } from '../domain'
+import { filterProducts, stockLevel, modeLabels, englishModeLabels } from '../domain'
 import type { Category } from '../types'
 import { CategoryTreeSidebar } from './CategoryTreeSidebar'
 import { CategoryEditor } from './CategoryEditor'
 import { ProductEditorModal } from './ProductEditorModal'
 import { ProductDetailDrawer } from './ProductDetailDrawer'
 import { ProductCatalogTable } from './ProductCatalogTable'
-import '../products.css'
+import { PC } from './classes'
 
 export default function ProductsPage() {
   const { t, locale } = useI18n(),
@@ -30,6 +43,13 @@ export default function ProductsPage() {
     { id: string; code: string; name: string; active: boolean | number }[]
   >([])
   const [importOpen, setImportOpen] = useState(false)
+  const importTrigger = useRef<HTMLButtonElement>(null)
+  const wasImportOpen = useRef(false)
+  useEffect(() => {
+    // Loading disables the trigger before the modal can remember it.
+    if (wasImportOpen.current && !importOpen) importTrigger.current?.focus()
+    wasImportOpen.current = importOpen
+  }, [importOpen])
   const [importLoading, setImportLoading] = useState(false)
   const [importError, setImportError] = useState('')
   const [marketplaceStocks, setMarketplaceStocks] = useState<Record<string, string[]>>({})
@@ -42,19 +62,51 @@ export default function ProductsPage() {
     .find((node) => node.id === selected)
   const [stock, setStock] = useState('all')
   const [sort, setSort] = useState('default')
-  const matches = filterProducts(products, categories, branch?.id ?? '', query)
-  const low = matches.filter((p) => p.available > 0 && p.available <= p.reorderPoint)
-  const out = matches.filter((p) => p.available <= 0)
+  const [mode, setMode] = useState('')
+  const modes = locale === 'vi' ? modeLabels : englishModeLabels
+  const matches = useMemo(() => {
+    const found = filterProducts(products, categories, branch?.id ?? '', query)
+    return mode ? found.filter((p) => p.fulfillmentMode === mode) : found
+  }, [products, categories, branch?.id, query, mode])
   const filters = [
-    { id: 'all', label: t('Tất cả', 'All'), items: matches },
-    { id: 'low', label: t('Sắp hết', 'Low stock'), items: low },
-    { id: 'out', label: t('Hết hàng', 'Out of stock'), items: out },
+    {
+      id: 'all',
+      label: t('Tất cả', 'All'),
+      icon: Package,
+      items: matches,
+      tone: 'bg-violet-100 text-(--primary)',
+    },
+    {
+      id: 'ready',
+      label: t('Đủ hàng', 'In stock'),
+      icon: PackageCheck,
+      tone: 'bg-emerald-50 text-emerald-700',
+      items: matches.filter((p) => stockLevel(p) === 'ready'),
+    },
+    {
+      id: 'low',
+      label: t('Sắp hết', 'Low stock'),
+      icon: TriangleAlert,
+      tone: 'bg-amber-50 text-amber-700',
+      items: matches.filter((p) => stockLevel(p) === 'low'),
+    },
+    {
+      id: 'out',
+      label: t('Hết hàng', 'Out of stock'),
+      icon: PackageX,
+      tone: 'bg-rose-50 text-rose-700',
+      items: matches.filter((p) => stockLevel(p) === 'out'),
+    },
   ]
+  const filtered = Boolean(branch || query || mode || stock !== 'all')
   const rows = filters.find((filter) => filter.id === stock)?.items.slice() ?? []
   if (sort === 'name') rows.sort((a, b) => a.name.localeCompare(b.name, locale, { numeric: true }))
   if (sort === 'stock') rows.sort((a, b) => a.available - b.available)
   if (sort === 'price') rows.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity))
+  if (sort === 'stock-desc') rows.sort((a, b) => b.available - a.available)
+  if (sort === 'price-desc') rows.sort((a, b) => (b.price ?? -1) - (a.price ?? -1))
   const reset = () => {
+    setMode('')
     select('')
     search('')
     setStock('all')
@@ -107,17 +159,18 @@ export default function ProductsPage() {
     }
   }
   return (
-    <section className="pc-page">
-      <header className="pc-heading">
+    <main className={PC.page}>
+      <header className={PC.heading}>
         <h1>{t('Sản phẩm', 'Products')}</h1>
-        <div className="pc-heading-actions">
+        <div className={PC.headingActions}>
           {(allowed('sku.import') || allowed('document.create')) && (
             <button
-              className="pc-secondary"
+              ref={importTrigger}
+              className={PC.secondary}
               disabled={importLoading || loading || !!error}
               onClick={() => void openImport()}
             >
-              <FileSpreadsheet size={16} />
+              <FileSpreadsheet className="text-emerald-700" size={16} />
               {importLoading
                 ? t('Đang tải kho…', 'Loading warehouses…')
                 : t('Nhập từ Excel', 'Import from Excel')}
@@ -125,7 +178,7 @@ export default function ProductsPage() {
           )}
           {allowed('sku.create') && (
             <button
-              className="pc-primary"
+              className={`${PC.primary} shadow-sm enabled:hover:brightness-95`}
               disabled={!!error || loading}
               onClick={() => setEditor(null)}
             >
@@ -136,7 +189,7 @@ export default function ProductsPage() {
         </div>
       </header>
       {importError && (
-        <div role="alert" className="pc-notice">
+        <div role="alert" className={PC.notice}>
           {importError}{' '}
           <button type="button" disabled={importLoading} onClick={() => void openImport()}>
             {t('Thử lại', 'Retry')}
@@ -144,33 +197,61 @@ export default function ProductsPage() {
         </div>
       )}
       {marketplaceError && (
-        <div role="alert" className="pc-notice">
+        <div role="alert" className={PC.notice}>
           {t('Không tải được tồn TikTok Shop: ', 'Unable to load TikTok Shop stock: ')}
           {marketplaceError}
         </div>
       )}
       {error ? (
-        <div role="alert" className="pc-notice">
+        <div role="alert" className={PC.notice}>
           {error} <button onClick={retry}>{t('Thử lại', 'Retry')}</button>
         </div>
       ) : (
         <>
-          {loading && <p role="status">{t('Đang tải danh mục sản phẩm…', 'Loading catalog…')}</p>}
-          <div className="pc-layout">
+          {loading && (
+            <p role="status" className="mb-3 flex items-center gap-2 text-(--muted)">
+              <LoaderCircle size={16} className="motion-safe:animate-spin" />
+              {t('Đang tải danh mục sản phẩm…', 'Loading catalog…')}
+            </p>
+          )}
+          <div className={PC.layout}>
             <CategoryTreeSidebar
               categories={categories}
               products={products}
-              selected={branch?.id ?? ''}
+              branch={branch}
               select={select}
               onEdit={admin ? editCategory : undefined}
             />
-            <section className="pc-work">
+            <section
+              className={PC.work}
+              aria-busy={loading}
+              aria-label={t('Danh sách sản phẩm', 'Product catalog')}
+            >
+              <div className={PC.stockTabs} role="group" aria-label={t('Tồn kho', 'Stock')}>
+                {filters.map(({ id, label, icon: Icon, items, tone }) => (
+                  <button
+                    key={id}
+                    className="flex items-center text-left leading-snug font-medium text-(--secondary-text)"
+                    aria-pressed={stock === id}
+                    onClick={() => setStock(id)}
+                  >
+                    <span
+                      className={`grid size-12 shrink-0 place-items-center rounded-xl @min-[620px]:size-[40px] ${tone}`}
+                    >
+                      <Icon size={20} aria-hidden="true" />
+                    </span>
+                    <span>
+                      {label}{' '}
+                      <strong className="block text-[22px] font-bold text-(--text) tabular-nums">
+                        {loading ? '—' : items.length.toLocaleString(locale)}{' '}
+                        {id === 'all' && <span className="text-[11px] font-medium">SKU</span>}
+                      </strong>
+                    </span>
+                  </button>
+                ))}
+              </div>
               <header>
-                <div className="pc-result-title">
-                  <h2>{branch?.name ?? t('Tất cả sản phẩm', 'All products')}</h2>
-                  <small role="status">{rows.length} SKU</small>
-                </div>
-                <label className="pc-search">
+                <label className={PC.search}>
                   <Search size={16} />
                   <input
                     type="search"
@@ -180,34 +261,59 @@ export default function ProductsPage() {
                     placeholder={t('Tìm tên, SKU hoặc mã nhóm', 'Search name, SKU or group')}
                   />
                 </label>
-              </header>
-              <div className="pc-tools">
-                <div className="pc-stock-tabs" role="group" aria-label={t('Tồn kho', 'Stock')}>
-                  {filters.map(({ id, label, items }) => (
-                    <button key={id} aria-pressed={stock === id} onClick={() => setStock(id)}>
-                      {label} <span>{items.length}</span>
-                    </button>
-                  ))}
+                <div className={PC.tools}>
+                  <label className={PC.sort}>
+                    <SlidersHorizontal size={15} aria-hidden="true" />
+                    <select
+                      aria-label={t('Lọc loại hình', 'Filter by type')}
+                      value={mode}
+                      onChange={(e) => setMode(e.target.value)}
+                    >
+                      <option value="">{t('Loại hình', 'All types')}</option>
+                      {Object.entries(modes).map(([id, label]) => (
+                        <option key={id} value={id}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </label>
+                  <label className={PC.sort}>
+                    <ArrowDownUp size={15} aria-hidden="true" />
+                    <select
+                      aria-label={t('Sắp xếp', 'Sort')}
+                      value={sort}
+                      onChange={(e) => setSort(e.target.value)}
+                    >
+                      <option value="default">{t('Mặc định', 'Default')}</option>
+                      <option value="name">{t('Tên A–Z', 'Name A–Z')}</option>
+                      <option value="stock">{t('Tồn thấp trước', 'Lowest stock')}</option>
+                      <option value="stock-desc">{t('Tồn cao trước', 'Highest stock')}</option>
+                      <option value="price">{t('Giá thấp trước', 'Lowest price')}</option>
+                      <option value="price-desc">{t('Giá cao trước', 'Highest price')}</option>
+                    </select>
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </label>
                 </div>
-                <label className="pc-sort">
-                  <ArrowDownUp size={15} aria-hidden="true" />
-                  <select
-                    aria-label={t('Sắp xếp', 'Sort')}
-                    value={sort}
-                    onChange={(e) => setSort(e.target.value)}
+              </header>
+              {filtered && !loading && rows.length > 0 && (
+                <div className="flex items-center justify-between gap-2 px-[18px] pb-3 text-(--secondary-text) wrap-anywhere">
+                  <span role="status">
+                    {branch && <strong>{branch.name} · </strong>}
+                    {rows.length} / {products.length} SKU
+                  </span>
+                  <button
+                    className="flex min-h-9 shrink-0 items-center gap-2 font-semibold text-(--primary)"
+                    onClick={reset}
                   >
-                    <option value="default">{t('Mặc định', 'Default')}</option>
-                    <option value="name">{t('Tên A–Z', 'Name A–Z')}</option>
-                    <option value="stock">{t('Tồn thấp trước', 'Lowest stock')}</option>
-                    <option value="price">{t('Giá thấp trước', 'Lowest price')}</option>
-                  </select>
-                </label>
-              </div>
+                    <RotateCcw size={14} />
+                    {t('Xóa bộ lọc', 'Clear filters')}
+                  </button>
+                </div>
+              )}
               {!loading && (
                 <ProductCatalogTable
-                  onReset={
-                    products.length && (branch || query || stock !== 'all') ? reset : undefined
-                  }
+                  onReset={filtered ? reset : undefined}
                   products={rows}
                   showCost={products.some((p) => p.cost !== undefined)}
                   marketplaceStocks={marketplaceStocks}
@@ -258,6 +364,6 @@ export default function ProductsPage() {
           )}
         </>
       )}
-    </section>
+    </main>
   )
 }

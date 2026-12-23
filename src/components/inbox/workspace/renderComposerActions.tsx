@@ -1,6 +1,7 @@
 import { FileText, Paperclip, Send } from 'lucide-react'
 import type { MessageComposerViewState } from './useMessageComposerModel'
 import { renderIconButton } from './renderIconButton'
+import { INBOX_COMPOSER } from '../../inboxWorkspaceClasses'
 
 export function renderComposerActions(model: MessageComposerViewState) {
   const {
@@ -22,8 +23,8 @@ export function renderComposerActions(model: MessageComposerViewState) {
     disabled,
   } = model
   return (
-    <div className="composer-actions">
-      <div className="composer-tools">
+    <div className={INBOX_COMPOSER.actions}>
+      <div className={INBOX_COMPOSER.tools}>
         {canEdit && (
           <>
             <input
@@ -70,7 +71,7 @@ export function renderComposerActions(model: MessageComposerViewState) {
       </div>
       {canCompose && (
         <button
-          className="send-button"
+          className={INBOX_COMPOSER.sendBtn(type === 'note')}
           disabled={disabled || (!text.trim() && !attachments.length)}
           onClick={() => void send()}
         >

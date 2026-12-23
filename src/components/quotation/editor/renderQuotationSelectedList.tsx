@@ -1,18 +1,19 @@
 import { Trash2 } from 'lucide-react'
 import type { QuotationBuilderViewState } from './useQuotationBuilderModel'
 import { ProductImage } from './ProductImage'
+import { QUO } from './classes'
 
 export function renderQuotationSelectedList(model: QuotationBuilderViewState) {
   const { t, form, setForm, markImageUnavailable, toggleProduct } = model
   return (
-    <div className="quotation-selected-list">
+    <div className={QUO.selectedList}>
       {form.items.map(({ product, quantity }) => (
-        <div className="quotation-selected-item" key={product.id}>
+        <div className={QUO.selectedItem} key={product.id}>
           <ProductImage product={product} onUnavailable={markImageUnavailable} />
-          <div className="quotation-selected-info">
+          <div className={QUO.selectedInfo}>
             <strong>{product.name}</strong>
             <small>{product.sku}</small>
-            <label className="quotation-line-price">
+            <label className={QUO.linePrice}>
               <span>{t('Giá báo (₫)', 'Quote price (₫)')}</span>
               <input
                 type="number"
@@ -40,7 +41,7 @@ export function renderQuotationSelectedList(model: QuotationBuilderViewState) {
                 }
               />
             </label>
-            <div className="quotation-quantity">
+            <div className={QUO.quantity}>
               <label>
                 {t('Số lượng', 'Qty')}
                 <input

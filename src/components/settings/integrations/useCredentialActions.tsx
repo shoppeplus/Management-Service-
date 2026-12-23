@@ -23,6 +23,7 @@ export function useCredentialActions({ onManageChannels }: Props) {
     oauthCallbackOriginRef,
     drafts,
     setDrafts,
+    savedModel,
   } = previous
 
   const credentialsFor = (provider: CredentialProvider): ProviderCredentials => {
@@ -65,7 +66,7 @@ export function useCredentialActions({ onManageChannels }: Props) {
   }
 
   const testCredentials = async (provider: CredentialProvider) => {
-    setCredentialBusy(provider)
+    setCredentialBusy('test')
     setCredentialError('')
     setCredentialNotice('')
     try {
@@ -83,12 +84,14 @@ export function useCredentialActions({ onManageChannels }: Props) {
   }
 
   const saveCredentials = async (provider: CredentialProvider) => {
-    setCredentialBusy(provider)
+    setCredentialBusy('save')
     setCredentialError('')
     setCredentialNotice('')
     try {
       const result = await integrationSettingsService.save(provider, credentialsFor(provider))
       setSettingsStatus(result.status)
+      if (provider === 'gemini')
+        savedModel.current = result.status.providers.gemini.model ?? drafts.geminiModel
       if (provider === 'tiktokshop')
         setTikTokShopAccounts(await integrationSettingsService.listTikTokShopAccounts())
       setDrafts((current) => ({
@@ -141,7 +144,7 @@ export function useCredentialActions({ onManageChannels }: Props) {
     provider: 'tiktok' | 'tiktokshop',
     credentials: Record<string, string> = {},
   ) => {
-    setCredentialBusy(provider)
+    setCredentialBusy('authorize')
     setCredentialError('')
     setCredentialNotice('')
     let popup: Window | null = null
@@ -178,7 +181,7 @@ export function useCredentialActions({ onManageChannels }: Props) {
   }
 
   const removeCredentials = async (provider: IntegrationProvider) => {
-    setCredentialBusy(provider)
+    setCredentialBusy('remove')
     setCredentialError('')
     setCredentialNotice('')
     try {
@@ -195,7 +198,7 @@ export function useCredentialActions({ onManageChannels }: Props) {
   }
 
   const removeTikTokShopAccount = async (shopId: string) => {
-    setCredentialBusy('tiktokshop')
+    setCredentialBusy('remove')
     setCredentialError('')
     setCredentialNotice('')
     try {

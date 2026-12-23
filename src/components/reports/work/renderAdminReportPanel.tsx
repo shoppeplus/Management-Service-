@@ -4,6 +4,7 @@ import { operationLabel } from '../../../lib/operationLabels'
 import type { WorkReportViewState } from './useWorkReportModel'
 import { renderDashboardMetrics } from './renderDashboardMetrics'
 import { renderAdminReportGrid } from './renderAdminReportGrid'
+import { ADM } from '../../adminReportClasses'
 
 export function renderAdminReportPanel(model: WorkReportViewState) {
   const {
@@ -20,7 +21,7 @@ export function renderAdminReportPanel(model: WorkReportViewState) {
   return (
     <>
       {renderDashboardMetrics(model)}
-      <section className="admin-report-panel admin-report-full">
+      <section className={`${ADM.reportPanel} ${ADM.reportFull}`}>
         <header>
           <h2>{t('Tải công việc theo nhân viên', 'Staff workload')}</h2>
           <p>
@@ -30,8 +31,8 @@ export function renderAdminReportPanel(model: WorkReportViewState) {
             )}
           </p>
         </header>
-        <div className="admin-report-table-wrap">
-          <table className="admin-report-table">
+        <div className={ADM.tableWrap}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Nhân viên', 'Teammate')}</th>
@@ -75,7 +76,7 @@ export function renderAdminReportPanel(model: WorkReportViewState) {
         </div>
       </section>
       {renderAdminReportGrid(model)}
-      <section className="admin-report-panel admin-report-full">
+      <section className={`${ADM.reportPanel} ${ADM.reportFull}`}>
         <header>
           <h2>{t('Khối lượng theo phân hệ và trạng thái', 'Work by module and status')}</h2>
           <p>
@@ -85,8 +86,8 @@ export function renderAdminReportPanel(model: WorkReportViewState) {
             )}
           </p>
         </header>
-        <div className="admin-report-table-wrap admin-table-scroll">
-          <table className="admin-report-table">
+        <div className={`${ADM.tableWrap} ${ADM.tableScroll}`}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Phân hệ', 'Module')}</th>
@@ -116,7 +117,7 @@ export function renderAdminReportPanel(model: WorkReportViewState) {
           </table>
         </div>
       </section>
-      <section className="admin-report-panel admin-report-full">
+      <section className={`${ADM.reportPanel} ${ADM.reportFull}`}>
         <header>
           <h2>{t('Nhật ký nghiệp vụ', 'Operational activity')}</h2>
           <p>
@@ -126,8 +127,8 @@ export function renderAdminReportPanel(model: WorkReportViewState) {
             )}
           </p>
         </header>
-        <div className="admin-report-table-wrap admin-table-scroll">
-          <table className="admin-report-table">
+        <div className={`${ADM.tableWrap} ${ADM.tableScroll}`}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Thời gian', 'Time')}</th>
@@ -164,7 +165,7 @@ export function renderAdminReportPanel(model: WorkReportViewState) {
           </table>
         </div>
       </section>
-      <p className="admin-readonly-note">
+      <p className={ADM.readonlyNote}>
         <ShieldCheck size={14} />
         {t(
           'Tải nhân viên chỉ gồm hội thoại và yêu cầu chăm sóc đang mở theo người được giao hiện tại. Nhật ký là audit nghiệp vụ được lưu trong hệ thống; không đại diện giờ công, KPI doanh số, đăng nhập hoặc toàn bộ hoạt động nhân sự.',

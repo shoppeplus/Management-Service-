@@ -28,6 +28,7 @@ vi.mock('../services/inboxService', () => ({
   APP_MODE: 'live',
   inboxService: {
     listConnections: vi.fn(),
+    load: vi.fn(),
     syncConnection: vi.fn(),
     beginChannelConnection: vi.fn(),
   },
@@ -180,7 +181,7 @@ describe('Channel connections', () => {
     )
   })
 
-  it('shows connected Facebook Pages and can disconnect one', async () => {
+  function renderConnectedPage() {
     vi.mocked(inboxService.listConnections)
       .mockResolvedValueOnce([
         {
@@ -192,7 +193,7 @@ describe('Channel connections', () => {
           detail: 'Facebook Page Messenger · Webhook',
         },
       ])
-      .mockResolvedValueOnce([])
+      .mockResolvedValue([])
     vi.mocked(facebookMessengerService.listPages).mockResolvedValue([
       {
         pageId: '123456',
@@ -216,12 +217,66 @@ describe('Channel connections', () => {
         <ChannelConnections mode="live" onClose={vi.fn()} onSynced={vi.fn()} onNotify={vi.fn()} />
       </I18nContext.Provider>,
     )
+  }
 
+  it('requests a bell refresh when Messenger sync completes', async () => {
+    renderConnectedPage()
+    vi.mocked(facebookMessengerService.syncPage).mockResolvedValueOnce(1)
+    const refresh = vi.fn()
+    window.addEventListener('ommi:inbox-updated', refresh)
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Sync messages' }))
+      await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    } finally {
+      window.removeEventListener('ommi:inbox-updated', refresh)
+    }
+  })
+
+  it('requires confirmation for the selected Page and supports cancellation', async () => {
+    renderConnectedPage()
     expect(await screen.findByText('SmartSales Page')).toBeInTheDocument()
     expect(screen.getByText('Page ID: 123456')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    expect(screen.getByRole('dialog', { name: 'Disconnect Facebook Page?' })).toHaveTextContent(
+      'SmartSales Page',
+    )
+    expect(screen.getByText(/chat history will be kept/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(facebookMessengerService.disconnectPage).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
 
+    expect(screen.getByRole('button', { name: 'Disconnecting…' })).toBeDisabled()
+    expect(screen.queryByText('Syncing…')).not.toBeInTheDocument()
     expect(facebookMessengerService.disconnectPage).toHaveBeenCalledWith('123456')
     await waitFor(() => expect(screen.queryByText('Page ID: 123456')).not.toBeInTheDocument())
+  })
+
+  it('keeps the Page after a failed disconnect and lets the admin reload', async () => {
+    renderConnectedPage()
+    vi.mocked(facebookMessengerService.disconnectPage).mockRejectedValueOnce(
+      new Error('Meta error 100'),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Meta error 100')
+    expect(screen.getByText('Page ID: 123456')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload status' }))
+    expect(await screen.findByText(/No Facebook Page connected/)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('distinguishes a refresh failure from a failed disconnect', async () => {
+    renderConnectedPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
+    vi.mocked(inboxService.listConnections).mockRejectedValueOnce(new Error('Offline'))
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Page disconnected, but the channel list could not be refreshed.',
+    )
+    expect(screen.queryByText('SmartSales Page')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload status' }))
+    expect(await screen.findByText(/No Facebook Page connected/)).toBeInTheDocument()
+    expect(facebookMessengerService.disconnectPage).toHaveBeenCalledTimes(1)
   })
 })

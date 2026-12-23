@@ -1,10 +1,11 @@
 import type { WorkReportViewState } from './useWorkReportModel'
+import { ADM } from '../../adminReportClasses'
 
 export function renderAdminReportGrid(model: WorkReportViewState) {
   const { inbox, t, count, activityByActor, teamStats } = model
   return (
-    <div className="admin-report-grid">
-      <section className="admin-report-panel">
+    <div className={ADM.reportGrid}>
+      <section className={ADM.reportPanel}>
         <header>
           <h2>{t('Tải hội thoại theo nhóm', 'Conversation workload by team')}</h2>
           <p>
@@ -14,8 +15,8 @@ export function renderAdminReportGrid(model: WorkReportViewState) {
             )}
           </p>
         </header>
-        <div className="admin-report-table-wrap">
-          <table className="admin-report-table">
+        <div className={ADM.tableWrap}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Nhóm', 'Team')}</th>
@@ -46,7 +47,7 @@ export function renderAdminReportGrid(model: WorkReportViewState) {
           </table>
         </div>
       </section>
-      <section className="admin-report-panel">
+      <section className={ADM.reportPanel}>
         <header>
           <h2>{t('Hoạt động theo nhân viên', 'Activity by staff')}</h2>
           <p>
@@ -56,8 +57,8 @@ export function renderAdminReportGrid(model: WorkReportViewState) {
             )}
           </p>
         </header>
-        <div className="admin-report-table-wrap">
-          <table className="admin-report-table">
+        <div className={ADM.tableWrap}>
+          <table className={ADM.reportTable}>
             <thead>
               <tr>
                 <th>{t('Người thực hiện', 'Actor')}</th>

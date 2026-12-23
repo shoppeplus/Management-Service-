@@ -6,9 +6,11 @@ import type {
   DistributionPreview,
   LeadDistributionChannel,
 } from '../../services/channelDistribution'
+import { RemovalWarning } from './RemovalWarning'
 import { ChannelIcon } from '../shared'
 import ChannelPeopleSection from './ChannelPeopleSection'
 import type { ChannelDraft } from './channelDistributionTypes'
+import { CH, channelBrandClass } from './classes'
 
 export default function ChannelAssignmentDrawer({
   snapshot,
@@ -44,6 +46,7 @@ export default function ChannelAssignmentDrawer({
   const { t } = useI18n()
   const [categorySearch, setCategorySearch] = useState('')
   const [peopleSearch, setPeopleSearch] = useState('')
+  const [confirmRemoval, setConfirmRemoval] = useState(false)
   const [confirmClose, setConfirmClose] = useState(false)
   const adminConnection =
     snapshot.role === 'admin'
@@ -65,12 +68,13 @@ export default function ChannelAssignmentDrawer({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.preventDefault()
-      if (dirty) setConfirmClose(true)
+      if (confirmRemoval) setConfirmRemoval(false)
+      else if (dirty) setConfirmClose(true)
       else onClose()
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [dirty, onClose])
+  }, [dirty, onClose, confirmRemoval])
 
   const availablePeople = useMemo(() => {
     if (adminConnection && snapshot.role === 'admin') return snapshot.leaders
@@ -130,6 +134,7 @@ export default function ChannelAssignmentDrawer({
     else onSaleDraftChange(next)
   }
   const requestClose = () => {
+    if (confirmRemoval) return setConfirmRemoval(false)
     if (dirty) setConfirmClose(true)
     else onClose()
   }
@@ -139,35 +144,26 @@ export default function ChannelAssignmentDrawer({
   const name = adminConnection?.accountName ?? leadConnection?.accountName ?? ''
   const pendingCount = preview?.unassignedOpenCount ?? leadConnection?.unassignedOpenCount ?? 0
 
+  const brand = adminConnection?.channel ?? leadConnection?.channel ?? 'messenger'
   return (
     <div
-      className="channel-drawer-backdrop"
+      className={CH.drawerBackdrop}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) requestClose()
       }}
     >
-      <aside
-        className="channel-assignment-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-      >
-        <header className="channel-drawer-header">
-          <span
-            className={`channel-platform-icon channel-brand-${adminConnection?.channel ?? leadConnection?.channel}`}
-          >
-            <ChannelIcon
-              channel={adminConnection?.channel ?? leadConnection?.channel ?? 'messenger'}
-              size={19}
-            />
+      <aside className={CH.drawer} role="dialog" aria-modal="true" aria-label={title}>
+        <header className={CH.drawerHeader}>
+          <span className={channelBrandClass(brand, 'md')}>
+            <ChannelIcon channel={brand} size={19} />
           </span>
-          <span className="channel-card-title">
+          <span className={CH.cardTitle}>
             <strong>{title}</strong>
             <small title={name}>{name}</small>
           </span>
           <button
             type="button"
-            className="channel-drawer-close"
+            className={CH.closeBtn}
             aria-label={t('Đóng', 'Close')}
             onClick={requestClose}
           >
@@ -175,11 +171,17 @@ export default function ChannelAssignmentDrawer({
           </button>
         </header>
 
-        <div className="channel-drawer-content">
-          {adminConnection ? (
+        <div className={CH.drawerContent}>
+          {adminConnection && confirmRemoval ? (
+            <RemovalWarning
+              connections={[adminConnection]}
+              leaderIds={leadIds}
+              emptyCategories={!categories.length}
+            />
+          ) : adminConnection ? (
             <>
-              <section className="channel-drawer-section">
-                <div className="channel-drawer-section-heading">
+              <section className={CH.drawerSection}>
+                <div className={CH.drawerSectionHeading}>
                   <div>
                     <h3>{t('Danh mục sản phẩm', 'Product categories')}</h3>
                     <small>
@@ -197,7 +199,7 @@ export default function ChannelAssignmentDrawer({
                   </button>
                 </div>
                 {snapshot.role === 'admin' && snapshot.categories.length > 6 && (
-                  <label className="channel-drawer-search">
+                  <label className={CH.drawerSearch}>
                     <Search size={14} />
                     <input
                       value={categorySearch}
@@ -208,9 +210,9 @@ export default function ChannelAssignmentDrawer({
                   </label>
                 )}
                 {snapshot.role === 'admin' && snapshot.categories.length ? (
-                  <div className="channel-drawer-checklist channel-drawer-category-list">
+                  <div className={CH.drawerCategoryList}>
                     {filteredCategories.map((category) => (
-                      <label key={category} className="channel-drawer-option">
+                      <label key={category} className={CH.drawerOption}>
                         <input
                           type="checkbox"
                           checked={categories.includes(category)}
@@ -221,13 +223,13 @@ export default function ChannelAssignmentDrawer({
                       </label>
                     ))}
                     {!filteredCategories.length && (
-                      <p className="channel-drawer-no-results">
+                      <p className={CH.drawerNoResults}>
                         {t('Không có danh mục phù hợp.', 'No matching categories.')}
                       </p>
                     )}
                   </div>
                 ) : (
-                  <p className="channel-inline-empty">
+                  <p className={CH.inlineEmpty}>
                     {t(
                       'Chưa có danh mục sản phẩm nào được cấu hình.',
                       'No product categories have been configured.',
@@ -248,7 +250,7 @@ export default function ChannelAssignmentDrawer({
             </>
           ) : leadConnection ? (
             <>
-              <div className="channel-drawer-pending">
+              <div className={CH.drawerPending}>
                 <span>{t('Hội thoại đang mở chưa gán', 'Open unassigned conversations')}</span>
                 <strong>{pendingCount}</strong>
               </div>
@@ -268,7 +270,7 @@ export default function ChannelAssignmentDrawer({
                     leadConnection.sales.find((sale) => sale.id === personId)?.currentOpenCount ??
                     0
                   return (
-                    <small className="channel-drawer-load">
+                    <small className={CH.drawerLoad}>
                       {previewLoading
                         ? t('Đang tính…', 'Calculating…')
                         : `${t('Hiện tại', 'Current')} ${current} → ${t('Dự kiến', 'Projected')} ${personPreview?.projectedOpenCount ?? '—'}`}
@@ -280,40 +282,62 @@ export default function ChannelAssignmentDrawer({
           ) : null}
         </div>
 
-        <footer className="channel-drawer-footer">
-          <span className={`channel-draft-state ${dirty ? 'is-dirty' : ''}`}>
+        <footer className={CH.drawerFooter}>
+          <span className={dirty ? CH.draftStateDirty : CH.draftState}>
             <span />
             {dirty ? t('Có thay đổi chưa lưu', 'Unsaved changes') : t('Đã đồng bộ', 'Synced')}
             {success && (
-              <span className="channel-inline-success">
+              <span className={CH.inlineSuccess}>
                 <CheckCircle2 size={13} /> {t('Đã hoàn tất', 'Completed')}
               </span>
             )}
           </span>
-          <div className="channel-drawer-actions">
-            {dirty && (
+          <div className={CH.drawerActions}>
+            {confirmRemoval ? (
               <button
                 type="button"
-                className="channel-button-secondary"
-                disabled={busy}
-                onClick={onReset}
+                className={CH.btnSecondary}
+                ref={(node) => {
+                  node?.focus()
+                }}
+                onClick={() => setConfirmRemoval(false)}
               >
-                {t('Hoàn tác', 'Undo')}
+                {t('Hủy', 'Cancel')}
               </button>
+            ) : (
+              dirty && (
+                <button type="button" className={CH.btnSecondary} disabled={busy} onClick={onReset}>
+                  {t('Hoàn tác', 'Undo')}
+                </button>
+              )
             )}
             {adminConnection ? (
               <button
                 type="button"
-                className="channel-button-primary"
+                className={CH.btnPrimary}
                 disabled={!dirty || busy}
-                onClick={onSave}
+                onClick={() => {
+                  if (
+                    !confirmRemoval &&
+                    adminConnection.leaderIds.some((id) => !leadIds.includes(id))
+                  ) {
+                    setConfirmRemoval(true)
+                    return
+                  }
+                  setConfirmRemoval(false)
+                  onSave()
+                }}
               >
-                {busy ? t('Đang lưu…', 'Saving…') : t('Lưu phân công', 'Save assignment')}
+                {busy
+                  ? t('Đang lưu…', 'Saving…')
+                  : confirmRemoval
+                    ? t('Xác nhận gỡ', 'Confirm removal')
+                    : t('Lưu phân công', 'Save assignment')}
               </button>
             ) : leadConnection ? (
               <button
                 type="button"
-                className="channel-button-primary"
+                className={CH.btnPrimary}
                 disabled={!saleIds.length || busy}
                 onClick={() => onDistribute(leadConnection)}
               >
@@ -325,19 +349,19 @@ export default function ChannelAssignmentDrawer({
           </div>
         </footer>
         {confirmClose && (
-          <div className="channel-unsaved-overlay" role="alertdialog" aria-modal="true">
+          <div className={CH.unsavedOverlay} role="alertdialog" aria-modal="true">
             <div>
               <strong>{t('Thay đổi chưa được lưu', 'Unsaved changes')}</strong>
               <p>{t('Bạn có muốn bỏ các thay đổi này không?', 'Discard your unsaved changes?')}</p>
               <div>
                 <button
                   type="button"
-                  className="channel-button-secondary"
+                  className={CH.btnSecondary}
                   onClick={() => setConfirmClose(false)}
                 >
                   {t('Tiếp tục chỉnh sửa', 'Keep editing')}
                 </button>
-                <button type="button" className="channel-button-primary" onClick={onClose}>
+                <button type="button" className={CH.btnPrimary} onClick={onClose}>
                   {t('Bỏ thay đổi', 'Discard changes')}
                 </button>
               </div>

@@ -16,6 +16,7 @@ import { InventoryContextualFilters } from './InventoryContextualFilters'
 import { canAccessInventoryPage } from './InventoryWorkspaceRoutes'
 import type { useInventoryDerived } from './useInventoryDerived'
 import type { useInventoryPageController } from './useInventoryPageController'
+import { INV_WS } from '../../components/inventoryShellClasses'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 type Derived = ReturnType<typeof useInventoryDerived>
@@ -42,42 +43,49 @@ export function InventoryWorkspaceOverview({
   const { data, t, locale } = controller
   if (!data) return null
   const format = new Intl.NumberFormat(locale)
+  const summary = data.workspace?.summary
+  const lowCount = summary?.low ?? derived.lowSkus.length
   const metrics = [
     {
       label: t('Tồn thực tế', 'On hand'),
-      value: derived.balances.reduce((sum, row) => sum + row.onHand, 0),
+      value: summary?.onHand ?? derived.balances.reduce((sum, row) => sum + row.onHand, 0),
     },
     {
       label: t('Đã giữ chỗ', 'Reserved'),
-      value: derived.balances.reduce((sum, row) => sum + row.reserved, 0),
+      value: summary?.reserved ?? derived.balances.reduce((sum, row) => sum + row.reserved, 0),
     },
     {
       label: t('Khả dụng', 'Available'),
-      value: derived.balances.reduce((sum, row) => sum + row.available, 0),
+      value: summary?.available ?? derived.balances.reduce((sum, row) => sum + row.available, 0),
     },
   ]
+  const counts = data.workspace?.counts
   const tasks = [
     {
       title: t('Đơn chờ đóng gói', 'Orders awaiting packing'),
       href: '/inventory/fulfillment',
       icon: PackageCheck,
-      count: data.salesOrders.filter((order) => order.status === 'confirmed').length,
+      count:
+        counts?.confirmed ??
+        data.salesOrders.filter((order) => order.status === 'confirmed').length,
       visible: data.permissions.includes('salesOrder.fulfill'),
     },
     {
       title: t('Phiếu kho nháp', 'Draft stock documents'),
       href: '/inventory/documents',
       icon: FileText,
-      count: data.documents.filter((doc) => doc.status === 'draft').length,
+      count: counts?.documents ?? data.documents.filter((doc) => doc.status === 'draft').length,
       visible: canAccessInventoryPage('documents', data.permissions),
     },
     {
       title: t('Đơn mua đang xử lý', 'Open purchase orders'),
       href: '/inventory/purchasing',
       icon: ShoppingCart,
-      count: data.purchaseOrders.filter((order) =>
-        ['draft', 'approved', 'partial'].includes(order.status),
-      ).length,
+      count:
+        counts?.purchases ??
+        data.purchaseOrders.filter((order) =>
+          ['draft', 'approved', 'partial'].includes(order.status),
+        ).length,
       visible: canAccessInventoryPage('purchasing', data.permissions),
     },
     {
@@ -94,7 +102,7 @@ export function InventoryWorkspaceOverview({
       title: t('Giữ hàng quá hạn', 'Expired reservations'),
       href: '/inventory/audit?tab=reservations',
       icon: ClipboardCheck,
-      count: derived.expiredReservationCount,
+      count: counts?.expired ?? derived.expiredReservationCount,
       visible:
         data.permissions.includes('reservation.release') ||
         (data.permissions.includes('reservation.expireStale') &&
@@ -123,9 +131,9 @@ export function InventoryWorkspaceOverview({
   const attention = tasks.filter((task) => task.error || (task.count ?? 0) > 0)
 
   return (
-    <div className="inv-overview">
-      <section className="inv-stock-summary" aria-labelledby="inv-stock-summary-title">
-        <div className="inv-overview-section-head">
+    <div className={INV_WS.overview}>
+      <section className={INV_WS.overviewCard} aria-labelledby="inv-stock-summary-title">
+        <div className={INV_WS.overviewHead}>
           <h2 id="inv-stock-summary-title">{t('Tồn kho hiện tại', 'Current stock')}</h2>
           {data.warehouses.length > 1 || controller.warehouseFilter ? (
             <InventoryContextualFilters page="overview" controller={controller} />
@@ -133,7 +141,7 @@ export function InventoryWorkspaceOverview({
             <span>{data.warehouses[0]?.name}</span>
           )}
         </div>
-        <dl className="inv-stock-metrics">
+        <dl className={INV_WS.stockMetrics}>
           {metrics.map((metric) => (
             <div key={metric.label}>
               <dt>{metric.label}</dt>
@@ -146,28 +154,28 @@ export function InventoryWorkspaceOverview({
               <Link
                 to="/inventory/stock"
                 aria-label={t(
-                  `${derived.lowSkus.length} SKU chạm ngưỡng nhập, xem tồn kho`,
-                  `${derived.lowSkus.length} SKUs at reorder point, view stock`,
+                  `${lowCount} SKU chạm ngưỡng nhập, xem tồn kho`,
+                  `${lowCount} SKUs at reorder point, view stock`,
                 )}
-                className={derived.lowSkus.length ? 'inv-low-stock' : undefined}
+                className={lowCount ? INV_WS.lowStock : undefined}
               >
-                {format.format(derived.lowSkus.length)} <ArrowRight size={16} aria-hidden="true" />
+                {format.format(lowCount)} <ArrowRight size={16} aria-hidden="true" />
               </Link>
             </dd>
           </div>
         </dl>
       </section>
-      <section className="inv-attention" aria-labelledby="inv-attention-title">
+      <section className={INV_WS.attention} aria-labelledby="inv-attention-title">
         <h2 id="inv-attention-title">{t('Việc cần xử lý', 'Needs attention')}</h2>
         {attention.length > 0 && (
           <ul>
             {attention.map(({ title, count, href, icon: Icon, error }) => (
               <li key={href + title}>
                 <Link to={href}>
-                  <span className="inv-task-icon">
+                  <span className={INV_WS.taskIcon}>
                     <Icon size={18} aria-hidden="true" />
                   </span>
-                  <span className="inv-task-name">
+                  <span className={INV_WS.taskName}>
                     {title}
                     {error && <small role="alert">{error}</small>}
                   </span>
@@ -183,12 +191,12 @@ export function InventoryWorkspaceOverview({
           </ul>
         )}
         {pending ? (
-          <p className="inv-task-status" role="status">
+          <p className={INV_WS.taskStatus} role="status">
             {t('Đang kiểm tra cảnh báo…', 'Checking alerts…')}
           </p>
         ) : (
           attention.length === 0 && (
-            <p className="inv-task-status" role="status">
+            <p className={INV_WS.taskStatus} role="status">
               <CheckCircle2 size={18} aria-hidden="true" />
               {t('Hiện không có việc cần xử lý.', 'No tasks need attention.')}
             </p>

@@ -44,7 +44,7 @@ export function useShopAdvertising({
   } = previous
 
   const handleCompletePosConnection = () => {
-    if (!pendingPosShop) return
+    if (mode !== 'demo' || !pendingPosShop) return
     const normalizedId = pendingPosShop.shopId.startsWith('tts_')
       ? pendingPosShop.shopId
       : `tts_${pendingPosShop.shopId.replace(/^tiktok-shop-/, '')}`
@@ -66,6 +66,7 @@ export function useShopAdvertising({
   }
 
   const openTikTokAdsModal = (shopId: string) => {
+    if (mode !== 'demo') return
     const target = embeddedShops.find((s) => s.shopId === shopId)
     setAdsTargetShopId(shopId)
     setAdsStep('authorize')
@@ -92,7 +93,7 @@ export function useShopAdvertising({
   }
 
   const handleSaveTikTokAdsConnection = () => {
-    if (!adsTargetShopId) return
+    if (mode !== 'demo' || !adsTargetShopId) return
     const targetShop = embeddedShops.find((s) => s.shopId === adsTargetShopId)
     if (!targetShop) return
     const chosenLabels = adAccountList

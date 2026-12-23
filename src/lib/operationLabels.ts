@@ -1,5 +1,5 @@
 const VI: Record<string, string> = {
-  lead: 'Tiềm năng',
+  lead: 'Đầu mối',
   active: 'Đang hoạt động',
   inactive: 'Ngừng chăm sóc',
   draft: 'Bản nháp',

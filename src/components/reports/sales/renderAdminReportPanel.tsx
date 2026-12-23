@@ -1,12 +1,13 @@
 import { dateTime, money } from '../../../lib/operationDomain'
 import { operationLabel } from '../../../lib/operationLabels'
 import type { SalesReportViewState } from './useSalesReportModel'
+import { ADM } from '../../adminReportClasses'
 
 export function renderAdminReportPanel(model: SalesReportViewState) {
   const { t, locale, count, orders, customers, shipments } = model
   return (
     <section
-      className="admin-report-panel admin-report-full"
+      className={`${ADM.reportPanel} ${ADM.reportFull}`}
       aria-label={t('Đơn hàng chi tiết', 'Order details')}
     >
       <header>
@@ -18,8 +19,8 @@ export function renderAdminReportPanel(model: SalesReportViewState) {
           )}
         </p>
       </header>
-      <div className="admin-report-table-wrap admin-table-scroll">
-        <table className="admin-report-table">
+      <div className={`${ADM.tableWrap} ${ADM.tableScroll}`}>
+        <table className={ADM.reportTable}>
           <thead>
             <tr>
               <th>{t('Mã đơn', 'Order')}</th>
@@ -52,10 +53,7 @@ export function renderAdminReportPanel(model: SalesReportViewState) {
                   </td>
                   <td>
                     {order.items.map((item) => (
-                      <span
-                        className="admin-report-line-item"
-                        key={`${order.id}-${item.productId}`}
-                      >
+                      <span className={ADM.lineItem} key={`${order.id}-${item.productId}`}>
                         {item.name} × {count(item.quantity)} <small>{item.sku}</small>
                       </span>
                     ))}

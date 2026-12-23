@@ -1,6 +1,6 @@
 import { APP_MODE } from '../../services/inboxService'
 import { inventoryService } from '../../services/inventory'
-import { integrationSettingsService } from '../../services/integrationSettings'
+import { integrationSettingsService } from '../settings/service'
 import { catalogChanged, catalogRequest } from '../../services/catalogApi'
 import { demoCatalog } from '../../services/demoCatalogStore'
 import type { CategoryInput, ProductInput, OpeningStock } from './types'

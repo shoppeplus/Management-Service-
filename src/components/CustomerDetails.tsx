@@ -1,30 +1,22 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  Building2,
   ChevronDown,
   ChevronRight,
   Clock3,
   ExternalLink,
   History,
-  Mail,
-  MapPin,
-  Pencil,
-  Phone,
   Plus,
-  ShoppingBag,
   ShieldCheck,
-  Sparkles,
   X,
 } from 'lucide-react'
 import type { Conversation, ConversationPatch, Customer, CustomerPatch } from '../types/inbox'
 import type { CustomerPotentialStatus } from '../lib/customerClassification'
-import { CustomerClassificationBadges, CustomerPotentialControl } from './CustomerClassification'
-import {
-  extractCustomerProfileCandidates,
-  type CustomerProfileCandidates,
-} from '../lib/customerProfileExtraction'
-import { translateMessage, useI18n } from '../i18n'
+import { extractCustomerProfileCandidates } from '../lib/customerProfileExtraction'
+import { useI18n } from '../i18n'
+import EditCustomerModal from './EditCustomerModal'
+import { errorText } from './customerEditError'
+import CustomerProfileSection from './CustomerProfileSection'
+import { CD } from './customerDetailsClasses'
 
 interface Props {
   customer: Customer
@@ -52,291 +44,6 @@ const dateLabel = (date: string, locale: 'vi' | 'en') =>
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(date))
-const initials = (name: string) =>
-  name
-    .split(' ')
-    .filter(Boolean)
-    .slice(-2)
-    .map((part) => part[0])
-    .join('')
-const errorText = (error: unknown, locale: 'vi' | 'en') =>
-  error instanceof Error
-    ? translateMessage(error.message, locale)
-    : locale === 'vi'
-      ? 'Không thể lưu thay đổi. Vui lòng thử lại.'
-      : 'Could not save changes. Please try again.'
-
-function EditCustomerModal({
-  customer,
-  busy,
-  onClose,
-  onSave,
-  suggestions,
-  showSuggestions,
-}: {
-  customer: Customer
-  busy: boolean
-  onClose: () => void
-  onSave: (patch: CustomerPatch) => Promise<void>
-  suggestions: CustomerProfileCandidates
-  showSuggestions: boolean
-}) {
-  const { t, label } = useI18n()
-  const [draft, setDraft] = useState<CustomerPatch>(() => ({
-    name: customer.name || suggestions.name || '',
-    phone: customer.phone || suggestions.phone || '',
-    email: customer.email || suggestions.email || '',
-    company: customer.company || suggestions.company || '',
-    membership: customer.membership,
-    location: customer.location || suggestions.location || '',
-  }))
-  const [error, setError] = useState<{ vi: string; en: string } | null>(null)
-  const [saving, setSaving] = useState(false)
-  const closeRef = useRef(onClose)
-  const savingRef = useRef(saving)
-  useEffect(() => {
-    closeRef.current = onClose
-    savingRef.current = saving
-  }, [onClose, saving])
-  const modalRef = useRef<HTMLDivElement>(null)
-  const titleId = useId()
-  useEffect(() => {
-    const prior = document.activeElement as HTMLElement | null
-    const root = modalRef.current
-    root?.querySelector<HTMLInputElement>('input')?.focus()
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !savingRef.current) closeRef.current()
-      if (event.key !== 'Tab' || !root) return
-      const elements = Array.from(
-        root.querySelectorAll<HTMLElement>('button:not(:disabled), input, select, [tabindex="0"]'),
-      )
-      const first = elements[0]
-      const last = elements[elements.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last?.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first?.focus()
-      }
-    }
-    document.addEventListener('keydown', handleKey)
-    return () => {
-      document.removeEventListener('keydown', handleKey)
-      prior?.focus()
-    }
-  }, [])
-  const update = (key: keyof CustomerPatch, value: string) =>
-    setDraft((old) => ({ ...old, [key]: value }))
-  const suggestionRows = [
-    { key: 'name', label: t('Họ và tên', 'Full name'), value: suggestions.name },
-    { key: 'phone', label: t('Điện thoại', 'Phone'), value: suggestions.phone },
-    { key: 'email', label: t('Email', 'Email'), value: suggestions.email },
-    { key: 'company', label: t('Công ty', 'Company'), value: suggestions.company },
-    { key: 'location', label: t('Địa chỉ', 'Address'), value: suggestions.location },
-  ] as const
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (saving || busy) return
-    const cleaned = {
-      ...draft,
-      name: draft.name?.trim(),
-      email: draft.email?.trim(),
-      phone: draft.phone?.trim(),
-      company: draft.company?.trim(),
-      location: draft.location?.trim(),
-    }
-    if (!cleaned.name || cleaned.name.length < 2) {
-      setError({
-        vi: 'Tên khách hàng cần ít nhất 2 ký tự.',
-        en: 'Customer name must contain at least 2 characters.',
-      })
-      return
-    }
-    if (cleaned.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned.email)) {
-      setError({ vi: 'Địa chỉ email chưa hợp lệ.', en: 'Enter a valid email address.' })
-      return
-    }
-    if (
-      cleaned.phone &&
-      (!/^\+?[\d\s().-]{8,20}$/.test(cleaned.phone) || cleaned.phone.replace(/\D/g, '').length < 8)
-    ) {
-      setError({
-        vi: 'Số điện thoại cần ít nhất 8 chữ số, có thể có mã quốc gia.',
-        en: 'Phone number must contain at least 8 digits; a country code is allowed.',
-      })
-      return
-    }
-    setSaving(true)
-    setError(null)
-    try {
-      await onSave(cleaned)
-      onClose()
-    } catch (cause) {
-      setError({ vi: errorText(cause, 'vi'), en: errorText(cause, 'en') })
-    } finally {
-      setSaving(false)
-    }
-  }
-  return createPortal(
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose()
-      }}
-    >
-      <div
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        ref={modalRef}
-      >
-        <div className="modal-header">
-          <div>
-            <span className="eyebrow">{t('HỒ SƠ KHÁCH HÀNG', 'CUSTOMER PROFILE')}</span>
-            <h2 id={titleId}>{t('Chỉnh sửa thông tin khách hàng', 'Edit customer details')}</h2>
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t('Đóng chỉnh sửa khách hàng', 'Close customer editor')}
-            disabled={saving}
-            onClick={onClose}
-          >
-            <X size={19} />
-          </button>
-        </div>
-        <form onSubmit={submit}>
-          <div className="modal-body">
-            {showSuggestions && (
-              <div className="customer-extraction-suggestions">
-                <p>
-                  {t(
-                    'Thông tin được trích từ tin nhắn khách gần đây trên thiết bị này. Kiểm tra trước khi lưu.',
-                    'Details were extracted locally from recent customer messages. Review before saving.',
-                  )}
-                </p>
-                {suggestionRows.some(({ value }) => value) ? (
-                  <ul>
-                    {suggestionRows.map(
-                      ({ key, label: fieldLabel, value }) =>
-                        value && (
-                          <li key={key}>
-                            <span>
-                              <strong>{fieldLabel}</strong>
-                              {value}
-                            </span>
-                            <button
-                              type="button"
-                              className="customer-suggestion-use"
-                              onClick={() => update(key, value)}
-                            >
-                              {t('Dùng', 'Use')}
-                            </button>
-                          </li>
-                        ),
-                    )}
-                  </ul>
-                ) : (
-                  <span>
-                    {t(
-                      'Chưa tìm thấy thông tin có cấu trúc. Bạn có thể nhập thủ công bên dưới.',
-                      'No structured details found. You can enter them manually below.',
-                    )}
-                  </span>
-                )}
-              </div>
-            )}
-            <div className="form-grid">
-              <label className="field">
-                {t('Họ và tên', 'Full name')}
-                <input
-                  required
-                  maxLength={100}
-                  value={draft.name}
-                  onChange={(event) => update('name', event.target.value)}
-                  autoComplete="name"
-                />
-              </label>
-              <label className="field">
-                {t('Số điện thoại', 'Phone')}
-                <input
-                  type="tel"
-                  maxLength={20}
-                  value={draft.phone}
-                  onChange={(event) => update('phone', event.target.value)}
-                  autoComplete="tel"
-                />
-              </label>
-              <label className="field">
-                {t('Email', 'Email')}
-                <input
-                  type="email"
-                  maxLength={160}
-                  value={draft.email}
-                  onChange={(event) => update('email', event.target.value)}
-                  autoComplete="email"
-                />
-              </label>
-              <label className="field">
-                {t('Công ty', 'Company')}
-                <input
-                  maxLength={100}
-                  value={draft.company}
-                  onChange={(event) => update('company', event.target.value)}
-                  autoComplete="organization"
-                />
-              </label>
-              <label className="field">
-                {t('Hạng thành viên', 'Membership')}
-                <select
-                  value={draft.membership}
-                  onChange={(event) => update('membership', event.target.value)}
-                >
-                  {['Standard', 'Silver', 'Gold', 'Platinum'].map((value) => (
-                    <option key={value} value={value}>
-                      {label(value)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                {t('Địa chỉ', 'Location')}
-                <input
-                  maxLength={150}
-                  value={draft.location}
-                  onChange={(event) => update('location', event.target.value)}
-                  autoComplete="address-level2"
-                />
-              </label>
-            </div>
-            {error && (
-              <p className="field-error" role="alert">
-                {t(error.vi, error.en)}
-              </p>
-            )}
-          </div>
-          <div className="modal-actions">
-            <button
-              type="button"
-              className="button button-secondary"
-              disabled={saving}
-              onClick={onClose}
-            >
-              {t('Hủy', 'Cancel')}
-            </button>
-            <button type="submit" className="button button-primary" disabled={busy || saving}>
-              {saving ? t('Đang lưu…', 'Saving…') : t('Lưu thay đổi', 'Save changes')}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>,
-    document.body,
-  )
-}
-
 export default function CustomerDetails({
   customer,
   newCustomerWindowDays,
@@ -365,7 +72,9 @@ export default function CustomerDetails({
     [conversation.messages],
   )
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(Date.now()), 60_000)
+    const interval = window.setInterval(() => {
+      if (!document.hidden) setNow(Date.now())
+    }, 60_000)
     return () => window.clearInterval(interval)
   }, [])
   const update = async (patch: ConversationPatch) => {
@@ -412,8 +121,8 @@ export default function CustomerDetails({
     return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
   })()
   return (
-    <aside className="customer-details" aria-label={t('Thông tin khách hàng', 'Customer details')}>
-      <div className="panel-heading">
+    <aside className={CD.aside} aria-label={t('Thông tin khách hàng', 'Customer details')}>
+      <div className={CD.panelHeading}>
         <h2>{t('Thông tin khách hàng', 'Customer details')}</h2>
         <button
           className="icon-button"
@@ -424,14 +133,14 @@ export default function CustomerDetails({
           <X size={17} />
         </button>
       </div>
-      <div className="details-scroll">
-        <section className="details-section">
-          <h3 className="section-heading">{t('Hội thoại', 'Conversation')}</h3>
-          <div className="detail-row">
+      <div className={CD.scroll}>
+        <section className={CD.section}>
+          <h3 className={CD.sectionHeading}>{t('Hội thoại', 'Conversation')}</h3>
+          <div className={CD.detailRow}>
             <span>{t('Loại', 'Type')}</span>
             <span>{t('Hỗ trợ khách hàng', 'Customer support')}</span>
           </div>
-          <div className="detail-row">
+          <div className={CD.detailRow}>
             <label htmlFor="detail-status">{t('Trạng thái', 'Status')}</label>
             {canManageConversation ? (
               <select
@@ -454,7 +163,7 @@ export default function CustomerDetails({
               </span>
             )}
           </div>
-          <div className="detail-row">
+          <div className={CD.detailRow}>
             <label htmlFor="detail-priority">{t('Ưu tiên', 'Priority')}</label>
             {canManageConversation ? (
               <select
@@ -477,11 +186,12 @@ export default function CustomerDetails({
               </span>
             )}
           </div>
-          <div className="detail-row due-date-row">
+          <div className={CD.detailRow}>
             <label htmlFor="detail-due">{t('Hạn xử lý', 'Due date')}</label>
             {canManageConversation ? (
               <input
                 id="detail-due"
+                className={CD.dueDateInput}
                 aria-label={t('Hạn xử lý hội thoại', 'Conversation due date')}
                 type="datetime-local"
                 value={localDate}
@@ -496,10 +206,10 @@ export default function CustomerDetails({
             )}
           </div>
           {conversation.sourceUrl && /^https?:\/\//.test(conversation.sourceUrl) && (
-            <div className="detail-row">
+            <div className={CD.detailRow}>
               <span>{t('Nguồn', 'Source')}</span>
               <a
-                className="source-link"
+                className={CD.sourceLink}
                 href={conversation.sourceUrl}
                 target="_blank"
                 rel="noreferrer"
@@ -509,10 +219,10 @@ export default function CustomerDetails({
             </div>
           )}
           <div
-            className={`sla-card${done ? ' sla-resolved' : remaining < 0 ? ' sla-overdue' : ''}`}
+            className={CD.slaCard(done ? 'resolved' : remaining < 0 ? 'overdue' : 'ok')}
             title={`${t('Hạn chót', 'Deadline')}: ${dateLabel(conversation.dueAt, locale)}`}
           >
-            <div className="sla-header">
+            <div className={CD.slaHeader(!done && remaining < 0)}>
               <ShieldCheck size={15} />
               <strong>
                 {done
@@ -528,7 +238,7 @@ export default function CustomerDetails({
                       : t(`Còn ${durationLabel}`, `${durationLabel} remaining`)}
                 </span>
               </strong>
-              <span className="sla-indicator" />
+              <span className={CD.slaIndicator(!done && remaining < 0)} />
             </div>
             {mode === 'demo' && (
               <small>
@@ -540,135 +250,31 @@ export default function CustomerDetails({
             )}
           </div>
         </section>
-        <section className="details-section">
-          <div className="section-heading">
-            <h3>{t('Hồ sơ khách hàng', 'Customer profile')}</h3>
-            {canEditCustomer && (
-              <button
-                className="icon-button"
-                aria-label={t('Chỉnh sửa hồ sơ khách hàng', 'Edit customer profile')}
-                title={t('Chỉnh sửa hồ sơ khách hàng', 'Edit customer profile')}
-                onClick={() => {
-                  setExtracting(false)
-                  setEditing(true)
-                }}
-              >
-                <Pencil size={14} />
-              </button>
-            )}
-          </div>
-          <div className="customer-profile-overview">
-            <div className="customer-profile">
-              <div className="customer-avatar" style={{ backgroundColor: customer.avatarColor }}>
-                {initials(customer.name)}
-              </div>
-              <div>
-                <strong>{customer.name}</strong>
-                <span className="customer-id" title={customer.id}>
-                  {customer.id.length > 20 ? `#...${customer.id.slice(-8)}` : customer.id}
-                </span>
-                <span
-                  className={`membership-badge membership-${customer.membership.toLowerCase()}`}
-                >
-                  ✦{' '}
-                  {t(
-                    `Thành viên ${label(customer.membership)}`,
-                    `${label(customer.membership)} member`,
-                  )}
-                </span>
-              </div>
-            </div>
-            <div className="customer-profile-classification">
-              <CustomerClassificationBadges
-                firstInboundAt={customer.firstInboundAt}
-                potentialStatus={customer.potentialStatus}
-                windowDays={newCustomerWindowDays}
-                showPotential={false}
-                showElapsed
-              />
-            </div>
-            {canRatePotential && (
-              <div className="customer-rating">
-                <span className="customer-rating-label">
-                  {t('Đánh giá khách hàng', 'Customer rating')}
-                </span>
-                <CustomerPotentialControl
-                  value={customer.potentialStatus}
-                  disabled={busy}
-                  onChange={onUpdateCustomerPotential}
-                />
-              </div>
-            )}
-          </div>
-          {(canCreateOrder || canEditCustomer) && (
-            <div className="customer-quick-actions">
-              {canCreateOrder && (
-                <button type="button" className="button button-primary" onClick={onOpenSales}>
-                  <ShoppingBag size={15} />
-                  {t('Tạo đơn nhanh', 'Create order')}
-                </button>
-              )}
-              {canEditCustomer && (
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  onClick={() => {
-                    setExtracting(true)
-                    setEditing(true)
-                  }}
-                >
-                  <Sparkles size={15} />
-                  {t('Tổng hợp từ chat', 'Extract from chat')}
-                </button>
-              )}
-            </div>
-          )}
-          <dl className="info-list customer-contact-list">
-            <div className="info-row">
-              <dt>
-                <Phone size={14} /> {t('Điện thoại', 'Phone')}
-              </dt>
-              <dd>
-                {customer.phone ? (
-                  <a href={`tel:${customer.phone.replace(/[^+\d]/g, '')}`}>{customer.phone}</a>
-                ) : (
-                  '—'
-                )}
-              </dd>
-            </div>
-            <div className="info-row">
-              <dt>
-                <Mail size={14} /> {t('Email', 'Email')}
-              </dt>
-              <dd>
-                {customer.email ? <a href={`mailto:${customer.email}`}>{customer.email}</a> : '—'}
-              </dd>
-            </div>
-            <div className="info-row">
-              <dt>
-                <Building2 size={14} /> {t('Công ty', 'Company')}
-              </dt>
-              <dd>{customer.company || '—'}</dd>
-            </div>
-            <div className="info-row">
-              <dt>
-                <MapPin size={14} /> {t('Địa chỉ', 'Location')}
-              </dt>
-              <dd>{customer.location || '—'}</dd>
-            </div>
-          </dl>
-        </section>
-        <section className="details-section">
-          <h3 className="section-heading">
+        <CustomerProfileSection
+          customer={customer}
+          newCustomerWindowDays={newCustomerWindowDays}
+          onUpdateCustomerPotential={onUpdateCustomerPotential}
+          onOpenSales={onOpenSales}
+          busy={busy}
+          canEditCustomer={canEditCustomer}
+          canRatePotential={canRatePotential}
+          canCreateOrder={canCreateOrder}
+          onEdit={(extract) => {
+            setExtracting(extract)
+            setEditing(true)
+          }}
+        />
+        <section className={CD.section}>
+          <h3 className={CD.sectionHeading}>
             {t('Nhãn', 'Tags')} <span>{conversation.tags.length}</span>
           </h3>
-          <div className="tag-list">
+          <div className={CD.tagList}>
             {conversation.tags.map((value) => (
-              <span className="tag" key={value}>
+              <span className={CD.tag} key={value}>
                 {value}
                 {canManageConversation && (
                   <button
-                    className="tag-remove"
+                    className={CD.tagRemove}
                     aria-label={t(`Xóa nhãn ${value}`, `Remove tag ${value}`)}
                     disabled={busy}
                     onClick={() =>
@@ -681,13 +287,13 @@ export default function CustomerDetails({
               </span>
             ))}
             {conversation.tags.length === 0 && (
-              <span className="muted">{t('Chưa có nhãn', 'No tags yet')}</span>
+              <span className={CD.muted}>{t('Chưa có nhãn', 'No tags yet')}</span>
             )}
           </div>
           {canManageConversation && (
-            <form className="tag-form" onSubmit={addTag}>
+            <form className={CD.tagForm} onSubmit={addTag}>
               <input
-                className="tag-input"
+                className={CD.tagInput}
                 aria-label={t('Nhãn mới', 'New tag')}
                 placeholder={t('Thêm nhãn…', 'Add a tag…')}
                 value={tag}
@@ -706,9 +312,9 @@ export default function CustomerDetails({
             </form>
           )}
         </section>
-        <section className="details-section">
+        <section className={CD.section}>
           <button
-            className="section-heading history-toggle"
+            className={CD.historyToggle}
             aria-expanded={historyOpen}
             onClick={() => setHistoryOpen(!historyOpen)}
           >
@@ -718,12 +324,12 @@ export default function CustomerDetails({
             {historyOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
           {historyOpen && (
-            <ol className="interaction-list">
+            <ol className={CD.interactionList}>
               {conversation.messages
                 .slice(-5)
                 .reverse()
                 .map((message) => (
-                  <li className="interaction-event" key={message.id}>
+                  <li className={CD.interactionEvent} key={message.id}>
                     <Clock3 size={12} />
                     <div>
                       <strong>

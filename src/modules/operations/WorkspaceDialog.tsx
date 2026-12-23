@@ -4,6 +4,7 @@ import { APP_MODE } from '../../services/inboxService'
 import { Modal } from '../../components/shared'
 import IntegrationSettingsPanel from '../../components/IntegrationSettingsPanel'
 import { useOperations } from '../../lib/operationsContext'
+import { OPS } from '../../components/operationsClasses'
 
 export function WorkspaceDialog({ name, onClose }: { name: string; onClose: () => void }) {
   const { t, label } = useI18n()
@@ -30,6 +31,7 @@ export function WorkspaceDialog({ name, onClose }: { name: string; onClose: () =
             : `${label(name)} · Ommi-X`
       }
       wide={name === 'Settings'}
+      className={name === 'Settings' ? 'flex! flex-col! [&>.modal-body]:overflow-y-auto' : ''}
       onClose={() => {
         if (!busy) onClose()
       }}
@@ -43,7 +45,7 @@ export function WorkspaceDialog({ name, onClose }: { name: string; onClose: () =
                 'Start with a customer profile, create an order, confirm and pack it, then create a shipment. Support requests can be linked to customers, orders and conversations.',
               )}
             </p>
-            <p className="ops-form-hint">
+            <p className={OPS.formHint}>
               {t(
                 'Mọi kênh và hãng vận chuyển trong chế độ Demo đều là mô phỏng; dữ liệu chỉ lưu trong trình duyệt.',
                 'All Demo channels and carriers are simulated; data is saved only in your browser.',
@@ -54,7 +56,7 @@ export function WorkspaceDialog({ name, onClose }: { name: string; onClose: () =
           <>
             <IntegrationSettingsPanel />
             {APP_MODE === 'demo' && (
-              <div className="ops-form-section">
+              <div className={OPS.formSection}>
                 {confirming ? (
                   <>
                     <p>
@@ -63,7 +65,7 @@ export function WorkspaceDialog({ name, onClose }: { name: string; onClose: () =
                         'Reset orders, stock, shipments, tickets and care profiles to seed data? Contact records and conversations will be preserved.',
                       )}
                     </p>
-                    <div className="ops-record-actions">
+                    <div className={OPS.recordActions}>
                       <button
                         className="button button-secondary"
                         disabled={busy}
@@ -96,7 +98,7 @@ export function WorkspaceDialog({ name, onClose }: { name: string; onClose: () =
             )}
           </p>
         )}
-        <div className="ops-record-actions">
+        <div className={`${OPS.recordActions} justify-end`}>
           <button className="button button-primary" disabled={busy} onClick={onClose}>
             {t('Đóng', 'Close')}
           </button>

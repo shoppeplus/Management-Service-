@@ -9,9 +9,9 @@ import { useOperations } from '../../lib/operationsContext'
 import { operationsErrorMessage } from '../operations/service'
 import { SalesReport } from '../../components/AdminReports'
 import AccountingLedger from './AccountingLedger'
-import '../../components/shared-panels.css'
-import '../../components/panels/admin.css'
-import './reports.css'
+import { DASH } from '../../components/dashboardShellClasses'
+import { RPT } from './classes'
+import { OPS } from '../../components/operationsClasses'
 
 export default function ReportsPage() {
   const { inbox, data, refresh, busy } = useOperations()
@@ -68,7 +68,7 @@ export default function ReportsPage() {
 
   return (
     <main
-      className="dashboard-page reports-page"
+      className={RPT.page}
       aria-label={t(
         section === 'sales' ? 'Báo cáo doanh thu' : 'Sổ kế toán',
         section === 'sales' ? 'Revenue reports' : 'Accounting ledger',
@@ -76,9 +76,9 @@ export default function ReportsPage() {
     >
       {section === 'sales' && (
         <>
-          <header className="dashboard-heading">
+          <header className={DASH.heading}>
             <div>
-              <span className="dashboard-eyebrow">
+              <span className={DASH.eyebrow}>
                 <span />
                 {t('BÁO CÁO BÁN HÀNG', 'SALES REPORTING')}
               </span>
@@ -90,10 +90,10 @@ export default function ReportsPage() {
                 )}
               </p>
             </div>
-            <div className="dashboard-heading-actions">
+            <div className={DASH.headingActions}>
               <button
                 type="button"
-                className="dashboard-refresh"
+                className={DASH.refresh}
                 disabled={refreshing || busy}
                 onClick={() => void reload()}
               >
@@ -105,9 +105,9 @@ export default function ReportsPage() {
             </div>
           </header>
 
-          <div className="dashboard-filter-bar reports-filter-bar">
+          <div className={RPT.filterBar}>
             <div
-              className="dashboard-period-filter"
+              className={DASH.periodFilter}
               role="group"
               aria-label={t('Khoảng thời gian báo cáo', 'Report period')}
             >
@@ -122,12 +122,12 @@ export default function ReportsPage() {
                 </button>
               ))}
             </div>
-            <span className="reports-date-range">
+            <span className={RPT.dateRange}>
               {displayDate(overview.period.start)} – {displayDate(overview.period.end)}
             </span>
-            <span className="dashboard-updated">
+            <span className={`${DASH.updated} max-[700px]:!ml-0`}>
               <Clock3 size={13} />
-              {t('Cập nhật', 'Updated')}{' '}
+              <span>{t('Cập nhật', 'Updated')}</span>
               <time dateTime={updatedAt.toISOString()}>
                 {updatedAt.toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
                   hour: '2-digit',
@@ -138,7 +138,7 @@ export default function ReportsPage() {
           </div>
 
           {refreshError && (
-            <div className="dashboard-refresh-error" role="alert">
+            <div className={DASH.refreshError} role="alert">
               <AlertTriangle size={18} />
               <div>
                 <strong>{t('Chưa cập nhật được số liệu', 'Unable to refresh data')}</strong>
@@ -150,7 +150,7 @@ export default function ReportsPage() {
       )}
 
       <div
-        className="reports-section-switch"
+        className={RPT.sectionSwitch}
         role="tablist"
         aria-label={t('Loại báo cáo', 'Report type')}
       >
@@ -174,13 +174,13 @@ export default function ReportsPage() {
         )}
       </div>
 
-      <div className="reports-content">
+      <div className={RPT.content}>
         {section === 'sales' || !canReadAccounting ? (
           <SalesReport inbox={inbox} data={data} overview={overview} now={now} />
         ) : (
           <>
             {canOpenAccountingWorkspace && (
-              <div className="ops-inline-notice" style={{ marginBottom: '12px' }}>
+              <div className={OPS.inlineNotice} style={{ marginBottom: '12px' }}>
                 <span>
                   {t(
                     'Để duyệt đơn mua hàng (PO) và làm việc đầy đủ với sổ sách kế toán, hãy mở không gian Kế toán chuyên biệt.',

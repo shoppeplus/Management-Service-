@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangle } from 'lucide-react'
 import { Modal } from '../../../components/shared'
 import { useI18n } from '../../../i18n'
+import { createCatalogExportWorkbook } from '../../../lib/excelCatalogCodec'
 import {
   createWarehouseCsv,
   createWarehouseJson,
   createWarehouseWorkbook,
 } from '../../../lib/warehouseExportWriter'
+import type { CategoryBranch } from '../../../types/productCatalog'
 import type { InventorySnapshot } from '../types'
 import { ExportBuilderControls } from './ExportBuilderControls'
 import { ExportModalFooter, type ExportFileFormat } from './ExportModalFooter'
@@ -14,6 +15,7 @@ import { ExportPreviewPanel } from './ExportPreviewPanel'
 import { ExportQuickPresets } from './ExportQuickPresets'
 import {
   availableDatasets,
+  datasetLabels,
   exportColumns,
   orderedVisibleColumns,
   quickPresets,
@@ -23,16 +25,14 @@ import {
   type ExportDatasetKey,
   type ExportFilters,
 } from './exportSchema'
-import { createWorkbookInput, selectedRows } from './exportRowsBuilder'
+import { createCatalogExportRows, createWorkbookInput, selectedRows } from './exportRowsBuilder'
 import { queryWarehouseExport } from './exportService'
 import { useExportPreview } from './useExportPreview'
-import './inventory-export.css'
-import './inventory-export-columns.css'
-import './inventory-export-preview.css'
-import './inventory-export-footer.css'
+import { exportModalClass, exportScrollbarClass } from './classes'
 
 type Props = {
   data: InventorySnapshot
+  categories?: CategoryBranch[]
   initialFilters: Pick<ExportFilters, 'warehouseId' | 'category' | 'search' | 'fromDate' | 'toDate'>
   close: () => void
 }
@@ -48,12 +48,14 @@ const initialColumnMap = (available: ExportDatasetKey[], userId: string, cost: b
   ) as Partial<Record<ExportDatasetKey, string[]>>
 }
 
-export function InventoryExportModal({ data, initialFilters, close }: Props) {
+export function InventoryExportModal({
+  data,
+  categories: categoryTree = [],
+  initialFilters,
+  close,
+}: Props) {
   const { t } = useI18n()
-  const available = useMemo(
-    () => availableDatasets(data.permissions, data.actor.role),
-    [data.permissions, data.actor.role],
-  )
+  const available = useMemo(() => availableDatasets(data.permissions), [data.permissions])
   const snapshotCanViewCost =
     data.balances.some(
       (row) => typeof row.inventoryValue === 'number' || typeof row.averageCost === 'number',
@@ -61,7 +63,7 @@ export function InventoryExportModal({ data, initialFilters, close }: Props) {
   const [selected, setSelected] = useState<ExportDatasetKey[]>(() =>
     available.filter((key) => ['stock_balances', 'sku_catalog'].includes(key)),
   )
-  const [activePreset, setActivePreset] = useState('stock-summary')
+  const [importTemplateMode, setImportTemplateMode] = useState(false)
   const [filters, setFilters] = useState<ExportFilters>({
     warehouseId: initialFilters.warehouseId || undefined,
     category: initialFilters.category || undefined,
@@ -75,6 +77,16 @@ export function InventoryExportModal({ data, initialFilters, close }: Props) {
   const [columns, setColumns] = useState(() =>
     initialColumnMap(available, data.actor.userId, snapshotCanViewCost),
   )
+  const [activePreset, setActivePreset] = useState(() => {
+    const custom = selected.some((key) => {
+      const defaults = visibleColumns(key, snapshotCanViewCost)
+      return (
+        defaults.length !== columns[key]?.length ||
+        defaults.some((column, i) => column.key !== columns[key]?.[i])
+      )
+    })
+    return custom ? '' : 'stock-summary'
+  })
   const [activeSelection, setActiveDataset] = useState<ExportDatasetKey>(
     () => selected[0] ?? available[0] ?? 'stock_balances',
   )
@@ -103,7 +115,11 @@ export function InventoryExportModal({ data, initialFilters, close }: Props) {
     if (!preset) return
     const next = preset.datasets.filter((dataset) => available.includes(dataset))
     if (next.length !== preset.datasets.length) return
+    setNotice('')
+    setError('')
+    if (preset.importTemplate) setFormat('xlsx')
     setActivePreset(id)
+    setImportTemplateMode(Boolean(preset.importTemplate))
     setSelected(next)
     setActiveDataset(next[0])
     setFilters((current) => ({
@@ -114,10 +130,12 @@ export function InventoryExportModal({ data, initialFilters, close }: Props) {
     }))
     setColumns((current) => {
       const nextColumns = { ...current }
-      for (const dataset of next)
-        nextColumns[dataset] =
-          preset.columns?.[dataset] ??
-          visibleColumns(dataset, canViewCost).map((column) => column.key)
+      for (const dataset of next) {
+        const allowedKeys = visibleColumns(dataset, canViewCost).map((column) => column.key)
+        nextColumns[dataset] = preset.columns?.[dataset]
+          ? preset.columns[dataset].filter((key) => allowedKeys.includes(key))
+          : allowedKeys
+      }
       return nextColumns
     })
   }
@@ -131,16 +149,16 @@ export function InventoryExportModal({ data, initialFilters, close }: Props) {
     window.setTimeout(() => URL.revokeObjectURL(url), 0)
   }
 
+  const exportDatasets = format === 'xlsx' ? selected : [activeDataset]
+  const emptyDataset = exportDatasets.find(
+    (key) => !orderedVisibleColumns(key, columns[key], canViewCost).length,
+  )
   const exportFile = async () => {
-    if (selected.some((dataset) => !(columns[dataset]?.length ?? 0))) {
-      setError('Chọn ít nhất một cột cho mỗi bảng dữ liệu.')
-      return
-    }
+    if (emptyDataset || !preview || busy) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      const exportDatasets = format === 'xlsx' ? selected : [activeDataset]
       const result = await queryWarehouseExport({
         datasets: exportDatasets,
         filters,
@@ -160,9 +178,20 @@ export function InventoryExportModal({ data, initialFilters, close }: Props) {
             ]),
           )
       if (format === 'xlsx') {
-        const workbook = createWarehouseWorkbook(
-          createWorkbookInput(result, exportDatasets, safeColumns, filters),
-        )
+        const workbook =
+          importTemplateMode && exportDatasets.length === 1 && exportDatasets[0] === 'sku_catalog'
+            ? createCatalogExportWorkbook(
+                {
+                  warehouses: data.warehouses
+                    .filter((item) => Boolean(item.active))
+                    .map(({ code, name }) => ({ code, name })),
+                  categories: categoryTree,
+                },
+                createCatalogExportRows(result, allowCosts),
+              )
+            : createWarehouseWorkbook(
+                createWorkbookInput(result, exportDatasets, safeColumns, filters),
+              )
         download(
           new Blob([workbook], {
             type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -198,80 +227,117 @@ export function InventoryExportModal({ data, initialFilters, close }: Props) {
 
   return (
     <Modal
-      title={t('Xuất dữ liệu kho tùy chỉnh', 'Export warehouse data')}
+      title={t('Xuất dữ liệu kho', 'Export warehouse data')}
       wide
-      className="inv-export-modal"
+      className={exportModalClass}
       onClose={close}
     >
-      <div className="inv-export-shell">
-        <div className="inv-export-scroll">
-          <ExportQuickPresets
-            available={available}
-            activePreset={activePreset}
-            onSelect={applyPreset}
-          />
-
-          <ExportBuilderControls
-            available={available}
-            selected={selected}
-            onDatasetsChange={(next) => {
-              setActivePreset('')
-              setSelected(next)
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          className={`min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-5 pb-6 max-[560px]:p-[14px] ${exportScrollbarClass}`}
+        >
+          <fieldset
+            className="m-0 min-w-0 border-0 p-0"
+            disabled={busy}
+            onChange={() => {
+              setError('')
+              setNotice('')
             }}
-            activeDataset={activeDataset}
-            onActiveDatasetChange={setActiveDataset}
-            filters={filters}
-            onFiltersChange={(next) => {
-              setActivePreset('')
-              setFilters(next)
-            }}
-            warehouses={data.warehouses}
-            categories={categories}
-            canViewCost={canViewCost}
-            columns={columns}
-            onColumnsChange={(value) => {
-              setActivePreset('')
-              setColumns((current) => ({ ...current, [activeDataset]: value }))
-            }}
-          />
+          >
+            <ExportQuickPresets
+              available={available}
+              activePreset={activePreset}
+              onSelect={applyPreset}
+              warehouses={data.warehouses}
+              warehouseId={filters.warehouseId}
+              onWarehouseChange={(id) =>
+                setFilters((current) => ({ ...current, warehouseId: id || undefined }))
+              }
+              format={format}
+              onFormatChange={(next) => {
+                setFormat(next)
+                if (next !== 'xlsx' && importTemplateMode) {
+                  setActivePreset('')
+                  setImportTemplateMode(false)
+                }
+              }}
+            />
 
-          <ExportPreviewPanel
-            selected={selected}
-            activeDataset={activeDataset}
-            onActiveDatasetChange={setActiveDataset}
-            previewLoading={previewLoading}
-            previewError={previewError}
-            onRetry={() => setPreviewRetry((value) => value + 1)}
-            rows={previewRows}
-            totalRows={totalRows}
-            columns={activeColumns}
-            truncated={Boolean(preview?.datasets[activeDataset]?.truncated)}
-          />
+            <ExportBuilderControls
+              available={available}
+              selected={selected}
+              onDatasetsChange={(next) => {
+                setActivePreset('')
+                if (next.length !== 1 || next[0] !== 'sku_catalog') setImportTemplateMode(false)
+                setSelected(next)
+              }}
+              activeDataset={activeDataset}
+              onActiveDatasetChange={setActiveDataset}
+              filters={filters}
+              onFiltersChange={(next) => {
+                if (
+                  next.groupBySku !== filters.groupBySku ||
+                  next.stockState !== filters.stockState ||
+                  next.lowOrStale !== filters.lowOrStale
+                )
+                  setActivePreset('')
+                setFilters(next)
+              }}
+              categories={categories}
+              canViewCost={canViewCost}
+              columns={columns}
+              onSaveColumns={() => {
+                const saved = saveExportColumns(
+                  data.actor.userId,
+                  Object.fromEntries(Object.entries(columns).filter(([, keys]) => keys?.length)),
+                )
+                setError(
+                  saved
+                    ? ''
+                    : t(
+                        'Không thể lưu cột trong trình duyệt này.',
+                        'Unable to save columns in this browser.',
+                      ),
+                )
+                setNotice(saved ? t('Đã lưu cột yêu thích.', 'Preferred columns saved.') : '')
+              }}
+              onColumnsChange={(value) => {
+                setActivePreset('')
+                setImportTemplateMode(false)
+                setColumns((current) => ({ ...current, [activeDataset]: value }))
+              }}
+            />
 
-          {error && (
-            <div className="inv-export-error" role="alert">
-              <div className="inv-export-error-text">
-                <AlertTriangle size={16} aria-hidden="true" />
-                <strong>{error}</strong>
-              </div>
-            </div>
-          )}
+            <ExportPreviewPanel
+              selected={selected}
+              activeDataset={activeDataset}
+              onActiveDatasetChange={setActiveDataset}
+              previewLoading={previewLoading}
+              previewError={previewError}
+              onRetry={() => setPreviewRetry((value) => value + 1)}
+              rows={previewRows}
+              totalRows={totalRows}
+              columns={activeColumns}
+              truncated={Boolean(preview?.datasets[activeDataset]?.truncated)}
+            />
+          </fieldset>
         </div>
-
         <ExportModalFooter
           format={format}
-          onFormatChange={setFormat}
+          selectedCount={selected.length}
+          activeDataset={activeDataset}
           busy={busy}
-          canExport={Boolean(preview) && !previewError && selected.length > 0}
+          canExport={Boolean(preview) && !previewError && !emptyDataset && selected.length > 0}
           notice={notice}
-          onSaveColumns={() => {
-            const saved = saveExportColumns(data.actor.userId, columns)
-            setNotice(
-              saved
-                ? 'Đã lưu cấu hình cột yêu thích.'
-                : 'Không thể lưu cấu hình cột trong trình duyệt này.',
-            )
-          }}
+          error={
+            error ||
+            (emptyDataset
+              ? t(
+                  `Chọn ít nhất một cột cho bảng ${datasetLabels[emptyDataset]}.`,
+                  `Select a column for ${datasetLabels[emptyDataset]}.`,
+                )
+              : '')
+          }
           close={close}
           onExport={() => void exportFile()}
         />

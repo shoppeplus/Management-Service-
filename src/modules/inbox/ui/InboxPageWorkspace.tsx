@@ -19,6 +19,7 @@ import type {
 } from '../../../types/inbox'
 import type { InboxFilters } from '../../../lib/inbox'
 import { productCategoryTreeFromProducts } from '../../../lib/productCategories'
+import { INBOX_SHELL } from '../../../components/inboxListClasses'
 
 type Props = {
   adminNavigation: boolean
@@ -140,8 +141,8 @@ export function InboxPageWorkspace({
         {loading ? (
           <LoadingSkeleton showInboxNavigation={false} />
         ) : error || !data ? (
-          <div className="page-error">
-            <div className="empty-icon">
+          <div className={INBOX_SHELL.pageError}>
+            <div className={INBOX_SHELL.emptyIcon}>
               <CircleAlert size={30} />
             </div>
             <h2>{t('Không thể mở không gian làm việc', 'Unable to open workspace')}</h2>
@@ -162,7 +163,7 @@ export function InboxPageWorkspace({
             </div>
           </div>
         ) : (
-          <div className="inbox-layout">
+          <div className={INBOX_SHELL.layout(detailsOpen)}>
             <ConversationList
               data={data}
               conversations={conversations}
@@ -201,7 +202,7 @@ export function InboxPageWorkspace({
                 />
                 {detailsOpen && (
                   <>
-                    <div className="details-overlay" onClick={onCloseDetails} />
+                    <div className={INBOX_SHELL.detailsOverlay} onClick={onCloseDetails} />
                     <CustomerDetails
                       key={customer.id}
                       customer={customer}
@@ -232,21 +233,23 @@ export function InboxPageWorkspace({
                 )}
               </>
             ) : (
-              <main className="no-selection">
-                <div className="empty-icon">
+              <main className={INBOX_SHELL.noSelection}>
+                <div className={INBOX_SHELL.emptyIcon}>
                   <Inbox size={34} />
                 </div>
-                <h2>{t('Sẵn sàng hỗ trợ khách hàng', 'Your next great conversation')}</h2>
-                <p>
+                <h2 className={INBOX_SHELL.emptyHeading}>
+                  {t('Sẵn sàng hỗ trợ khách hàng', 'Your next great conversation')}
+                </h2>
+                <p className={INBOX_SHELL.emptyBody}>
                   {t(
                     'Chọn một hội thoại để bắt đầu hỗ trợ khách hàng.',
                     'Select a conversation to start helping your customers.',
                   )}
                 </p>
-                {selectedId && (
+                {conversations.length > 0 && (
                   <button
                     className="button button-secondary"
-                    onClick={() => onSelect(conversations[0]?.id || 'conv-001')}
+                    onClick={() => onSelect(conversations[0].id)}
                   >
                     {t('Mở hội thoại đầu tiên', 'Open first conversation')}
                   </button>

@@ -31,3 +31,11 @@ export const MODULE_ROUTES: Record<string, string> = {
   'Team & Jobs': '/team-jobs',
   'Leader Plans': '/leader-plans',
 }
+
+export function resolveOperation(pathname: string) {
+  const path = pathname.toLowerCase().replace(/\/+$/, '')
+  return OPERATIONS_MODULES.find(
+    ({ path: base }) =>
+      path === base || (['/admin', '/inventory'].includes(base) && path.startsWith(base + '/')),
+  )
+}

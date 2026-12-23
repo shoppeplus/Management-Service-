@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { webcrypto } from 'node:crypto'
-import { createInventoryService } from './service'
+import { createInventoryService, workspaceService } from './service'
 
 const snapshot = () => ({
   tenant: { id: 'tenant-a', name: 'A', config: {} },
@@ -35,6 +35,33 @@ beforeEach(() => {
 })
 
 describe('Inventory API adapter', () => {
+  it('keeps the retry key across workspace pages and rejects stale responses', async () => {
+    const data = { ...snapshot(), workspace: { view: 'orders', page: 1, pages: 2, total: 21 } }
+    const fetcher = vi.fn().mockImplementation(() => Promise.resolve(Response.json(data)))
+    vi.stubGlobal('fetch', fetcher)
+    const scope = await workspaceService.load({ query: 'view=orders' })
+    const confirm = (page: number) =>
+      workspaceService.command(
+        'salesOrder.confirm',
+        { id: 'a' },
+        { scope, query: 'view=orders&page=' + page },
+      )
+    fetcher.mockRejectedValueOnce(new Error('Network'))
+    await expect(confirm(1)).rejects.toMatchObject({ code: 'CONNECTION_ERROR' })
+    await confirm(2)
+    await confirm(2)
+    const key = (i: number) => fetcher.mock.calls[i][1].headers['Idempotency-Key']
+    expect(key(1)).toBeTruthy()
+    expect(key(2)).toEqual(key(1))
+    expect(key(3)).not.toEqual(key(2))
+    await expect(workspaceService.load({ query: 'view=stock' })).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE',
+    })
+    fetcher.mockResolvedValueOnce(
+      Response.json({ ...data, tenant: { ...data.tenant, id: 'other' } }),
+    )
+    await expect(confirm(1)).rejects.toMatchObject({ code: 'SESSION_CHANGED' })
+  })
   it('uses the account API and validates employee records instead of requiring an access token', async () => {
     const fetcher = vi
       .fn()

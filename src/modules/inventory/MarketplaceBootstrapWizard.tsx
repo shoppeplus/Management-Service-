@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Modal } from '../../components/shared'
+import { INV } from '../../components/inventoryShellClasses'
 import { useI18n } from '../../i18n'
 import type { CategoryBranch } from '../../types/productCatalog'
 import type { Warehouse } from '../../types/inventory'
@@ -117,11 +118,11 @@ export function MarketplaceBootstrapWizard({
       title={t('Dựng kho ban đầu từ TikTok Shop', 'Bootstrap warehouse from TikTok Shop')}
       onClose={close}
       wide
-      className="marketplace-bootstrap-modal"
+      className="!w-[min(52rem,calc(100vw-2rem))] !max-h-[min(48rem,calc(100dvh-2rem))] overflow-auto border border-[#e2def1] !rounded-2xl shadow-[0_24px_70px_#211a3833] max-[560px]:!w-[calc(100vw-1rem)] max-[560px]:!max-h-[calc(100dvh-1rem)] [&>.modal-header]:px-[1.35rem] [&>.modal-header]:py-[1.1rem] [&>.modal-header]:border-b-[#ece9f4] [&>.modal-header]:bg-[linear-gradient(110deg,#faf9ff,#fff_72%)] max-[560px]:[&>.modal-header]:px-4 max-[560px]:[&>.modal-header]:py-[0.9rem] [&>.modal-header_h2]:text-[1.05rem] [&>.modal-header_h2]:text-[#342d4c]"
     >
-      <div className="catalog-import-step marketplace-bootstrap-content">
+      <div className="catalog-import-step gap-4 px-[1.35rem] pt-5 pb-[1.4rem] max-[560px]:gap-[0.85rem] max-[560px]:p-4 [&>label]:gap-2 [&>label]:text-[0.9rem] [&>label]:leading-[1.4] [&>.button]:justify-self-end [&>.button]:min-w-[12rem] [&>.button]:min-h-[2.75rem] max-[560px]:[&>.button]:w-full [&_.inv-table-scroll]:max-h-[min(55vh,30rem)]">
         {error && (
-          <p className="inv-error" role="alert">
+          <p className={INV.error} role="alert">
             {error}
           </p>
         )}
@@ -179,8 +180,8 @@ export function MarketplaceBootstrapWizard({
                 `${drafts.length} SKUs proposed. Confirm cost and categories before submitting for review.`,
               )}
             </p>
-            <div className="inv-table-scroll">
-              <table className="inv-table">
+            <div className={`inv-table-scroll ${INV.tableScroll}`}>
+              <table className={INV.table}>
                 <thead>
                   <tr>
                     <th>SKU</th>

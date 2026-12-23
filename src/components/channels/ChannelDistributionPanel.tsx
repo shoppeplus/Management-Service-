@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useI18n } from '../../i18n'
 import type {
   AdminDistributionChannel,
@@ -23,7 +23,7 @@ import LeadChannelCards from './LeadChannelCards'
 import type { ChannelDraft } from './channelDistributionTypes'
 import { useChannelDistribution } from './useChannelDistribution'
 import type { DistributionApi } from './useChannelDistribution'
-import './channel-distribution.css'
+import { CH } from './classes'
 
 interface Props {
   mode: 'demo' | 'live'
@@ -63,6 +63,7 @@ export default function ChannelDistributionPanel({
     updateAdminSettings,
     distribute,
     bulkAssign,
+    retryFailed,
   } = distribution
   const [search, setSearch] = useState('')
   const [platform, setPlatform] = useState<PlatformFilter>('all')
@@ -72,6 +73,21 @@ export default function ChannelDistributionPanel({
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+
+  // Reset before the new rows become interactive. A passive effect can erase the first click.
+  const scope = { snapshot, search, platform, assignment, owner, view }
+  const [previousScope, setPreviousScope] = useState(scope)
+  const filtersChanged =
+    previousScope.search !== search ||
+    previousScope.platform !== platform ||
+    previousScope.assignment !== assignment ||
+    previousScope.owner !== owner ||
+    previousScope.view !== view
+  if (filtersChanged || previousScope.snapshot !== snapshot) {
+    setPreviousScope(scope)
+    setSelectedIds([])
+    if (filtersChanged) setPage(1)
+  }
 
   const people = useMemo(() => {
     if (!snapshot) return []
@@ -102,15 +118,6 @@ export default function ChannelDistributionPanel({
       )
     })
   }, [snapshot, search, platform, assignment, owner, channelDrafts, saleDrafts])
-
-  useEffect(() => {
-    setPage(1)
-    setSelectedIds([])
-  }, [search, platform, assignment, owner, view])
-
-  useEffect(() => {
-    setSelectedIds([])
-  }, [snapshot])
 
   const pageCount = Math.max(1, Math.ceil(filteredConnections.length / pageSize))
   const visibleConnections = filteredConnections.slice((page - 1) * pageSize, page * pageSize)
@@ -156,21 +163,26 @@ export default function ChannelDistributionPanel({
   if (mode !== 'live') return null
 
   return (
-    <section
-      className="channel-distribution-panel"
-      aria-label={t('Quản lý kênh', 'Channel management')}
-    >
+    <section className={CH.panel} aria-label={t('Quản lý kênh', 'Channel management')}>
       {snapshot && <ChannelDistributionSummary snapshot={snapshot} />}
       {error && (
-        <div className="channel-distribution-error" role="alert">
+        <div className={CH.errorBanner} role="alert">
           <span>{error}</span>
-          <button type="button" onClick={() => void loadSnapshot()}>
-            {t('Thử lại', 'Retry')}
+          <button
+            type="button"
+            disabled={!!busy || loading}
+            onClick={() => void (retryFailed ?? loadSnapshot)()}
+          >
+            {retryFailed
+              ? t('Thử lại các kênh lỗi', 'Retry failed channels')
+              : snapshot
+                ? t('Tải lại danh sách', 'Reload channels')
+                : t('Thử lại', 'Retry')}
           </button>
         </div>
       )}
       {notice && (
-        <p className="channel-distribution-notice" role="status">
+        <p className={CH.notice} role="status">
           {notice}
         </p>
       )}
@@ -193,7 +205,9 @@ export default function ChannelDistributionPanel({
           />
           {snapshot.role === 'admin' && (
             <BulkAssignmentBar
+              key={JSON.stringify(selectedIds)}
               selectedCount={selectedIds.length}
+              connections={snapshot.connections.filter((row) => selectedIds.includes(row.id))}
               categories={snapshot.categories}
               leads={snapshot.leaders}
               busy={busy === 'bulk'}
@@ -205,7 +219,7 @@ export default function ChannelDistributionPanel({
             />
           )}
           {filteredConnections.length === 0 ? (
-            <div className="channel-empty-state">
+            <div className={CH.emptyState}>
               <h3>
                 {hasFilters
                   ? t('Không tìm thấy kênh phù hợp', 'No matching channels')
@@ -230,7 +244,7 @@ export default function ChannelDistributionPanel({
                       )}
               </p>
               {hasFilters && (
-                <button type="button" className="channel-text-button" onClick={resetFilters}>
+                <button type="button" className={CH.textBtn} onClick={resetFilters}>
                   {t('Xóa bộ lọc', 'Clear filters')}
                 </button>
               )}
@@ -273,13 +287,9 @@ export default function ChannelDistributionPanel({
         </>
       )}
       {loading && (
-        <div
-          className="channel-distribution-grid"
-          role="status"
-          aria-label={t('Đang tải kênh', 'Loading channels')}
-        >
+        <div className={CH.grid} role="status" aria-label={t('Đang tải kênh', 'Loading channels')}>
           {[1, 2, 3].map((item) => (
-            <div className="channel-skeleton-card" key={item}>
+            <div className={CH.skeletonCard} key={item}>
               <span />
               <span />
               <span />
@@ -288,9 +298,7 @@ export default function ChannelDistributionPanel({
         </div>
       )}
       {!loading && !snapshot && !error && (
-        <p className="channel-distribution-empty">
-          {t('Không có dữ liệu kênh.', 'No channel data available.')}
-        </p>
+        <p className={CH.tableEmpty}>{t('Không có dữ liệu kênh.', 'No channel data available.')}</p>
       )}
       {snapshot && connectionId && currentConnection && (
         <ChannelAssignmentDrawer

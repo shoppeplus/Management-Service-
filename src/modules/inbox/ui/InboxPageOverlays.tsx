@@ -1,31 +1,19 @@
 import { lazy, Suspense } from 'react'
-import {
-  Check,
-  CheckCircle2,
-  CircleAlert,
-  Command,
-  LoaderCircle,
-  MessageSquare,
-  RotateCcw,
-  X,
-  Zap,
-} from 'lucide-react'
+import { Check, Command, LoaderCircle, MessageSquare, RotateCcw, Zap } from 'lucide-react'
 import { Modal } from '../../../components/shared'
 import IntegrationSettingsPanel from '../../../components/IntegrationSettingsPanel'
 import { LoadingSkeleton } from '../../../components/LoadingSkeleton'
-import { useI18n, translateMessage } from '../../../i18n'
+import { useI18n } from '../../../i18n'
 import { canAccessModule } from '../../../lib/access'
 import type { Customer, Conversation, InboxData } from '../../../types/inbox'
 import type { Dispatch, SetStateAction } from 'react'
 import { useAppAccess } from '../../../lib/access'
+import { UI_DIALOG } from '../../../components/navigationClasses'
 
 const ChannelConnections = lazy(() => import('../../../components/ChannelConnections'))
 const QuotationBuilder = lazy(() => import('../../../components/QuotationBuilder'))
 
-type Toast = { id: number; text: string; kind: 'success' | 'error' }
 type Props = {
-  toasts: Toast[]
-  onDismissToast: (id: number) => void
   busy: boolean
   modal: string | null
   onSetModal: (modal: string | null) => void
@@ -40,8 +28,6 @@ type Props = {
 }
 
 export function InboxPageOverlays({
-  toasts,
-  onDismissToast,
   busy,
   modal,
   onSetModal,
@@ -54,31 +40,12 @@ export function InboxPageOverlays({
   onNotify,
   setData,
 }: Props) {
-  const { locale, t, label } = useI18n()
+  const { t, label } = useI18n()
   const access = useAppAccess()
   return (
     <>
-      <div className="toast-container" aria-live="polite" aria-atomic="false">
-        {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            className={`toast toast-${toast.kind}`}
-            role={toast.kind === 'error' ? 'alert' : 'status'}
-          >
-            {toast.kind === 'success' ? <CheckCircle2 size={18} /> : <CircleAlert size={18} />}
-            <span>{translateMessage(toast.text, locale)}</span>
-            <button
-              aria-label={t('Đóng thông báo', 'Dismiss notification')}
-              className="icon-button"
-              onClick={() => onDismissToast(toast.id)}
-            >
-              <X size={14} />
-            </button>
-          </div>
-        ))}
-      </div>
       {busy && (
-        <div className="saving-indicator">
+        <div className={UI_DIALOG.savingIndicator}>
           <LoaderCircle size={12} className="spin" /> {t('Đang lưu', 'Saving')}
         </div>
       )}
@@ -117,14 +84,18 @@ export function InboxPageOverlays({
                     : `${label(modal)} · Ommi-X`
             }
             wide={modal === 'Settings'}
-            className={modal === 'Settings' ? 'integration-settings-modal' : ''}
+            className={
+              modal === 'Settings'
+                ? 'flex! flex-col! [&_.modal-header]:px-5 [&_.modal-header]:py-3.5 [&>.modal-body]:overflow-y-auto [&>.modal-body]:px-[18px] [&>.modal-body]:py-4'
+                : ''
+            }
             onClose={() => {
               if (!busy) onSetModal(null)
             }}
           >
             {modal === 'help' ? (
-              <div className="help-content">
-                <div className="help-symbol">
+              <div className={UI_DIALOG.helpContent}>
+                <div className={UI_DIALOG.helpSymbol}>
                   <Zap size={26} />
                 </div>
                 <h3>{t('Mọi hội thoại. Một không gian.', 'Every conversation. One workspace.')}</h3>
@@ -134,14 +105,14 @@ export function InboxPageOverlays({
                     'Bring marketplace and social messages together. Open Message sources to connect or import samples, then create orders inside customer conversations.',
                   )}
                 </p>
-                <div className="help-item">
+                <div className={UI_DIALOG.helpItem}>
                   <Command size={16} />
                   <span>
                     <kbd>/</kbd> {t('Tìm kiếm hội thoại', 'Search conversations')} <br />
                     <kbd>Ctrl + Enter</kbd> {t('Gửi tin nhắn', 'Send message')}
                   </span>
                 </div>
-                <div className="mode-explanation">
+                <div className={UI_DIALOG.modeExplanation}>
                   <strong>
                     {mode === 'demo'
                       ? t('Bạn đang ở chế độ Demo', 'You are in Demo Mode')
@@ -200,8 +171,8 @@ export function InboxPageOverlays({
                 )}
               </div>
             ) : (
-              <div className="modal-body module-preview">
-                <div className="empty-icon">
+              <div className={UI_DIALOG.modulePreview}>
+                <div className={UI_DIALOG.emptyIcon}>
                   <MessageSquare size={28} />
                 </div>
                 <h3>

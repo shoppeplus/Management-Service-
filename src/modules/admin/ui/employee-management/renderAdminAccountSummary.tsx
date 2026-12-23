@@ -1,4 +1,6 @@
 import { Search } from 'lucide-react'
+import { ADM } from '../../../../components/adminReportClasses'
+import { INV } from '../../../../components/inventoryShellClasses'
 import { roles } from '../employeePermissions'
 import type { EmployeeManagementViewState } from './useEmployeeManagementModel'
 import { renderInvActions } from './renderInvActions'
@@ -20,10 +22,7 @@ export function renderAdminAccountSummary(model: EmployeeManagementViewState) {
   } = model
   return (
     <>
-      <div
-        className="admin-account-summary"
-        aria-label={t('Tổng quan tài khoản', 'Account summary')}
-      >
+      <div className={ADM.accountSummary} aria-label={t('Tổng quan tài khoản', 'Account summary')}>
         <article>
           <span>{t('Tổng tài khoản', 'Total accounts')}</span>
           <strong>{users.length}</strong>
@@ -45,12 +44,17 @@ export function renderAdminAccountSummary(model: EmployeeManagementViewState) {
           <small>{t('Tài khoản có quyền quản lý', 'Accounts with management roles')}</small>
         </article>
       </div>
-      <div className="admin-account-filters">
-        <label className="admin-account-search">
+      <div className={ADM.accountFilters}>
+        <label>
           <span>{t('Tìm nhân viên', 'Search employees')}</span>
-          <div>
-            <Search size={15} aria-hidden="true" />
+          <div className="relative">
+            <Search
+              size={15}
+              className="absolute top-[11px] left-[10px] text-[#9a97a6]"
+              aria-hidden="true"
+            />
             <input
+              className="!pl-8"
               aria-label={t('Tìm theo tên hoặc email', 'Search by name or email')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -86,8 +90,8 @@ export function renderAdminAccountSummary(model: EmployeeManagementViewState) {
           </select>
         </label>
       </div>
-      <div className="inv-table-scroll">
-        <table className="inv-table admin-account-table">
+      <div className={INV.tableScroll}>
+        <table className={ADM.accountTable}>
           <thead>
             <tr>
               <th scope="col">{t('Nhân viên & tài khoản', 'Employee & account')}</th>

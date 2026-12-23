@@ -7,6 +7,7 @@ import { money } from '../../../lib/operationDomain'
 import { operationsErrorMessage } from '../../../lib/operationErrors'
 import { useOperations } from '../../../lib/operationsContext'
 import type { CreateOrderInput } from '../../operations/types'
+import { OPS } from '../../../components/operationsClasses'
 
 type LineDraft = { key: number; productId: string; quantity: string }
 
@@ -124,9 +125,9 @@ export default function DemoOrderCreateModal({
         if (!disabled) onClose()
       }}
     >
-      <form className="ops-form" onSubmit={(event) => void submit(event)}>
+      <form className={OPS.form} onSubmit={(event) => void submit(event)}>
         <div className="modal-body">
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Khách hàng', 'Customer')}
             <select
               required
@@ -143,8 +144,8 @@ export default function DemoOrderCreateModal({
             </select>
           </label>
           {lines.map((line, index) => (
-            <section className="ops-form-section" key={line.key}>
-              <label className="ops-field">
+            <section className={OPS.formSection} key={line.key}>
+              <label className={OPS.field}>
                 {t(`Sản phẩm ${index + 1}`, `Product ${index + 1}`)}
                 <select
                   required
@@ -166,7 +167,7 @@ export default function DemoOrderCreateModal({
                   ))}
                 </select>
               </label>
-              <label className="ops-field">
+              <label className={OPS.field}>
                 {t(`Số lượng ${index + 1}`, `Quantity ${index + 1}`)}
                 <input
                   required
@@ -212,7 +213,7 @@ export default function DemoOrderCreateModal({
             <Plus size={14} />
             {t('Thêm sản phẩm', 'Add product')}
           </button>
-          <label className="ops-field">
+          <label className={`${OPS.field} mt-3.5`}>
             {t('Người nhận', 'Recipient')}
             <input
               required
@@ -221,7 +222,7 @@ export default function DemoOrderCreateModal({
               onChange={(event) => setRecipientName(event.target.value)}
             />
           </label>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('SĐT người nhận', 'Recipient phone')}
             <input
               required
@@ -230,7 +231,7 @@ export default function DemoOrderCreateModal({
               onChange={(event) => setRecipientPhone(event.target.value)}
             />
           </label>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Địa chỉ giao hàng', 'Shipping address')}
             <textarea
               required
@@ -239,8 +240,8 @@ export default function DemoOrderCreateModal({
               onChange={(event) => setShippingAddress(event.target.value)}
             />
           </label>
-          <div className="ops-form-grid">
-            <label className="ops-field">
+          <div className={`${OPS.fieldGrid} my-3.5`}>
+            <label className={OPS.fieldInGrid}>
               {t('Giảm giá (₫)', 'Discount (VND)')}
               <input
                 type="number"
@@ -251,7 +252,7 @@ export default function DemoOrderCreateModal({
                 onChange={(event) => setDiscount(event.target.value)}
               />
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               {t('Phí giao hàng (₫)', 'Shipping fee (VND)')}
               <input
                 type="number"
@@ -263,7 +264,7 @@ export default function DemoOrderCreateModal({
               />
             </label>
           </div>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Phương thức thanh toán', 'Payment method')}
             <select
               value={paymentMethod}
@@ -276,7 +277,7 @@ export default function DemoOrderCreateModal({
               <option value="bank_transfer">{t('Chuyển khoản', 'Bank transfer')}</option>
             </select>
           </label>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Ghi chú', 'Note')}
             <textarea
               value={note}
@@ -285,7 +286,7 @@ export default function DemoOrderCreateModal({
             />
           </label>
           {error && (
-            <p className="ops-form-error" role="alert">
+            <p className={OPS.formError} role="alert">
               {error}
             </p>
           )}

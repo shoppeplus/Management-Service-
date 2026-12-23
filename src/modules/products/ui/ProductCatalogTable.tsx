@@ -1,15 +1,22 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronRight, Package, PackageSearch, Pencil } from 'lucide-react'
 import type { CatalogProduct } from '../types'
-import { groupVariants, modeLabels } from '../domain'
+import { englishModeLabels, groupVariants, modeLabels, stockLevel } from '../domain'
 import { money } from '../../../lib/operationDomain'
 import { useI18n } from '../../../i18n'
+import { PC, PC_BADGE_MODES } from './classes'
 
 export function ProductPhoto({ product }: { product: CatalogProduct }) {
+  const [failedUrl, setFailedUrl] = useState('')
   return (
-    <span className="pc-photo">
-      {product.imageUrl ? (
-        <img src={product.imageUrl} alt={product.name} loading="lazy" />
+    <span className={PC.photo}>
+      {product.imageUrl && product.imageUrl !== failedUrl ? (
+        <img
+          src={product.imageUrl}
+          alt=""
+          loading="lazy"
+          onError={() => setFailedUrl(product.imageUrl ?? '')}
+        />
       ) : (
         <Package aria-hidden="true" size={20} />
       )}
@@ -33,24 +40,39 @@ export function ProductCatalogTable({
 }) {
   const { t, locale } = useI18n(),
     [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  function availableStock(p: CatalogProduct) {
+    const level = stockLevel(p)
+    const label = {
+      ready: t('Đủ hàng', 'In stock'),
+      low: t('Sắp hết', 'Low stock'),
+      out: t('Hết hàng', 'Out of stock'),
+    }[level]
+    return (
+      <span className="inline-flex items-center gap-2" data-level={level} title={label}>
+        <span aria-hidden="true" className="size-[7px] shrink-0 rounded-full bg-current" />
+        <span className={level === 'ready' ? 'sr-only' : 'text-[11px] font-medium'}>{label}</span>
+        {p.available.toLocaleString(locale)}
+      </span>
+    )
+  }
   const shops = products.some((p) => p.tiktokShops.length)
   const stocks = products.some((p) => marketplaceStocks[p.id]?.length)
   return (
     <div
-      className="pc-table-scroll"
+      className={PC.tableScroll}
       tabIndex={0}
       role="region"
       aria-label={t('Danh sách SKU', 'SKU list')}
     >
-      <table className="pc-table">
+      <table className={PC.table}>
         <thead>
           <tr>
             <th>{t('Sản phẩm / SKU', 'Product / SKU')}</th>
             <th>{t('Loại hình', 'Type')}</th>
-            <th className="pc-number">{t('Giá bán', 'Price')}</th>
-            {showCost && <th className="pc-number">{t('Giá vốn', 'Cost')}</th>}
-            <th className="pc-number">{t('Tồn bán được', 'Available')}</th>
-            <th className="pc-number">{t('Đang giữ đơn', 'Reserved')}</th>
+            <th className={PC.numberCell}>{t('Giá bán', 'Price')}</th>
+            {showCost && <th className={PC.numberCell}>{t('Giá vốn', 'Cost')}</th>}
+            <th className={PC.numberCell}>{t('Tồn bán được', 'Available')}</th>
+            <th className={PC.numberCell}>{t('Đang giữ đơn', 'Reserved')}</th>
             {shops && <th>TikTok Shop</th>}
             {stocks && <th>{t('Tồn sàn', 'Marketplace stock')}</th>}
             {onEdit && (
@@ -67,16 +89,16 @@ export function ProductCatalogTable({
             return (open ? variants : [first]).map((p, index) => (
               <tr key={p.id}>
                 <td>
-                  <div className="pc-identity">
+                  <div className={PC.identity}>
                     <ProductPhoto product={p} />
                     <div>
-                      <button className="pc-product-name" onClick={() => onOpen(p)}>
+                      <button className={PC.productName} onClick={() => onOpen(p)}>
                         {p.name}
                       </button>
                       <small>{p.sku}</small>
                       {variants.length > 1 && index === 0 && (
                         <button
-                          className="pc-variants"
+                          className={PC.variants}
                           onClick={() => setExpanded((prev) => ({ ...prev, [key]: !open }))}
                           aria-expanded={!!open}
                         >
@@ -87,40 +109,30 @@ export function ProductCatalogTable({
                     </div>
                   </div>
                 </td>
-                <td className="pc-mode">
-                  <span className={'pc-badge ' + p.fulfillmentMode}>
-                    {locale === 'vi'
-                      ? modeLabels[p.fulfillmentMode]
-                      : {
-                          stocked: 'Stocked',
-                          bundle: 'Bundle',
-                          preorder: 'Pre-order',
-                          gift: 'Gift',
-                        }[p.fulfillmentMode]}
+                <td className={PC.modeCell}>
+                  <span className={`${PC.badge} ${PC_BADGE_MODES[p.fulfillmentMode] ?? ''}`}>
+                    {(locale === 'vi' ? modeLabels : englishModeLabels)[p.fulfillmentMode]}
                   </span>
                 </td>
-                <td className="pc-number" data-label={t('Giá bán', 'Price')}>
+                <td className={PC.numberCell} data-label={t('Giá bán', 'Price')}>
                   {money(p.price ?? undefined, locale)}
                 </td>
                 {showCost && (
-                  <td className="pc-number" data-label={t('Giá vốn', 'Cost')}>
+                  <td className={PC.numberCell} data-label={t('Giá vốn', 'Cost')}>
                     {money(p.cost, locale)}
                   </td>
                 )}
-                <td
-                  data-label={t('Tồn bán được', 'Available')}
-                  className={'pc-number pc-count ' + (p.available <= p.reorderPoint ? 'low' : '')}
-                >
-                  {p.available}
+                <td data-label={t('Tồn bán được', 'Available')} className={PC.countCell}>
+                  {availableStock(p)}
                 </td>
-                <td className="pc-number" data-label={t('Đang giữ đơn', 'Reserved')}>
-                  {p.reserved}
+                <td className={PC.numberCell} data-label={t('Đang giữ đơn', 'Reserved')}>
+                  {p.reserved.toLocaleString(locale)}
                 </td>
                 {shops && (
-                  <td className="pc-market" data-label="TikTok Shop">
+                  <td className={PC.marketCell} data-label="TikTok Shop">
                     {p.tiktokShops.length
                       ? p.tiktokShops.map((s) => (
-                          <span className="pc-shop" key={s}>
+                          <span className={PC.shop} key={s}>
                             {s}
                           </span>
                         ))
@@ -128,10 +140,10 @@ export function ProductCatalogTable({
                   </td>
                 )}
                 {stocks && (
-                  <td className="pc-market" data-label={t('Tồn sàn', 'Marketplace stock')}>
+                  <td className={PC.marketCell} data-label={t('Tồn sàn', 'Marketplace stock')}>
                     {marketplaceStocks[p.id]?.length
                       ? marketplaceStocks[p.id].map((stock) => (
-                          <span className="pc-shop" key={stock}>
+                          <span className={PC.shop} key={stock}>
                             {stock}
                           </span>
                         ))
@@ -139,13 +151,14 @@ export function ProductCatalogTable({
                   </td>
                 )}
                 {onEdit && (
-                  <td className="pc-edit">
+                  <td className={PC.editCell}>
                     <button
-                      className="pc-icon"
+                      className={PC.editIcon}
+                      title={t('Sửa ', 'Edit ') + p.sku}
                       aria-label={t('Sửa ', 'Edit ') + p.sku}
                       onClick={() => onEdit(p)}
                     >
-                      <Pencil size={15} />
+                      <Pencil size={16} />
                     </button>
                   </td>
                 )}
@@ -156,19 +169,19 @@ export function ProductCatalogTable({
       </table>
       {!products.length && (
         <div
-          className="pc-empty-state"
+          className={PC.emptyState}
           role="status"
           aria-label={
             onReset ? t('Không có kết quả', 'No results') : t('Chưa có sản phẩm', 'No products')
           }
         >
-          <span className="pc-empty-icon" aria-hidden="true">
+          <span className={PC.emptyIcon} aria-hidden="true">
             <PackageSearch size={24} />
           </span>
           {onReset ? (
             <>
               <strong>{t('Không có sản phẩm phù hợp', 'No matching products')}</strong>
-              <button className="pc-secondary" onClick={onReset}>
+              <button className={PC.secondary} onClick={onReset}>
                 {t('Xóa bộ lọc', 'Clear filters')}
               </button>
             </>

@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { OperationsStateContext } from '../../lib/operationsContext'
+import { useContext, useState } from 'react'
 import { Modal } from '../../components/shared'
 import { dateTime } from '../../lib/operationDomain'
 import type { InventorySalesOrder } from '../../types/inventorySales'
 import type { useInventoryPageController } from './useInventoryPageController'
 import { Panel, Table } from './ui/InventoryPrimitives'
+import { INV } from '../../components/inventoryShellClasses'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 type Mode = 'fulfill' | 'return'
@@ -17,6 +20,8 @@ function serialList(value: string) {
 
 export function InventoryFulfillmentPanel({ controller }: { controller: Controller }) {
   const { data, t, locale, busy, loading, inventoryEnabled, run } = controller
+  const operations = useContext(OperationsStateContext)?.data
+  const linked = new Map(operations?.orders.map((order) => [order.id, order.status]))
   const [selected, setSelected] = useState<{ order: InventorySalesOrder; mode: Mode } | null>(null)
   const [reason, setReason] = useState('')
   const [quantities, setQuantities] = useState<Record<string, number>>({})
@@ -87,7 +92,7 @@ export function InventoryFulfillmentPanel({ controller }: { controller: Controll
 
   return (
     <Panel title={t('Đóng gói đơn bán & kiểm định hàng hoàn', 'Sales fulfillment & return QC')}>
-      <p className="inv-note inv-panel-note">
+      <p className={INV.panelNote}>
         {t(
           'Đơn Pre-order còn thiếu chỉ xuất được khi hàng đã về đủ. Hàng hoàn được phân loại riêng theo từng dòng trước khi đưa lại vào tồn bán.',
           'Pre-orders with shortages can ship when the remaining stock is available. Classify each returned line before restocking.',
@@ -118,7 +123,7 @@ export function InventoryFulfillmentPanel({ controller }: { controller: Controll
                 <div key={line.id}>
                   <strong>{line.name}</strong> · {line.quantity}
                   {line.shortageQuantity ? (
-                    <small className="inv-warning-text">
+                    <small className={INV.warningText}>
                       {t('Thiếu để đặt trước', 'Pre-order shortage')}: {line.shortageQuantity}
                     </small>
                   ) : null}
@@ -130,16 +135,25 @@ export function InventoryFulfillmentPanel({ controller }: { controller: Controll
             </td>
             <td>{dateTime(order.createdAt, locale)}</td>
             <td>
-              <div className="inv-actions">
-                {order.status === 'confirmed' && can('salesOrder.fulfill') && (
-                  <button
-                    className="button button-primary"
-                    disabled={busy || loading || !inventoryEnabled}
-                    onClick={() => open(order, 'fulfill')}
-                  >
-                    {t('Đóng gói / xuất kho', 'Pack & fulfill')}
-                  </button>
+              <div className={INV.actions}>
+                {order.status === 'confirmed' && linked.has(order.id) && can('orders.manage') && (
+                  <Link to={'/orders?search=' + encodeURIComponent(order.number)}>
+                    {t('Mở đơn để đóng gói giao hàng', 'Open order to pack for shipping')}
+                  </Link>
                 )}
+                {order.status === 'confirmed' &&
+                  linked.get(order.id) !== 'packing' &&
+                  can('salesOrder.fulfill') && (
+                    <button
+                      className="button button-primary"
+                      disabled={busy || loading || !inventoryEnabled}
+                      onClick={() => open(order, 'fulfill')}
+                    >
+                      {linked.has(order.id)
+                        ? t('Xuất kho trực tiếp', 'Fulfill directly')
+                        : t('Đóng gói / xuất kho', 'Pack & fulfill')}
+                    </button>
+                  )}
                 {['fulfilled', 'returned'].includes(order.status) &&
                   can('salesOrder.return') &&
                   order.lines.some((line) => line.returnableQuantity > 0) && (
@@ -166,7 +180,7 @@ export function InventoryFulfillmentPanel({ controller }: { controller: Controll
           wide
           onClose={() => setSelected(null)}
         >
-          <form className="inv-form" onSubmit={(event) => void submit(event)}>
+          <form className={INV.formPlain} onSubmit={(event) => void submit(event)}>
             {selected.mode === 'return' && (
               <label>
                 {t('Lý do hoàn hàng', 'Return reason')}
@@ -178,8 +192,8 @@ export function InventoryFulfillmentPanel({ controller }: { controller: Controll
                 />
               </label>
             )}
-            <div className="inv-table-scroll">
-              <table className="inv-table">
+            <div className={INV.tableScroll}>
+              <table className={INV.table}>
                 <thead>
                   <tr>
                     <th>{t('Sản phẩm', 'Product')}</th>
@@ -256,11 +270,11 @@ export function InventoryFulfillmentPanel({ controller }: { controller: Controll
               </table>
             </div>
             {formError && (
-              <p className="inv-error" role="alert">
+              <p className={INV.formError} role="alert">
                 {formError}
               </p>
             )}
-            <div className="inv-actions">
+            <div className={INV.formActions}>
               <button
                 type="button"
                 className="button button-secondary"

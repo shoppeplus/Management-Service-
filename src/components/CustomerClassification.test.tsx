@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CustomerClassificationBadges } from './CustomerClassification'
 
-afterEach(cleanup)
+afterEach(() => {
+  vi.useRealTimers()
+  cleanup()
+})
 
 describe('customer classification badges', () => {
   it('keeps unrated customers visually quiet and exposes first-inbound time on hover', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-15T00:00:00.000Z'))
     render(
       <CustomerClassificationBadges
         firstInboundAt="2026-12-07T03:05:00.000Z"

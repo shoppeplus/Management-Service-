@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useI18n } from '../../../../i18n'
 import { normalizeSearch } from '../../../../lib/operationDomain'
-import { InventoryApiError, inventoryService } from '../../../inventory/service'
-import type { InventorySnapshot } from '../../../inventory/types'
+import { InventoryApiError, workspaceService, type WorkspaceData } from '../../../inventory/service'
+
 import { useOperations } from '../../../../lib/operationsContext'
 import type { CreateOrderInput } from '../../../operations/types'
 import type { OperationsData } from '../../../operations/types'
@@ -21,13 +21,14 @@ export function useLiveOrdersWorkspaceModel() {
     service: operationsService,
     busy: operationsBusy,
     run: runOperations,
+    refresh: refreshOperations,
   } = useOperations()
-  const [data, setData] = useState<InventorySnapshot | null>(null)
+  const [data, setData] = useState<WorkspaceData | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(params.get('search') || '')
   const [warehouseFilter, setWarehouseFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'all'>('all')
   const [creating, setCreating] = useState(false)
@@ -42,12 +43,25 @@ export function useLiveOrdersWorkspaceModel() {
     [navigate, pathname],
   )
 
+  const [term, setTerm] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(search), 250)
+    return () => clearTimeout(timer)
+  }, [search])
+  const filters = new URLSearchParams({ view: 'orders' })
+  if (warehouseFilter) filters.set('warehouse', warehouseFilter)
+  if (statusFilter !== 'all') filters.set('status', statusFilter)
+  if (term) filters.set('search', term)
+  const filterKey = filters.toString()
+  const [position, setPosition] = useState({ filterKey, page: 1 })
+  const setPage = (page: number) => setPosition({ filterKey, page })
+  const query = filterKey + '&page=' + (filterKey === position.filterKey ? position.page : 1)
   const refresh = useCallback(async () => {
     const generation = ++requestGeneration.current
     setLoading(true)
     setError('')
     try {
-      const next = await inventoryService.load()
+      const next = await workspaceService.load({ query })
       if (generation === requestGeneration.current) setData(next)
     } catch (cause) {
       if (generation !== requestGeneration.current) return
@@ -63,7 +77,7 @@ export function useLiveOrdersWorkspaceModel() {
     } finally {
       if (generation === requestGeneration.current) setLoading(false)
     }
-  }, [redirectToLogin, t])
+  }, [redirectToLogin, t, query])
 
   useEffect(() => {
     const generation = requestGeneration
@@ -77,6 +91,8 @@ export function useLiveOrdersWorkspaceModel() {
     if (createRequested && data) setCreating(true)
   }, [createRequested, data])
 
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
   const run = async (action: string, input: Record<string, unknown>) => {
     if (mutation.current || loading)
       throw new Error(t('Vui lòng chờ thao tác đang xử lý.', 'Please wait for the current action.'))
@@ -85,8 +101,26 @@ export function useLiveOrdersWorkspaceModel() {
     setError('')
     setNotice('')
     try {
-      const next = await inventoryService.command(action, input)
+      const generation = ++requestGeneration.current
+      const next = await (data?.workspace
+        ? workspaceService.command(action, input, { query, scope: data })
+        : workspaceService.command(action, input))
+      if (generation !== requestGeneration.current) {
+        await refreshRef.current()
+        return next
+      }
       setData(next)
+      try {
+        await refreshOperations()
+      } catch {
+        setError(
+          t(
+            'Đơn đã lưu. Không tải được dữ liệu vận hành, hãy tải lại trang.',
+            'Order saved. Unable to refresh operations. Reload the page.',
+          ),
+        )
+        return next
+      }
       setNotice(t('Đã cập nhật đơn hàng.', 'Order updated.'))
       return next
     } catch (cause) {
@@ -103,6 +137,31 @@ export function useLiveOrdersWorkspaceModel() {
     }
   }
 
+  const pack = async (id: string) => {
+    if (mutation.current || loading || operationsBusy) return
+    mutation.current = true
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await runOperations(
+        () => operationsService.changeOrderStatus(id, 'packing'),
+        t(
+          'Đơn đang đóng gói. Có thể tạo phiếu vận chuyển.',
+          'Order is being packed. You can create a shipment.',
+        ),
+      )
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : t('Không thể đóng gói đơn.', 'Unable to pack order.'),
+      )
+    } finally {
+      mutation.current = false
+      setBusy(false)
+    }
+  }
   const orders = useMemo(() => {
     if (!data) return []
     const query = normalizeSearch(search)
@@ -175,7 +234,9 @@ export function useLiveOrdersWorkspaceModel() {
     initialCustomerId,
     refresh,
     run,
+    pack,
     orders,
+    setPage,
     selectedOrder,
     can,
     statusLabel,

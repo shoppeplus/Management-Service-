@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Profiler, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nContext } from '../../i18n/context'
 import type {
@@ -14,19 +14,32 @@ import ChannelDistributionPanel from './ChannelDistributionPanel'
 
 afterEach(() => cleanup())
 
-const renderInEnglish = (element: ReactNode) =>
-  render(
-    <I18nContext.Provider
-      value={{
-        locale: 'en',
-        setLocale: vi.fn(),
-        t: (_vi, en) => en,
-        label: (name) => name,
-      }}
-    >
-      {element}
-    </I18nContext.Provider>,
-  )
+const inEnglish = (element: ReactNode) => (
+  <I18nContext.Provider
+    value={{
+      locale: 'en',
+      setLocale: vi.fn(),
+      t: (_vi, en) => en,
+      label: (name) => name,
+    }}
+  >
+    {element}
+  </I18nContext.Provider>
+)
+
+const renderInEnglish = (element: ReactNode) => render(inEnglish(element))
+
+// Click as soon as React commits the rows, before it runs passive effects.
+function clickOnFirstRender(label: string) {
+  let clicked = false
+  return () => {
+    if (clicked) return
+    const checkbox = screen.queryByLabelText(label)
+    if (!checkbox) return
+    clicked = true
+    checkbox.click()
+  }
+}
 
 const adminSnapshot: AdminDistributionSnapshot = {
   role: 'admin',
@@ -49,6 +62,7 @@ const adminSnapshot: AdminDistributionSnapshot = {
       accountName: 'Harri Shop',
       categories: ['Electronics'],
       leaderIds: ['lead-a'],
+      removalImpact: { version: 'b'.repeat(64), sales: [] },
     },
   ],
 }
@@ -177,11 +191,15 @@ describe('Channel distribution panel', () => {
 
     await screen.findByText('Page 1')
     expect(screen.queryByText('Page 11')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText('Select Page 1'))
     fireEvent.click(screen.getByRole('button', { name: 'Page 2' }))
     expect(screen.getByText('Page 11')).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText('Select Page 11'))
+    expect(screen.getByText('2 channels selected')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Filter by assigned Lead' }))
     fireEvent.click(screen.getByRole('option', { name: /Lead A/ }))
     expect(screen.getByText('Page 2')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull()
     expect(screen.queryByText('Page 1')).not.toBeInTheDocument()
   })
 
@@ -219,6 +237,70 @@ describe('Channel distribution panel', () => {
     expect(within(drawer).queryByText('Sale 1')).not.toBeInTheDocument()
   })
 
+  it.each(['Select Sales Bot', 'Select all on this page'])(
+    'keeps the first click as soon as rows appear (%s)',
+    async (label) => {
+      const service = createService(adminSnapshot)
+      const selectImmediately = clickOnFirstRender(label)
+      await act(async () => {
+        renderInEnglish(
+          <Profiler id="channels" onRender={selectImmediately}>
+            <ChannelDistributionPanel mode="live" service={service} />
+          </Profiler>,
+        )
+      })
+
+      expect(service.load).toHaveBeenCalledTimes(1)
+      if (label === 'Select Sales Bot') fireEvent.click(screen.getByLabelText('Select Harri Shop'))
+      expect(screen.getByLabelText('Select Sales Bot')).toBeChecked()
+      expect(screen.getByLabelText('Select Harri Shop')).toBeChecked()
+      expect(screen.getByText('2 channels selected')).toBeVisible()
+    },
+  )
+
+  it('discards the old selection but keeps a click on the first refreshed row', async () => {
+    const service = createService(adminSnapshot)
+    const refreshed = {
+      ...adminSnapshot,
+      connections: adminSnapshot.connections.map((row) => ({
+        ...row,
+        accountName: row.accountName + ' refreshed',
+      })),
+    }
+    const onRender = clickOnFirstRender('Select Sales Bot refreshed')
+    const panel = (key: string) =>
+      inEnglish(
+        <Profiler id="refresh" onRender={onRender}>
+          <ChannelDistributionPanel mode="live" service={service} refreshKey={key} />
+        </Profiler>,
+      )
+    const { rerender } = render(panel('before'))
+    fireEvent.click(await screen.findByLabelText('Select all on this page'))
+    expect(screen.getByText('2 channels selected')).toBeVisible()
+    service.load.mockResolvedValueOnce(refreshed)
+    await act(async () => rerender(panel('after')))
+    expect(service.load).toHaveBeenCalledTimes(2)
+    expect(screen.getByLabelText('Select Sales Bot refreshed')).toBeChecked()
+    expect(screen.getByLabelText('Select Harri Shop refreshed')).not.toBeChecked()
+  })
+
+  it('clears hidden selections on search and view changes', async () => {
+    const service = createService(adminSnapshot)
+    renderInEnglish(<ChannelDistributionPanel mode="live" service={service} />)
+    fireEvent.click(await screen.findByLabelText('Select all on this page'))
+    expect(screen.getByText('2 channels selected')).toBeVisible()
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'Sales' } })
+    expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull()
+    fireEvent.change(search, { target: { value: '' } })
+    expect(screen.getByLabelText('Select Harri Shop')).not.toBeChecked()
+    fireEvent.click(screen.getByLabelText('Select Sales Bot'))
+    fireEvent.click(screen.getByRole('button', { name: 'Card view' }))
+    expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Table view' }))
+    expect(screen.getByLabelText('Select Sales Bot')).not.toBeChecked()
+  })
+
   it('runs bulk assignments for selected channels and reports the result', async () => {
     const service = createService(adminSnapshot)
     renderInEnglish(<ChannelDistributionPanel mode="live" service={service} />)
@@ -226,16 +308,25 @@ describe('Channel distribution panel', () => {
     await screen.findByText('Sales Bot')
     fireEvent.click(screen.getByLabelText('Select Sales Bot'))
     fireEvent.click(screen.getByLabelText('Select Harri Shop'))
+    expect(screen.getByText('2 channels selected')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Bulk assign' }))
     const dialog = screen.getByRole('dialog', { name: 'Bulk assignment' })
     fireEvent.click(within(dialog).getByLabelText('Home'))
     fireEvent.click(within(dialog).getByLabelText('Lead B'))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Update channels' }))
 
+    expect(service.updateConnection).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm removal' }))
     await waitFor(() => expect(service.updateConnection).toHaveBeenCalledTimes(2))
     expect(service.updateConnection).toHaveBeenCalledWith('connection-a', ['Home'], ['lead-b'])
-    expect(service.updateConnection).toHaveBeenCalledWith('connection-b', ['Home'], ['lead-b'])
+    expect(service.updateConnection).toHaveBeenCalledWith(
+      'connection-b',
+      ['Home'],
+      ['lead-b'],
+      'b'.repeat(64),
+    )
     expect(await screen.findByText('Updated 2/2 channels.')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Bulk actions' })).toBeNull()
   })
 
   it('shows Live API failure and retry without substituting demo data', async () => {

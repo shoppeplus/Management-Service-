@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { INV } from '../../../components/inventoryShellClasses'
+import '../inventory-table-records.css'
 
 export function Panel({
   title,
@@ -10,7 +12,7 @@ export function Panel({
   action?: ReactNode
 }) {
   return (
-    <section className="inv-panel">
+    <section className={INV.panel}>
       <header>
         <h2>{title}</h2>
         {action}
@@ -33,7 +35,7 @@ export function Table({
 }) {
   return (
     <div
-      className="inv-table-scroll"
+      className={`inv-table-scroll ${INV.tableScroll}`}
       data-records={layout}
       style={
         layout
@@ -43,7 +45,7 @@ export function Table({
           : undefined
       }
     >
-      <table className="inv-table">
+      <table className={INV.table}>
         <thead>
           <tr>
             {columns.map((column, index) => (
@@ -56,7 +58,7 @@ export function Table({
         <tbody>
           {empty ? (
             <tr>
-              <td className="inv-empty" colSpan={columns.length}>
+              <td className={INV.empty} colSpan={columns.length}>
                 {empty}
               </td>
             </tr>

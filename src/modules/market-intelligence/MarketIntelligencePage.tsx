@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   AlertTriangle,
-  BrainCircuit,
   CheckCircle2,
   Clock3,
   Globe2,
@@ -14,62 +13,25 @@ import {
 import { useI18n } from '../../i18n'
 import { APP_MODE } from '../../services/inboxService'
 import { ModulePageHeader } from '../../components/OperationsUI'
+import { OPS } from '../../components/operationsClasses'
 import { marketIntelligenceService } from './service'
 import type { MarketProviderStatus, MarketResearchRun } from './service'
-import './market-intelligence.css'
+import { formatResearchDate } from './formatters'
+import { MarketReportCard } from './MarketReportCard'
+import {
+  marketAlertClass,
+  marketCardClass,
+  marketDotTone,
+  marketFormClass,
+  marketHeadingClass,
+  marketHeadingDescClass,
+  marketHeadingTitleClass,
+  marketIconClass,
+  marketSurfaceClass,
+} from './classes'
 
 const initialQuestion =
   'Phân tích ngắn xu hướng nhu cầu, đối thủ, cơ hội và rủi ro trong 12 tháng gần đây.'
-
-const formatDate = (value: string, locale: string) =>
-  new Date(value).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  })
-
-const researchFailureMessage = (code: string | null, t: (vi: string, en: string) => string) => {
-  const messages: Record<string, [string, string]> = {
-    MARKET_AI_FAILED: [
-      'Gemini từ chối yêu cầu. Model gemini-2.5-flash hiện bị giới hạn với một số tài khoản; hãy đổi sang gemini-3.8-flash trong Cài đặt. Nếu vẫn lỗi, kiểm tra API key và quota.',
-      'Gemini rejected the request. gemini-2.5-flash is restricted for some accounts; change it to gemini-3.8-flash in Settings. If it still fails, check the API key and quota.',
-    ],
-    MARKET_AI_MODEL_NOT_FOUND: [
-      'Model Gemini không khả dụng. Vào Cài đặt, đổi model thành gemini-3.8-flash rồi lưu.',
-      'The selected Gemini model is unavailable. In Settings, change it to gemini-3.8-flash and save.',
-    ],
-    MARKET_AI_AUTH_FAILED: [
-      'Gemini từ chối API key hoặc quyền truy cập. Hãy kiểm tra khóa và quyền dùng Google Search grounding.',
-      'Gemini rejected the API key or access. Check the key and Google Search grounding permissions.',
-    ],
-    MARKET_AI_QUOTA_EXCEEDED: [
-      'Gemini đã hết quota hoặc giới hạn tốc độ. Hãy kiểm tra quota API rồi thử lại.',
-      'Gemini quota or rate limit was reached. Check the API quota and try again.',
-    ],
-    MARKET_AI_BAD_REQUEST: [
-      'Gemini từ chối cấu hình yêu cầu. Hãy kiểm tra model đang chọn có hỗ trợ Google Search grounding.',
-      'Gemini rejected the request configuration. Check that the selected model supports Google Search grounding.',
-    ],
-    MARKET_AI_TIMEOUT: [
-      'Gemini phản hồi quá thời gian. Hãy thử lại sau.',
-      'Gemini timed out. Please try again later.',
-    ],
-    MARKET_AI_CONNECTION_FAILED: [
-      'Máy chủ không kết nối được Gemini. Hãy kiểm tra mạng máy chủ.',
-      'The server could not connect to Gemini. Check the server network.',
-    ],
-    MARKET_AI_UNAVAILABLE: [
-      'Gemini tạm thời không xử lý được yêu cầu. Hãy thử lại sau.',
-      'Gemini is temporarily unavailable. Please try again later.',
-    ],
-  }
-  const message = code ? messages[code] : undefined
-  return message
-    ? t(message[0], message[1])
-    : t(
-        'Lần nghiên cứu này không hoàn tất. Hãy kiểm tra cấu hình và thử lại.',
-        'This research run did not complete. Check configuration and try again.',
-      )
-}
 
 export default function MarketIntelligencePage() {
   const { t, locale } = useI18n()
@@ -177,7 +139,11 @@ export default function MarketIntelligencePage() {
   }
 
   const providerState = (configured: boolean) => (
-    <span className={`market-provider-state ${configured ? 'is-ready' : 'is-missing'}`}>
+    <span
+      className={`col-span-full inline-flex items-center gap-[5px] text-[10px] max-[680px]:col-start-2 max-[680px]:col-end-auto max-[680px]:justify-self-end ${
+        configured ? 'text-[#28714d]' : 'text-[#a56a24]'
+      }`}
+    >
       {configured ? (
         <CheckCircle2 size={14} aria-hidden="true" />
       ) : (
@@ -188,7 +154,9 @@ export default function MarketIntelligencePage() {
   )
 
   return (
-    <main className="ops-page market-page">
+    <main
+      className={`${OPS.page} max-w-[1280px]! [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-[3px] [&_:focus-visible]:outline-[#8976bd] max-[680px]:[&_.ops-page-heading]:items-start`}
+    >
       <ModulePageHeader
         eyebrow="SMARTSALES / MARKET INTELLIGENCE"
         title={t('Phân tích thị trường bằng AI', 'AI market intelligence')}
@@ -199,28 +167,37 @@ export default function MarketIntelligencePage() {
       />
 
       {error && (
-        <div className="market-alert" role="alert">
+        <div className={marketAlertClass} role="alert">
           <AlertTriangle size={18} aria-hidden="true" />
           <p>{error}</p>
         </div>
       )}
 
       {loading ? (
-        <div className="market-loading" role="status">
+        <div
+          className="flex items-center gap-[9px] p-[25px] text-[12px] text-[#747b8e]"
+          role="status"
+        >
           <LoaderCircle size={19} className="spin" aria-hidden="true" />
           {t('Đang tải trạng thái dịch vụ…', 'Loading provider status…')}
         </div>
       ) : (
         <>
           {status && (
-            <section className={`market-provider-panel ${status.ready ? 'is-ready' : ''}`}>
-              <div className="market-provider-title">
-                <span className="market-icon">
+            <section
+              className={`${marketSurfaceClass} mb-5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-4 px-5 py-[18px] max-[980px]:grid-cols-1 max-[680px]:p-[15px] ${
+                status.ready ? 'border-[#cfe7d8]' : ''
+              }`}
+            >
+              <div className={marketHeadingClass}>
+                <span className={marketIconClass}>
                   <ShieldCheck size={19} aria-hidden="true" />
                 </span>
                 <div>
-                  <h2>{t('Trạng thái dịch vụ AI', 'AI provider status')}</h2>
-                  <p>
+                  <h2 className={marketHeadingTitleClass}>
+                    {t('Trạng thái dịch vụ AI', 'AI provider status')}
+                  </h2>
+                  <p className={marketHeadingDescClass}>
                     {status.ready
                       ? t(
                           'Gemini đã sẵn sàng tìm kiếm web và phân tích khi bạn gửi yêu cầu.',
@@ -233,9 +210,11 @@ export default function MarketIntelligencePage() {
                   </p>
                 </div>
               </div>
-              <div className="market-provider-list">
-                <div>
-                  <strong>{t('Tìm kiếm web & phân tích', 'Web search & analysis')}</strong>
+              <div className="flex flex-wrap justify-end gap-2 max-[980px]:justify-start max-[680px]:grid max-[680px]:grid-cols-1">
+                <div className="grid grid-cols-[auto_auto] items-center gap-x-[10px] gap-y-[5px] rounded-[8px] border border-[#ececf2] px-[10px] py-2 text-[10px] max-[680px]:grid-cols-[1fr_auto]">
+                  <strong className="text-[10px] text-[#4a4b60]">
+                    {t('Tìm kiếm web & phân tích', 'Web search & analysis')}
+                  </strong>
                   <small>
                     {status.provider.name} · {status.provider.model}
                   </small>
@@ -243,22 +222,26 @@ export default function MarketIntelligencePage() {
                 </div>
               </div>
               {!status.ready && (
-                <p className="market-env-hint">
-                  <code>GEMINI_API_KEY</code>
+                <p className="col-span-full -mt-1 flex justify-end gap-[7px] max-[980px]:justify-start">
+                  <code className="rounded-[5px] border border-[#eeeaf5] bg-[#faf9fc] px-[6px] py-[3px] text-[10px] text-[#6d5f86]">
+                    GEMINI_API_KEY
+                  </code>
                 </p>
               )}
             </section>
           )}
 
-          <div className="market-content-grid">
-            <section className="market-card market-research-card">
-              <div className="market-card-heading">
-                <span className="market-icon">
+          <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(300px,0.85fr)] items-start gap-5 max-[980px]:grid-cols-1">
+            <section className={marketCardClass}>
+              <div className={`${marketHeadingClass} mb-5`}>
+                <span className={marketIconClass}>
                   <Search size={19} aria-hidden="true" />
                 </span>
                 <div>
-                  <h2>{t('Tạo nghiên cứu mới', 'Start new research')}</h2>
-                  <p>
+                  <h2 className={marketHeadingTitleClass}>
+                    {t('Tạo nghiên cứu mới', 'Start new research')}
+                  </h2>
+                  <p className={marketHeadingDescClass}>
                     {t(
                       'Chọn ngành, thị trường và câu hỏi cần trả lời.',
                       'Choose the industry, market, and research question.',
@@ -266,8 +249,8 @@ export default function MarketIntelligencePage() {
                   </p>
                 </div>
               </div>
-              <form className="market-research-form" onSubmit={(event) => void runResearch(event)}>
-                <div className="market-field-row">
+              <form className={marketFormClass} onSubmit={(event) => void runResearch(event)}>
+                <div className="grid grid-cols-2 gap-3 max-[680px]:grid-cols-1">
                   <label>
                     {t('Ngành hàng', 'Industry')}
                     <input
@@ -300,7 +283,7 @@ export default function MarketIntelligencePage() {
                     onChange={(event) => setQuestion(event.target.value)}
                   />
                 </label>
-                <div className="market-privacy-note">
+                <div className="flex items-start gap-2 rounded-[7px] bg-[#f5f4fa] px-[11px] py-[10px] text-[10px] leading-[1.6] text-[#747287] [&_svg]:shrink-0 [&_svg]:text-[#7866a7]">
                   <ShieldCheck size={15} aria-hidden="true" />
                   <span>
                     {t(
@@ -311,7 +294,7 @@ export default function MarketIntelligencePage() {
                 </div>
                 <button
                   type="submit"
-                  className="button button-primary market-submit"
+                  className="button button-primary inline-flex min-h-10 items-center gap-2 self-start disabled:cursor-not-allowed disabled:opacity-55"
                   disabled={!status?.ready || running}
                 >
                   {running ? (
@@ -329,14 +312,16 @@ export default function MarketIntelligencePage() {
               </form>
             </section>
 
-            <section className="market-card market-history-card">
-              <div className="market-card-heading">
-                <span className="market-icon">
+            <section className={`${marketCardClass} min-h-[280px]`}>
+              <div className={`${marketHeadingClass} mb-5`}>
+                <span className={marketIconClass}>
                   <Clock3 size={19} aria-hidden="true" />
                 </span>
                 <div>
-                  <h2>{t('Lịch sử nghiên cứu', 'Research history')}</h2>
-                  <p>
+                  <h2 className={marketHeadingTitleClass}>
+                    {t('Lịch sử nghiên cứu', 'Research history')}
+                  </h2>
+                  <p className={marketHeadingDescClass}>
                     {t(
                       'Tối đa 20 lần nghiên cứu gần nhất của doanh nghiệp.',
                       'The 20 most recent runs for this business.',
@@ -345,99 +330,59 @@ export default function MarketIntelligencePage() {
                 </div>
               </div>
               {historyError && (
-                <p className="market-history-error" role="alert">
+                <p className="text-[11px] text-[#a14436]" role="alert">
                   {historyError}
                 </p>
               )}
               {runs.length ? (
-                <ul className="market-history-list">
-                  {runs.map((run) => (
-                    <li key={run.id}>
-                      <button
-                        type="button"
-                        className={run.id === selectedRun?.id ? 'is-selected' : ''}
-                        aria-current={run.id === selectedRun?.id ? 'true' : undefined}
-                        onClick={() => setSelectedRunId(run.id)}
-                      >
-                        <span className={`market-run-dot status-${run.status}`} />
-                        <span className="market-history-copy">
-                          <strong>
-                            {run.industry} · {run.market}
-                          </strong>
-                          <small>{run.question}</small>
-                          <small>{formatDate(run.createdAt, locale)}</small>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                <ul className="m-0 flex max-h-[420px] list-none flex-col gap-[6px] overflow-auto pr-1">
+                  {runs.map((run) => {
+                    const selected = run.id === selectedRun?.id
+                    return (
+                      <li key={run.id}>
+                        <button
+                          type="button"
+                          className={`flex w-full cursor-pointer items-start gap-[9px] rounded-[8px] border p-[10px] text-left text-[#4b4d60] hover:border-[#e6e1f1] hover:bg-[#f8f6fc] ${
+                            selected
+                              ? 'border-[#e6e1f1] bg-[#f8f6fc]'
+                              : 'border-transparent bg-transparent'
+                          }`}
+                          aria-current={selected ? 'true' : undefined}
+                          onClick={() => setSelectedRunId(run.id)}
+                        >
+                          <span
+                            className={`mt-[5px] h-2 w-2 shrink-0 rounded-full ${
+                              marketDotTone[run.status] ?? 'bg-[#a8adbb]'
+                            }`}
+                          />
+                          <span className="flex min-w-0 flex-col gap-1">
+                            <strong className="text-[11px]">
+                              {run.industry} · {run.market}
+                            </strong>
+                            <small className="line-clamp-2 text-[10px] leading-[1.5] text-[#81869a]">
+                              {run.question}
+                            </small>
+                            <small className="line-clamp-2 text-[10px] leading-[1.5] text-[#81869a]">
+                              {formatResearchDate(run.createdAt, locale)}
+                            </small>
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
                 </ul>
               ) : (
-                <div className="market-empty">
+                <div className="grid min-h-[140px] place-items-center gap-2 text-center text-[#9894a8]">
                   <Globe2 size={24} aria-hidden="true" />
-                  <p>{t('Chưa có nghiên cứu nào được lưu.', 'No research has been saved yet.')}</p>
+                  <p className="m-0 text-[11px]">
+                    {t('Chưa có nghiên cứu nào được lưu.', 'No research has been saved yet.')}
+                  </p>
                 </div>
               )}
             </section>
           </div>
 
-          {selectedRun && (
-            <section
-              ref={reportRef}
-              className="market-report"
-              aria-labelledby="market-report-title"
-              tabIndex={-1}
-            >
-              <header className="market-report-header">
-                <div>
-                  <span className="market-report-eyebrow">
-                    <BrainCircuit size={15} aria-hidden="true" />
-                    {t('BÁO CÁO NGHIÊN CỨU', 'RESEARCH REPORT')}
-                  </span>
-                  <h2 id="market-report-title">
-                    {selectedRun.industry} · {selectedRun.market}
-                  </h2>
-                  <p>{selectedRun.question}</p>
-                </div>
-                <div className={`market-report-status status-${selectedRun.status}`}>
-                  {selectedRun.status === 'completed'
-                    ? t('Hoàn tất', 'Completed')
-                    : selectedRun.status === 'running'
-                      ? t('Đang chạy', 'Running')
-                      : t('Không hoàn tất', 'Failed')}
-                </div>
-              </header>
-              {selectedRun.status === 'failed' && (
-                <div className="market-alert" role="status">
-                  <AlertTriangle size={17} aria-hidden="true" />
-                  <p>
-                    {selectedRun.errorCode === 'MARKET_NO_SOURCES'
-                      ? t(
-                          'Không tìm thấy nguồn phù hợp. Hãy thử câu hỏi hoặc khu vực khác.',
-                          'No suitable sources were found. Try a different question or region.',
-                        )
-                      : researchFailureMessage(selectedRun.errorCode, t)}
-                  </p>
-                </div>
-              )}
-              {selectedRun.analysis && (
-                <>
-                  <section className="market-summary" aria-labelledby="market-summary-title">
-                    <CheckCircle2 size={21} aria-hidden="true" />
-                    <div>
-                      <h3 id="market-summary-title">
-                        {t('Phân tích tóm tắt', 'Concise analysis')}
-                      </h3>
-                      <p>{selectedRun.analysis}</p>
-                    </div>
-                  </section>
-                </>
-              )}
-              <p className="market-report-meta">
-                {t('Mô hình', 'Model')}: {selectedRun.model} ·{' '}
-                {formatDate(selectedRun.createdAt, locale)}
-              </p>
-            </section>
-          )}
+          {selectedRun && <MarketReportCard run={selectedRun} reportRef={reportRef} />}
         </>
       )}
     </main>

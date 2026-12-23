@@ -62,6 +62,38 @@ async function openCustomers(path = '/customers') {
 }
 
 describe('Customer operations', () => {
+  it('uses separate Vietnamese terms for lifecycle and potential', async () => {
+    localStorage.setItem('smartsales.locale', 'vi')
+    render(
+      <MemoryRouter initialEntries={['/customers']}>
+        <App />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('Giai đoạn đầu mối')).toBeVisible()
+    const lifecycle = within(screen.getByLabelText('Lọc vòng đời khách hàng'))
+    expect(lifecycle.getByRole('option', { name: 'Đầu mối' })).toHaveValue('lead')
+    const potential = within(screen.getByLabelText('Lọc theo tiềm năng'))
+    expect(potential.getByRole('option', { name: 'Tiềm năng' })).toHaveValue('potential')
+  })
+
+  it('counts lifecycle leads independently of potential ratings', async () => {
+    const profiles = (await operationsService.load()).customerProfiles
+    const leads = profiles.filter((p) => p.status === 'lead')
+    const active = profiles.find((p) => p.status === 'active')!
+    await operationsService.updateCustomerPotential(leads[0].customerId, 'non_potential')
+    await operationsService.updateCustomerPotential(active.customerId, 'potential')
+    const user = await openCustomers()
+    const metric = await screen.findByText('Lead stage')
+    expect(metric.parentElement?.querySelector('strong')).toHaveTextContent(String(leads.length))
+    const lifecycle = screen.getByLabelText('Filter customer lifecycle')
+    await user.selectOptions(lifecycle, 'lead')
+    expect(screen.getByRole('option', { name: 'Lead' })).toHaveProperty('selected', true)
+    expect(screen.getByRole('table')).toHaveTextContent('Not potential')
+    await user.selectOptions(lifecycle, 'active')
+    expect(screen.getByRole('table')).toHaveTextContent('Potential')
+    expect(metric.parentElement?.querySelector('strong')).toHaveTextContent(String(leads.length))
+  })
+
   it('creates a canonical customer and passes their contact data into a new order', async () => {
     const user = await openCustomers()
     await user.click(screen.getByRole('button', { name: 'Add customer' }))
@@ -107,7 +139,10 @@ describe('Customer operations', () => {
       .find((link) => link.getAttribute('href') === '/inbox?conversation=conv-001')!
     expect(conversationLink).toBeDefined()
     await user.click(conversationLink)
-    const details = within(await screen.findByRole('complementary', { name: 'Customer details' }))
+    // First navigation to Inbox also loads its lazy route and conversation data.
+    const details = within(
+      await screen.findByRole('complementary', { name: 'Customer details' }, { timeout: 5000 }),
+    )
     expect(details.getByText('Mai Anh CRM')).toBeInTheDocument()
     expect(details.getByText('0901234000')).toBeInTheDocument()
     expect((await inboxService.load()).customers.find((item) => item.id === 'CUS-001')?.name).toBe(

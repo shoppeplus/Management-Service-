@@ -1,11 +1,16 @@
+import { ReturnIssuePicker } from './ReturnIssuePicker'
+import { DocumentLines } from './DocumentLines'
+import { useReturnSources } from './useReturnSources'
+import type { WorkspaceData } from '../../service'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { Modal } from '../../../../components/shared'
 import { useI18n } from '../../../../i18n'
-import type { DocumentType, InventorySnapshot } from '../../types'
+import type { DocumentType } from '../../types'
 import { returnUnitCost } from '../../returnValuation'
 import type { RunCommand } from './SimpleForms'
+import { INV } from '../../../../components/inventoryShellClasses'
 
 export function DocumentForm({
   data,
@@ -13,7 +18,7 @@ export function DocumentForm({
   onClose,
   canCreateStandaloneReceipt,
 }: {
-  data: InventorySnapshot
+  data: WorkspaceData
   run: RunCommand
   onClose: () => void
   canCreateStandaloneReceipt: boolean
@@ -43,6 +48,12 @@ export function DocumentForm({
   ])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const { documents, ...picker } = useReturnSources(data, returnToStock, sourceDocumentId, setError)
+  function changePage(page: number) {
+    picker.setIssuePage(page)
+    setSourceDocumentId('')
+    setReference('')
+  }
   const updateLine = (key: number, patch: Partial<(typeof lines)[number]>) =>
     setLines((old) => old.map((line) => (line.key === key ? { ...line, ...patch } : line)))
   const serialList = (line: (typeof lines)[number]) =>
@@ -52,7 +63,13 @@ export function DocumentForm({
       .filter(Boolean)
   const cost = (line: (typeof lines)[number]) =>
     returnToStock
-      ? returnUnitCost(data, sourceDocumentId, line.skuId, Number(line.quantity), serialList(line))
+      ? returnUnitCost(
+          { ...data, documents },
+          sourceDocumentId,
+          line.skuId,
+          Number(line.quantity),
+          serialList(line),
+        )
       : line.unitCost === ''
         ? null
         : Number(line.unitCost)
@@ -154,14 +171,14 @@ export function DocumentForm({
         if (!busy) onClose()
       }}
     >
-      <form className="inv-form modal-body" onSubmit={(event) => void submit(event)}>
-        <p className="inv-note">
+      <form className={INV.form} onSubmit={(event) => void submit(event)}>
+        <p className={INV.formNote}>
           {t(
             'Phiếu nháp chưa thay đổi tồn. Duyệt và ghi sổ là hai bước riêng; phiếu ghi sổ không thể sửa hoặc xóa.',
             'Drafts do not change stock. Approval and posting are separate; posted documents cannot be edited or deleted.',
           )}
         </p>
-        <fieldset disabled={busy} className="inv-form-grid">
+        <fieldset disabled={busy} className={INV.formGrid}>
           <label>
             <span>{t('Loại chứng từ', 'Document type')}</span>
             <select
@@ -240,7 +257,7 @@ export function DocumentForm({
             </label>
           )}
           {type === 'receipt' && canCreateStandaloneReceipt && (
-            <label className="inv-checkbox">
+            <label className={INV.checkbox}>
               <span>
                 {t('Nhập lại hàng đã xuất / khách trả', 'Return previously issued stock')}
               </span>
@@ -252,7 +269,7 @@ export function DocumentForm({
             </label>
           )}
           {type === 'receipt' && !canCreateStandaloneReceipt && (
-            <p className="inv-note inv-panel-note">
+            <p className={INV.panelNote}>
               {t(
                 'Phiếu nhập trong biểu mẫu này chỉ dùng cho hàng khách trả có tham chiếu phiếu xuất gốc.',
                 'Receipts in this form are only for customer returns linked to an original issue.',
@@ -260,29 +277,16 @@ export function DocumentForm({
             </p>
           )}
           {returnToStock && (
-            <label>
-              <span>{t('Phiếu xuất gốc đã ghi sổ', 'Original posted issue')}</span>
-              <select
-                required
-                value={sourceDocumentId}
-                onChange={(event) => {
-                  setSourceDocumentId(event.target.value)
-                  setReference(
-                    data.documents.find((document) => document.id === event.target.value)?.number ??
-                      '',
-                  )
-                }}
-              >
-                <option value="">{t('Chọn phiếu xuất', 'Select issue')}</option>
-                {data.documents
-                  .filter((document) => document.type === 'issue' && document.status === 'posted')
-                  .map((document) => (
-                    <option key={document.id} value={document.id}>
-                      {document.number} · {document.reference}
-                    </option>
-                  ))}
-              </select>
-            </label>
+            <ReturnIssuePicker
+              searchable={Boolean(data.workspace)}
+              {...{
+                ...picker,
+                changePage,
+                sourceDocumentId,
+                setSourceDocumentId,
+                setReference,
+              }}
+            />
           )}
           <label>
             <span>{t('Mã tham chiếu / đơn mua', 'Reference / purchase order')}</span>
@@ -307,143 +311,20 @@ export function DocumentForm({
             />
           </label>
         </fieldset>
-        {lines.map((line, index) => {
-          const sku = data.skus.find((item) => item.id === line.skuId)
-          return (
-            <fieldset key={line.key} disabled={busy} className="inv-document-line">
-              <legend>
-                {t('Dòng hàng', 'Line')} {index + 1}
-              </legend>
-              <div className="inv-form-grid">
-                <label>
-                  <span>SKU {index + 1}</span>
-                  <select
-                    required
-                    value={line.skuId}
-                    onChange={(event) => updateLine(line.key, { skuId: event.target.value })}
-                  >
-                    <option value="">{t('Chọn hàng hóa', 'Select item')}</option>
-                    {data.skus
-                      .filter((item) => item.active)
-                      .map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.sku} · {item.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label>
-                  <span>
-                    {t('Số lượng', 'Quantity')} {index + 1}
-                  </span>
-                  <input
-                    required
-                    type="number"
-                    step="1"
-                    min={type === 'adjustment' ? undefined : 1}
-                    value={line.quantity}
-                    onChange={(event) => updateLine(line.key, { quantity: event.target.value })}
-                  />
-                </label>
-                {(type === 'receipt' || (type === 'adjustment' && Number(line.quantity) > 0)) && (
-                  <label>
-                    <span>
-                      {t('Giá vốn / đơn vị (VND)', 'Unit cost (VND)')} {index + 1}
-                    </span>
-                    <input
-                      type="number"
-                      required
-                      step="1"
-                      min="0"
-                      readOnly={returnToStock}
-                      value={returnToStock ? (cost(line) ?? '') : line.unitCost}
-                      onChange={(event) => updateLine(line.key, { unitCost: event.target.value })}
-                    />
-                  </label>
-                )}
-                {type === 'receipt' && !returnToStock && (
-                  <label>
-                    <span>{t('Hạn bảo hành nhà cung cấp', 'Supplier warranty expires')}</span>
-                    <input
-                      type="date"
-                      value={line.supplierWarrantyEndsAt}
-                      onChange={(event) =>
-                        updateLine(line.key, { supplierWarrantyEndsAt: event.target.value })
-                      }
-                    />
-                  </label>
-                )}
-                <label>
-                  <span>
-                    {t('Vị trí nguồn / nhận', 'Source / receiving location')} {index + 1}
-                  </span>
-                  <select
-                    value={line.locationId}
-                    onChange={(event) => updateLine(line.key, { locationId: event.target.value })}
-                  >
-                    <option value="">{t('Vị trí mặc định', 'Default location')}</option>
-                    {data.locations
-                      .filter((location) => location.warehouseId === warehouseId)
-                      .map((location) => (
-                        <option key={location.id} value={location.id}>
-                          {location.code} · {location.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                {type === 'transfer' && (
-                  <label>
-                    <span>
-                      {t('Vị trí đích', 'Destination location')} {index + 1}
-                    </span>
-                    <select
-                      value={line.targetLocationId}
-                      onChange={(event) =>
-                        updateLine(line.key, { targetLocationId: event.target.value })
-                      }
-                    >
-                      <option value="">{t('Vị trí mặc định', 'Default location')}</option>
-                      {data.locations
-                        .filter((location) => location.warehouseId === targetWarehouseId)
-                        .map((location) => (
-                          <option key={location.id} value={location.id}>
-                            {location.code} · {location.name}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                )}
-                {!!sku?.serialTracked && (
-                  <label className="inv-span-all">
-                    <span>
-                      {t('Serial Number — mỗi dòng một mã', 'Serial numbers — one per line')}{' '}
-                      {index + 1}
-                    </span>
-                    <textarea
-                      required
-                      rows={3}
-                      value={line.serialNumbers}
-                      onChange={(event) =>
-                        updateLine(line.key, { serialNumbers: event.target.value })
-                      }
-                    />
-                  </label>
-                )}
-              </div>
-              {lines.length > 1 && (
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  aria-label={`${t('Xóa dòng', 'Remove line')} ${index + 1}`}
-                  onClick={() => setLines((old) => old.filter((item) => item.key !== line.key))}
-                >
-                  <Trash2 size={14} />
-                  {t('Xóa dòng', 'Remove line')}
-                </button>
-              )}
-            </fieldset>
-          )
-        })}
+        <DocumentLines
+          {...{
+            data,
+            type,
+            warehouseId,
+            targetWarehouseId,
+            returnToStock,
+            lines,
+            busy,
+            setLines,
+            cost,
+            updateLine,
+          }}
+        />
         <button
           className="button button-secondary"
           disabled={busy || lines.length >= 50}
@@ -468,7 +349,7 @@ export function DocumentForm({
           {t('Thêm dòng hàng', 'Add line')}
         </button>
         {returnToStock && (
-          <p className="inv-note">
+          <p className={INV.formNote}>
             {t(
               'Giá vốn được đối soát từ phiếu xuất gốc và các lần trả đã ghi sổ. Chọn đúng SKU, lượng còn được trả và Serial để tính giá; máy chủ sẽ kiểm tra lại khi ghi sổ.',
               'Carrying cost comes from the original issue and posted returns. Select the SKU, remaining return quantity and serials to calculate cost; the server rechecks when posting.',
@@ -476,7 +357,7 @@ export function DocumentForm({
           </p>
         )}
         {type === 'adjustment' && (
-          <p className="inv-note">
+          <p className={INV.formNote}>
             {t(
               'Số dương để tăng, số âm để giảm. Kiểm kê nên dùng đợt kiểm kê để đối chiếu chênh lệch.',
               'Use positive quantities to increase and negative to decrease. Use stock counts to reconcile count variances.',
@@ -484,11 +365,11 @@ export function DocumentForm({
           </p>
         )}
         {error && (
-          <p className="inv-error" role="alert">
+          <p className={INV.formError} role="alert">
             {error}
           </p>
         )}
-        <div className="inv-actions">
+        <div className={INV.formActions}>
           <button
             className="button button-secondary"
             disabled={busy}
@@ -497,7 +378,10 @@ export function DocumentForm({
           >
             {t('Hủy', 'Cancel')}
           </button>
-          <button className="button button-primary" disabled={busy}>
+          <button
+            className="button button-primary"
+            disabled={busy || (returnToStock && !documents.length)}
+          >
             {busy ? t('Đang tạo…', 'Creating…') : t('Tạo phiếu nháp', 'Create draft')}
           </button>
         </div>

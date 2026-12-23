@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useI18n } from '../../i18n'
+import { CH } from './classes'
 
 export default function ChannelDistributionPagination({
   total,
@@ -23,13 +24,14 @@ export default function ChannelDistributionPagination({
     return start + index
   })
   return (
-    <nav className="channel-pagination" aria-label={t('Phân trang kênh', 'Channel pagination')}>
-      <span className="channel-pagination-count">
+    <nav className={CH.pagination} aria-label={t('Phân trang kênh', 'Channel pagination')}>
+      <span>
         {t(`${first}–${last} trên ${total} kênh`, `${first}–${last} of ${total} channels`)}
       </span>
-      <label>
+      <label className={CH.paginationGroup}>
         <span>{t('Mỗi trang', 'Rows')}</span>
         <select
+          className={CH.paginationSelect}
           aria-label={t('Số kênh mỗi trang', 'Channels per page')}
           value={pageSize}
           onChange={(event) => {
@@ -44,9 +46,10 @@ export default function ChannelDistributionPagination({
           ))}
         </select>
       </label>
-      <div className="channel-pagination-pages">
+      <div className={CH.paginationGroup}>
         <button
           type="button"
+          className={CH.paginationBtn}
           aria-label={t('Trang trước', 'Previous page')}
           disabled={page <= 1}
           onClick={() => onPage(page - 1)}
@@ -57,7 +60,7 @@ export default function ChannelDistributionPagination({
           <button
             type="button"
             key={value}
-            className={page === value ? 'active' : ''}
+            className={page === value ? CH.paginationBtnActive : CH.paginationBtn}
             aria-current={page === value ? 'page' : undefined}
             aria-label={t(`Trang ${value}`, `Page ${value}`)}
             onClick={() => onPage(value)}
@@ -67,6 +70,7 @@ export default function ChannelDistributionPagination({
         ))}
         <button
           type="button"
+          className={CH.paginationBtn}
           aria-label={t('Trang sau', 'Next page')}
           disabled={page >= pages}
           onClick={() => onPage(page + 1)}

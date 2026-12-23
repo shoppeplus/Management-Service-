@@ -1,6 +1,8 @@
 import { RefreshCw, UserRoundPlus } from 'lucide-react'
 import { Modal } from '../../../../components/shared'
+import { ADM } from '../../../../components/adminReportClasses'
 import type { EmployeeManagementViewState } from './useEmployeeManagementModel'
+import { INV } from '../../../../components/inventoryShellClasses'
 
 export function renderInvForm(model: EmployeeManagementViewState) {
   const {
@@ -21,7 +23,7 @@ export function renderInvForm(model: EmployeeManagementViewState) {
         if (!busy) setFormOpen(false)
       }}
     >
-      <form className="inv-form modal-body" onSubmit={(event) => void createUser(event)}>
+      <form className={INV.form} onSubmit={(event) => void createUser(event)}>
         <fieldset disabled={busy}>
           <label>
             <span>{t('Họ tên nhân viên', 'Employee name')} *</span>
@@ -57,15 +59,15 @@ export function renderInvForm(model: EmployeeManagementViewState) {
               ))}
             </select>
           </label>
-          <small className="admin-account-role-description">{roleDescription(newUserRole)}</small>
+          <small className={ADM.roleDescription}>{roleDescription(newUserRole)}</small>
         </fieldset>
-        <p className="inv-note">
+        <p className={INV.formNote}>
           {t(
             'Mật khẩu cần ít nhất 10 ký tự. Nhân viên kho có thể thêm sản phẩm, nhập/chuyển hàng nhưng không được xuất hoặc điều chỉnh tồn.',
             'Passwords need at least 10 characters. Stock operators can add products and receive/transfer goods, but cannot issue or adjust stock.',
           )}
         </p>
-        <div className="inv-actions">
+        <div className={INV.formActions}>
           <button
             type="button"
             className="button button-secondary"

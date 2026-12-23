@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n'
 import type { InventorySnapshot } from './types'
 import type { InventoryPageId } from './InventoryWorkspaceRoutes'
 import { canAccessInventoryPage, INVENTORY_PAGES } from './InventoryWorkspaceRoutes'
+import { INV_WS } from '../../components/inventoryShellClasses'
 
 export function InventorySubNavigation({
   data,
@@ -16,7 +17,7 @@ export function InventorySubNavigation({
   const pages = INVENTORY_PAGES.filter((page) => canAccessInventoryPage(page.id, data.permissions))
 
   return (
-    <nav className="inv-workspace-nav" aria-label={t('Trang trong phân hệ Kho', 'Inventory pages')}>
+    <nav className={INV_WS.subNav} aria-label={t('Trang trong phân hệ Kho', 'Inventory pages')}>
       <label>
         {t('Trang kho', 'Inventory page')}
         <select

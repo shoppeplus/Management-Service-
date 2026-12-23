@@ -45,6 +45,7 @@ describe('AccountMenu', () => {
           }}
         >
           <AccountMenu expanded />
+          <button>Outside</button>
         </I18nContext.Provider>
       </MemoryRouter>,
     )
@@ -56,5 +57,16 @@ describe('AccountMenu', () => {
 
     await user.click(trigger)
     expect(screen.getByRole('dialog', { name: 'Account information' })).toBeInTheDocument()
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Change password' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).toHaveFocus()
+
+    await user.click(trigger)
+    const outside = screen.getByRole('button', { name: 'Outside' })
+    await user.click(outside)
+    expect(outside).toHaveFocus()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

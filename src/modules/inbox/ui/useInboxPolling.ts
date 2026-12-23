@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import { APP_MODE, inboxService } from '../../../services/inboxService'
+import { notifyInboxUpdated } from '../../../components/notifications/inboxEvents'
 import type { Conversation, InboxData, InboxPollResult, InboxUnchanged } from '../../../types/inbox'
 
 type UseInboxPollingOptions = {
@@ -22,6 +23,9 @@ function sameSelectedConversation(previous: Conversation, refreshed: Conversatio
     previous.messages.length === refreshed.messages.length &&
     previousLastMessage?.id === refreshedLastMessage?.id &&
     previousLastMessage?.delivery === refreshedLastMessage?.delivery &&
+    previous.messages.every(
+      (message, index) => message.deliveryStatus === refreshed.messages[index]?.deliveryStatus,
+    ) &&
     previous.status === refreshed.status &&
     previous.unread === refreshed.unread &&
     previous.assigneeId === refreshed.assigneeId &&
@@ -58,7 +62,7 @@ export function useInboxPolling({
     let timer: ReturnType<typeof setTimeout> | null = null
     let failureCount = 0
     const schedule = (delay: number) => {
-      if (active) timer = setTimeout(() => void refresh(), delay)
+      if (active && !document.hidden) timer = setTimeout(() => void refresh(), delay)
     }
     const refresh = async () => {
       if (!active || inFlight) return
@@ -82,6 +86,7 @@ export function useInboxPolling({
           cursor.current = result.cursor
           return
         }
+        if (result.cursor && result.cursor !== cursor.current) notifyInboxUpdated()
         cursor.current = result.cursor || cursor.current
         const refreshed = result
         setData((current) => {
@@ -116,6 +121,7 @@ export function useInboxPolling({
       }
     }
     const onVisibilityChange = () => {
+      if (document.hidden && timer) clearTimeout(timer)
       if (!document.hidden && active && !inFlight) {
         if (timer) clearTimeout(timer)
         schedule(0)

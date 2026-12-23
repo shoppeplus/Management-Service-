@@ -10,7 +10,7 @@ import {
 } from '../../services/marketplaceInventory'
 import { MarketplaceBootstrapWizard } from './MarketplaceBootstrapWizard'
 import { MarketplaceShopCard } from './MarketplaceShopCard'
-import './marketplace-inventory.css'
+import { INV } from '../../components/inventoryShellClasses'
 
 type Props = {
   warehouses: Warehouse[]
@@ -73,20 +73,23 @@ export function MarketplaceInventoryPanel({
     onErrorChange?.(error)
   }, [error, onErrorChange])
   return (
-    <section className="inv-panel marketplace-inventory-panel" hidden={hidden}>
+    <section
+      className={`${INV.panel} gap-4 [&>header]:items-start [&_.catalog-import-step]:max-w-full [&_.catalog-import-step_input]:min-h-10 [&_.catalog-import-step_input]:w-full [&_.catalog-import-step_input]:min-w-0 [&_.catalog-import-step_input]:rounded-[0.55rem] [&_.catalog-import-step_input]:border [&_.catalog-import-step_input]:border-[var(--border,#dcd9e7)] [&_.catalog-import-step_input]:bg-white [&_.catalog-import-step_input]:px-[0.6rem] [&_.catalog-import-step_input]:py-[0.45rem] [&_.catalog-import-step_select]:min-h-10 [&_.catalog-import-step_select]:w-full [&_.catalog-import-step_select]:min-w-0 [&_.catalog-import-step_select]:rounded-[0.55rem] [&_.catalog-import-step_select]:border [&_.catalog-import-step_select]:border-[var(--border,#dcd9e7)] [&_.catalog-import-step_select]:bg-white [&_.catalog-import-step_select]:px-[0.6rem] [&_.catalog-import-step_select]:py-[0.45rem] [&_.catalog-import-step_table]:min-w-[62rem] [&_.catalog-import-step_td_input]:min-w-[8rem] [&_.catalog-import-step_td_select]:min-w-[8rem]`}
+      hidden={hidden}
+    >
       <header>
         <div>
           <h2>
             {t('Đồng bộ & đối soát tồn sàn TikTok Shop', 'TikTok Shop stock sync & reconciliation')}
           </h2>
-          <p className="inv-panel-note">
+          <p className={INV.panelNote}>
             {t(
               'Đối chiếu tồn sàn với tồn khả dụng trong kho và quản lý tồn đệm an toàn.',
               'Compare marketplace stock with warehouse availability and configure safety buffers.',
             )}
           </p>
         </div>
-        <div className="inv-actions">
+        <div className={INV.actions}>
           {admin && (
             <button
               type="button"
@@ -107,17 +110,17 @@ export function MarketplaceInventoryPanel({
         </div>
       </header>
       {error && (
-        <p className="inv-error" role="alert">
+        <p className={INV.error} role="alert">
           {error}
         </p>
       )}
       {notice && (
-        <p className="inv-success" role="status">
+        <p className={INV.success} role="status">
           {notice}
         </p>
       )}
       {riskCount > 0 && (
-        <p className="inv-error" role="alert">
+        <p className={INV.error} role="alert">
           <AlertTriangle size={16} />
           {t(
             `${riskCount} SKU có nguy cơ bán lố trên sàn.`,
@@ -150,7 +153,7 @@ export function MarketplaceInventoryPanel({
           />
         ))
       ) : (
-        <p className="inv-panel-note">
+        <p className={INV.panelNote}>
           {t(
             'Chưa có TikTok Shop được kết nối hoặc chưa đồng bộ danh mục.',
             'No TikTok Shops connected or catalog not synced yet.',

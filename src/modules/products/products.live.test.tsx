@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { inventoryService } from '../../services/inventory'
 import { afterEach, expect, it, vi } from 'vitest'
 import ProductsPage from './ui/ProductsPage'
 import { productsService } from './service'
@@ -100,6 +102,31 @@ it('F2 đọc tồn đã ẩn giá vốn và ghi yêu cầu với cùng Idempote
   expect(keys).toHaveLength(2)
   expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/)
   expect(keys[1]).toBe(keys[0])
+})
+
+it('restores the Excel trigger after warehouse loading blurs it and Escape closes the wizard', async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal('fetch', async (url: string) =>
+    json(url.endsWith('/categories') ? { categories: [] } : { products: [] }),
+  )
+  let resolve!: (value: ReturnType<typeof createDemoInventorySnapshot>) => void
+  const pending = new Promise<ReturnType<typeof createDemoInventorySnapshot>>((done) => {
+    resolve = done
+  })
+  vi.spyOn(inventoryService, 'load').mockReturnValue(pending)
+  render(<ProductsPage />)
+  const trigger = screen.getByRole('button', { name: 'Nhập từ Excel' })
+  await waitFor(() => expect(trigger).toBeEnabled())
+  // Simulate Chrome's focus state after the loading button becomes disabled.
+  fireEvent.click(trigger)
+  expect(trigger).toBeDisabled()
+  expect(document.body).toHaveFocus()
+  resolve(createDemoInventorySnapshot())
+  await screen.findByRole('dialog')
+  await user.tab()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(trigger).toHaveFocus()
 })
 
 it('accepts inventory audit events without an entity target', () => {

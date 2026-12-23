@@ -5,6 +5,7 @@ import { renderQuotationCatalog } from './renderQuotationCatalog'
 import { renderQuotationSelectedList } from './renderQuotationSelectedList'
 import { renderQuotationDetailCard } from './renderQuotationDetailCard'
 import { renderQuotationReview } from './renderQuotationReview'
+import { QUO } from './classes'
 
 export function renderQuotationBuilder(model: QuotationBuilderViewState) {
   const {
@@ -33,9 +34,9 @@ export function renderQuotationBuilder(model: QuotationBuilderViewState) {
     partyFields,
   } = model
   return (
-    <div className="quotation-builder">
-      <div className="quotation-intro">
-        <span className="quotation-heading-icon">
+    <div className={QUO.builder}>
+      <div className={QUO.intro}>
+        <span className={QUO.headingIcon}>
           <FileText size={22} />
         </span>
         <div>
@@ -52,7 +53,7 @@ export function renderQuotationBuilder(model: QuotationBuilderViewState) {
           </p>
         </div>
       </div>
-      <div className="quotation-inventory-source">
+      <div className={QUO.inventorySource}>
         <div>
           <strong>
             {catalog
@@ -94,7 +95,7 @@ export function renderQuotationBuilder(model: QuotationBuilderViewState) {
           </label>
         )}
       </div>
-      <nav className="quotation-steps" aria-label={t('Các bước tạo báo giá', 'Quotation steps')}>
+      <nav className={QUO.steps} aria-label={t('Các bước tạo báo giá', 'Quotation steps')}>
         {(['products', 'details', 'review'] as const).map((value, index) => (
           <button
             key={value}
@@ -121,29 +122,26 @@ export function renderQuotationBuilder(model: QuotationBuilderViewState) {
         ))}
       </nav>
       {error && (
-        <p className="quotation-error" role="alert" ref={errorRef} tabIndex={-1}>
+        <p className={QUO.error} role="alert" ref={errorRef} tabIndex={-1}>
           {error}
         </p>
       )}
 
       {step === 'products' && (
-        <div className="quotation-selection">
+        <div className={QUO.selection}>
           {renderQuotationCatalog(model)}
-          <aside
-            className="quotation-basket"
-            aria-label={t('Sản phẩm đã chọn', 'Selected products')}
-          >
-            <div className="quotation-section-heading">
+          <aside className={QUO.basket} aria-label={t('Sản phẩm đã chọn', 'Selected products')}>
+            <div className={QUO.sectionHeading}>
               <h3>
                 <ShoppingBag size={17} />
                 {t('Đã chọn', 'Selected')}
               </h3>
-              <span className="quotation-count">{form.items.length} / 200</span>
+              <span className={QUO.count}>{form.items.length} / 200</span>
             </div>
             {form.items.length ? (
               renderQuotationSelectedList(model)
             ) : (
-              <div className="quotation-basket-empty">
+              <div className={QUO.basketEmpty}>
                 <ShoppingBag size={32} />
                 <strong>
                   {t('Chọn đúng sản phẩm khách cần', 'Choose what your customer needs')}
@@ -156,11 +154,11 @@ export function renderQuotationBuilder(model: QuotationBuilderViewState) {
                 </p>
               </div>
             )}
-            <div className="quotation-basket-total">
+            <div className={QUO.basketTotal}>
               <span>{t('Tạm tính', 'Subtotal')}</span>
               <strong>{displayMoney(totals.subtotal)}</strong>
             </div>
-            <p className="quotation-footnote">
+            <p className={QUO.footnote}>
               {t(
                 'Báo giá không giữ tồn kho. Số lượng có thể lớn hơn tồn kho hiện tại.',
                 'Quotations do not reserve stock. Quantities can exceed current stock.',
@@ -171,16 +169,16 @@ export function renderQuotationBuilder(model: QuotationBuilderViewState) {
       )}
 
       {step === 'details' && (
-        <fieldset className="quotation-details" disabled={busy}>
-          <div className="quotation-detail-columns">
+        <fieldset className={QUO.details} disabled={busy}>
+          <div className={QUO.detailColumns}>
             {partyFields('seller')}
             {partyFields('customer')}
           </div>
           {renderQuotationDetailCard(model)}
-          <section className="quotation-detail-card">
+          <section className={QUO.detailCard}>
             <h3>{t('Điều khoản & ghi chú', 'Terms & notes')}</h3>
-            <div className="quotation-field-grid">
-              <label className="quotation-field">
+            <div className={QUO.fieldGrid}>
+              <label className={QUO.field}>
                 <span>{t('Thanh toán', 'Payment terms')}</span>
                 <textarea
                   rows={2}
@@ -193,7 +191,7 @@ export function renderQuotationBuilder(model: QuotationBuilderViewState) {
                   onChange={(event) => setForm({ ...form, paymentTerms: event.target.value })}
                 />
               </label>
-              <label className="quotation-field">
+              <label className={QUO.field}>
                 <span>{t('Giao hàng', 'Delivery terms')}</span>
                 <textarea
                   rows={2}
@@ -207,7 +205,7 @@ export function renderQuotationBuilder(model: QuotationBuilderViewState) {
                 />
               </label>
             </div>
-            <label className="quotation-field">
+            <label className={QUO.field}>
               <span>{t('Ghi chú cho khách hàng', 'Customer notes')}</span>
               <textarea
                 rows={2}
@@ -226,10 +224,10 @@ export function renderQuotationBuilder(model: QuotationBuilderViewState) {
 
       {step === 'review' && renderQuotationReview(model)}
 
-      <div className="quotation-actions">
+      <div className={QUO.actions}>
         <div>
           {step === 'products' ? (
-            <span className="quotation-action-count">
+            <span className={QUO.actionCount}>
               {form.items.length} {t('sản phẩm đã chọn', 'products selected')}
             </span>
           ) : (
@@ -248,7 +246,7 @@ export function renderQuotationBuilder(model: QuotationBuilderViewState) {
           )}
         </div>
         <div>
-          <span className="quotation-footer-total">
+          <span className={QUO.footerTotal}>
             {t('Tổng', 'Total')}
             <strong>{displayMoney(totals.total)}</strong>
           </span>

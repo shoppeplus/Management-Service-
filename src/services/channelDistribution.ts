@@ -12,8 +12,17 @@ interface ChannelBase {
   categories: string[]
 }
 
+export interface RemovalSale {
+  leaderId: string
+  saleId: string
+  open: number
+  pending: number
+  resolved: number
+  closed: number
+}
 export interface AdminDistributionChannel extends ChannelBase {
   leaderIds: string[]
+  removalImpact?: { version: string; sales: RemovalSale[] }
 }
 
 export interface LeadDistributionSale extends DistributionPerson {
@@ -70,6 +79,21 @@ const isChannelBase = (value: unknown): value is ChannelBase =>
   typeof value.accountName === 'string' &&
   isStringList(value.categories)
 
+const isRemovalImpact = (value: unknown) =>
+  isRecord(value) &&
+  typeof value.version === 'string' &&
+  /^[a-f0-9]{64}$/.test(value.version) &&
+  Array.isArray(value.sales) &&
+  value.sales.every(
+    (sale: unknown) =>
+      isRecord(sale) &&
+      typeof sale.leaderId === 'string' &&
+      typeof sale.saleId === 'string' &&
+      [sale.open, sale.pending, sale.resolved, sale.closed].every(
+        (n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0,
+      ),
+  )
+
 const isAdminSnapshot = (value: unknown): value is AdminDistributionSnapshot =>
   isRecord(value) &&
   value.role === 'admin' &&
@@ -79,7 +103,10 @@ const isAdminSnapshot = (value: unknown): value is AdminDistributionSnapshot =>
   Array.isArray(value.connections) &&
   value.connections.every(
     (connection) =>
-      isChannelBase(connection) && isRecord(connection) && isStringList(connection.leaderIds),
+      isChannelBase(connection) &&
+      isRecord(connection) &&
+      isStringList(connection.leaderIds) &&
+      isRemovalImpact(connection.removalImpact),
   )
 
 const isLeadChannel = (value: unknown): value is LeadDistributionChannel =>
@@ -191,9 +218,14 @@ export function createChannelDistributionService({
       connectionId: string,
       categories: string[],
       leaderIds: string[],
+      confirmedRemoval?: string,
     ): Promise<ChannelDistributionSnapshot> {
       return parseSnapshot(
-        await request(connectionPath(connectionId), 'PATCH', { categories, leaderIds }),
+        await request(connectionPath(connectionId), 'PATCH', {
+          categories,
+          leaderIds,
+          confirmedRemoval,
+        }),
       )
     },
     async preview(connectionId: string, saleIds: string[]): Promise<DistributionPreview> {

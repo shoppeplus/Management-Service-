@@ -3,6 +3,7 @@ import { dateTime } from '../../lib/operationDomain'
 import { Panel, Table } from './ui/InventoryPrimitives'
 import type { useInventoryDerived } from './useInventoryDerived'
 import type { useInventoryPageController } from './useInventoryPageController'
+import { INV } from '../../components/inventoryShellClasses'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 type Derived = ReturnType<typeof useInventoryDerived>
@@ -47,20 +48,21 @@ export function OperationalPanels({
         <Panel
           title={t('Giữ chỗ tồn kho khả dụng', 'Available stock reservations')}
           action={
-            <div className="inv-actions">
+            <div className={INV.actions}>
               {actionButton('reservation', 'reservation.create', t('Tạo giữ chỗ', 'Reserve stock'))}
-              {can('reservation.expireStale') && derived.expiredReservationCount > 0 && (
-                <button
-                  className="button button-secondary"
-                  disabled={busy || loading || !inventoryEnabled}
-                  onClick={() => void run('reservation.expireStale', {}).catch(() => {})}
-                >
-                  {t(
-                    'Giải phóng giữ chỗ quá hạn ở tất cả kho',
-                    'Release expired reservations across all warehouses',
-                  )}
-                </button>
-              )}
+              {can('reservation.expireStale') &&
+                (data.workspace?.expired ?? derived.expiredReservationCount) > 0 && (
+                  <button
+                    className="button button-secondary"
+                    disabled={busy || loading || !inventoryEnabled}
+                    onClick={() => void run('reservation.expireStale', {}).catch(() => {})}
+                  >
+                    {t(
+                      'Giải phóng giữ chỗ quá hạn ở tất cả kho',
+                      'Release expired reservations across all warehouses',
+                    )}
+                  </button>
+                )}
             </div>
           }
         >
@@ -107,7 +109,7 @@ export function OperationalPanels({
           title={t('Kiểm kê và đối soát', 'Physical counts and reconciliation')}
           action={actionButton('count', 'count.create', t('Tạo đợt kiểm kê', 'Create stock count'))}
         >
-          <p className="inv-note inv-panel-note">
+          <p className={INV.panelNote}>
             {t(
               'Ghi số đếm thực tế rồi duyệt chênh lệch. Máy chủ kiểm tra biến động sau thời điểm mở kiểm kê trước khi điều chỉnh.',
               'Record physical quantities, then approve variances. The server checks stock changes since the count opened before adjusting.',
@@ -131,7 +133,7 @@ export function OperationalPanels({
                 <td>{statusName(count.status)}</td>
                 <td>{dateTime(count.createdAt, locale)}</td>
                 <td>
-                  <div className="inv-actions">
+                  <div className={INV.actions}>
                     {!['approved', 'completed', 'cancelled'].includes(count.status) &&
                       can('count.record') && (
                         <button

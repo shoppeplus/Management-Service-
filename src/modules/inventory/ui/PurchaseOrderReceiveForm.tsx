@@ -5,6 +5,7 @@ import { Modal } from '../../../components/shared'
 import { useI18n } from '../../../i18n'
 import type { InventorySnapshot, PurchaseOrder } from '../types'
 import type { RunCommand } from '../InventoryForms'
+import { INV } from '../../../components/inventoryShellClasses'
 export function PurchaseOrderReceiveForm({
   data,
   purchaseOrder,
@@ -131,8 +132,8 @@ export function PurchaseOrderReceiveForm({
         if (!busy) onClose()
       }}
     >
-      <form className="inv-form modal-body" onSubmit={(event) => void submit(event)}>
-        <p className="inv-note">
+      <form className={INV.form} onSubmit={(event) => void submit(event)}>
+        <p className={INV.formNote}>
           {t(
             'Phiếu nhận được tạo ở trạng thái nháp. Duyệt và ghi sổ phiếu trong mục Chứng từ để cập nhật số lượng đã nhận và tồn kho.',
             'A receiving document is created as a draft. Approve and post it in Documents to update received quantities and inventory.',
@@ -155,11 +156,11 @@ export function PurchaseOrderReceiveForm({
           }
           const maxQuantity = receivableQuantity(line)
           return (
-            <fieldset key={line.id} disabled={busy} className="inv-document-line">
+            <fieldset key={line.id} disabled={busy} className={INV.documentLine}>
               <legend>
                 {t('Dòng hàng', 'Line')} {index + 1}
               </legend>
-              <p className="inv-note">
+              <p className={INV.formNote}>
                 <strong>
                   {sku?.sku ?? line.skuId} · {sku?.name ?? line.skuId}
                 </strong>
@@ -170,7 +171,7 @@ export function PurchaseOrderReceiveForm({
                 {' · '}
                 {t('Đang chờ ghi sổ', 'Pending posting')} {line.pendingReceiptQuantity}
               </p>
-              <div className="inv-form-grid">
+              <div className={INV.formGrid}>
                 <label>
                   <span>{t('Số lượng nhận', 'Receipt quantity')}</span>
                   <input
@@ -212,11 +213,11 @@ export function PurchaseOrderReceiveForm({
           )
         })}
         {error && (
-          <p className="inv-error" role="alert">
+          <p className={INV.formError} role="alert">
             {error}
           </p>
         )}
-        <div className="inv-actions">
+        <div className={INV.formActions}>
           <button
             type="button"
             className="button button-secondary"

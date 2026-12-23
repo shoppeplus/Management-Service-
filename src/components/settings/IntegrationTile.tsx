@@ -1,13 +1,18 @@
 import { ChevronRight } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { useId } from 'react'
 import type { ReactNode } from 'react'
 import { useI18n } from '../../i18n'
+import { INT, sectionIconClass } from './integrations/classes'
+
+export type IntegrationTone =
+  'ai' | 'messaging' | 'other' | `channel-brand-${'shopee' | 'lazada' | 'tiktok'}`
 
 interface Props {
   title: string
   description: string
-  icon: LucideIcon
-  tone: 'ai' | 'marketplace' | 'messaging' | 'other'
+  icon: ReactNode
+  restoreFocus: boolean
+  tone: IntegrationTone
   status: ReactNode
   onSelect: () => void
 }
@@ -15,26 +20,32 @@ interface Props {
 export default function IntegrationTile({
   title,
   description,
-  icon: Icon,
+  icon,
+  restoreFocus,
   tone,
   status,
   onSelect,
 }: Props) {
   const { t } = useI18n()
+  const statusId = useId()
   return (
     <button
       type="button"
-      className="integration-tile"
+      className={INT.tile}
+      autoFocus={restoreFocus}
+      aria-describedby={statusId}
       aria-label={t(`Mở cấu hình ${title}`, `Configure ${title}`)}
       onClick={onSelect}
     >
-      <span className={`integration-section-icon ${tone}`}>
-        <Icon size={18} aria-hidden="true" />
+      <span className={sectionIconClass(tone, '@max-[480px]:[grid-area:1/1/3]')} aria-hidden="true">
+        {icon}
       </span>
-      <span className="integration-tile-copy">
+      <span className={INT.tileCopy}>
         <strong>{title}</strong>
         <small>{description}</small>
-        <span className="integration-tile-status">{status}</span>
+      </span>
+      <span id={statusId} className={INT.tileStatus}>
+        {status}
       </span>
       <ChevronRight size={16} aria-hidden="true" />
     </button>

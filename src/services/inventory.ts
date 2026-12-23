@@ -1,3 +1,4 @@
+import { warrantyAgingResponse } from '../types/warrantyAging'
 import { notifyAuthenticationExpired } from './authSession'
 import type { WarrantyAgingResponse } from '../types/inventory'
 import {
@@ -25,6 +26,12 @@ export {
 export function createInventoryService(baseUrl = '') {
   let actorScope: string | null = null
   let sessionGeneration = 0
+  let verifiedSession: InventoryAccountSession | null = null
+  function resetSession() {
+    sessionGeneration++
+    actorScope = null
+    verifiedSession = null
+  }
   const canonical = (value: unknown): unknown =>
     Array.isArray(value)
       ? value.map(canonical)
@@ -103,8 +110,7 @@ export function createInventoryService(baseUrl = '') {
       }
       if (!response.ok) {
         if (response.status === 401 && generation === sessionGeneration) {
-          sessionGeneration++
-          actorScope = null
+          resetSession()
         }
         if (response.status === 401) notifyAuthenticationExpired()
         const error = isRecord(value) && isRecord(value.error) ? value.error : {}
@@ -142,13 +148,14 @@ export function createInventoryService(baseUrl = '') {
       if (filters.limit) query.set('limit', String(filters.limit))
       const suffix = query.size ? `?${query.toString()}` : ''
       const value = await request(`/inventory/warranty-aging${suffix}`)
-      if (!isRecord(value) || !Array.isArray(value.items) || !isRecord(value.summary))
+      const result = warrantyAgingResponse.safeParse(value)
+      if (!result.success)
         throw new InventoryApiError(
           502,
           'INVALID_WARRANTY_AGING',
           'Dữ liệu cảnh báo bảo hành không hợp lệ.',
         )
-      return value as unknown as WarrantyAgingResponse
+      return result.data
     },
     async load(
       filters: {
@@ -173,16 +180,20 @@ export function createInventoryService(baseUrl = '') {
       return data
     },
     async login(email: string, password: string) {
-      sessionGeneration++
-      actorScope = null
+      resetSession()
       await request('/auth/login', 'POST', { email, password })
     },
     async register(input: { companyName: string; name: string; email: string; password: string }) {
-      sessionGeneration++
-      actorScope = null
+      resetSession()
       await request('/auth/register', 'POST', input)
     },
-    async checkSession(): Promise<InventoryAccountSession> {
+    async checkSession(accessPermissions?: readonly string[]): Promise<InventoryAccountSession> {
+      // Only the menu with the exact array supplied by the current gate can reuse its result.
+      // Calls from the gate itself always verify the cookie with the server.
+      if (verifiedSession && verifiedSession.permissions === accessPermissions)
+        return verifiedSession
+      const generation = sessionGeneration
+      verifiedSession = null
       const value: unknown = await request('/auth/me')
       if (!isAccountSession(value))
         throw new InventoryApiError(
@@ -190,9 +201,11 @@ export function createInventoryService(baseUrl = '') {
           'INVALID_ACCOUNT_SESSION',
           'Thông tin phiên đăng nhập không hợp lệ. / Invalid account session.',
         )
+      if (generation === sessionGeneration) verifiedSession = value
       return value
     },
     async changePassword(currentPassword: string, newPassword: string) {
+      verifiedSession = null
       return request('/auth/password', 'POST', { currentPassword, newPassword })
     },
     async listUsers(): Promise<InventoryAccountUser[]> {
@@ -271,8 +284,7 @@ export function createInventoryService(baseUrl = '') {
       return request(`/auth/users/${encodeURIComponent(id)}`, 'PATCH', input)
     },
     async logout() {
-      sessionGeneration++
-      actorScope = null
+      resetSession()
       await request('/auth/session', 'DELETE')
     },
     async command(action: string, input: Record<string, unknown>) {

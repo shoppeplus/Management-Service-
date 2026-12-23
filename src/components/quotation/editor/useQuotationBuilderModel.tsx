@@ -1,5 +1,6 @@
 import { useQuotationActions } from './useQuotationActions'
 import type { Props } from './quotationEditorTypes'
+import { QUO } from './classes'
 
 export function useQuotationBuilderModel({
   customer,
@@ -22,21 +23,21 @@ export function useQuotationBuilderModel({
   const { t, form, updateParty } = previous
 
   const partyFields = (party: 'seller' | 'customer') => (
-    <section className="quotation-detail-card">
+    <section className={QUO.detailCard}>
       <h3>
         {party === 'seller'
           ? t('Thông tin bên bán', 'Seller details')
           : t('Khách hàng nhận báo giá', 'Recipient details')}
       </h3>
       {party === 'seller' && (
-        <p className="quotation-muted">
+        <p className={QUO.muted}>
           {t(
             'Nhập thông tin liên hệ thực tế để khách phản hồi.',
             'Add your business contact so the customer can respond.',
           )}
         </p>
       )}
-      <label className="quotation-field">
+      <label className={QUO.field}>
         <span>
           {t('Tên', 'Name')} <b>*</b>
         </span>
@@ -55,8 +56,8 @@ export function useQuotationBuilderModel({
           }
         />
       </label>
-      <div className="quotation-field-grid">
-        <label className="quotation-field">
+      <div className={QUO.fieldGrid}>
+        <label className={QUO.field}>
           <span>{t('Số điện thoại', 'Phone')}</span>
           <input
             type="tel"
@@ -70,7 +71,7 @@ export function useQuotationBuilderModel({
             }
           />
         </label>
-        <label className="quotation-field">
+        <label className={QUO.field}>
           <span>Email</span>
           <input
             type="email"
@@ -85,7 +86,7 @@ export function useQuotationBuilderModel({
           />
         </label>
       </div>
-      <label className="quotation-field">
+      <label className={QUO.field}>
         <span>{t('Địa chỉ', 'Address')}</span>
         <textarea
           rows={2}

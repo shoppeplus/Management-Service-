@@ -200,5 +200,44 @@ describe('Team & Jobs domain logic and access control', () => {
         shopIds: ['shop-2'],
       }),
     ).toBe(false)
+
+    const messengerConv = {
+      ...electronicsConv,
+      channel: 'messenger' as const,
+      connectionId: 'fbm-ommi-x',
+      subject: 'chào shop',
+      category: undefined,
+      tags: [],
+      assigneeId: null,
+    }
+    expect(
+      isConversationInCategoryScope(messengerConv, {
+        tier: 'F1',
+        isTenantWide: false,
+        categories: ['Mỹ phẩm'],
+        connectionIds: ['fbm-ommi-x'],
+      }),
+    ).toBe(true)
+    expect(
+      isConversationInCategoryScope(messengerConv, {
+        tier: 'F2',
+        isTenantWide: false,
+        categories: ['Mỹ phẩm'],
+        connectionIds: ['fbm-ommi-x'],
+        userIds: ['sale-1'],
+      }),
+    ).toBe(false)
+    expect(
+      isConversationInCategoryScope(
+        { ...messengerConv, assigneeId: 'sale-1' },
+        {
+          tier: 'F2',
+          isTenantWide: false,
+          categories: ['Mỹ phẩm'],
+          connectionIds: ['fbm-ommi-x'],
+          userIds: ['sale-1'],
+        },
+      ),
+    ).toBe(true)
   })
 })

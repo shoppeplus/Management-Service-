@@ -4,6 +4,7 @@ import { Modal } from './shared'
 import { useConversationSalesModel } from './sales/useConversationSalesModel'
 import { renderSalesAnalysisControls } from './sales/renderSalesAnalysisControls'
 import type { Props } from './sales/Props'
+import { SALES } from './inboxSalesClasses'
 
 export default function ConversationSales({ conversation, customer, onNotify, onClose }: Props) {
   const model = useConversationSalesModel({ conversation, customer, onNotify, onClose })
@@ -18,8 +19,8 @@ export default function ConversationSales({ conversation, customer, onNotify, on
         initialReference={`conversation:${conversation.id}`}
         initialNote={form.note}
         initialLines={form.lines}
-        formClassName="conversation-sales-order-form"
-        modalClassName="conversation-sales-order-modal"
+        formClassName={SALES.orderForm}
+        modalClassName={SALES.orderModal}
         onClose={() => setForm(null)}
         onCreated={(id) => {
           setCreatedId(id)
@@ -30,9 +31,9 @@ export default function ConversationSales({ conversation, customer, onNotify, on
   }
   return (
     <Modal title={t('Tạo đơn nhanh', 'Quick order')} onClose={onClose}>
-      <div className="modal-body conversation-sales-dialog">
-        <div className="sales-heading">
-          <div className="sales-customer-context">
+      <div className={SALES.dialog}>
+        <div className={SALES.heading}>
+          <div className={SALES.customerContext}>
             <ShoppingBag size={18} />
             <div>
               <strong>{customer.name}</strong>
@@ -51,16 +52,16 @@ export default function ConversationSales({ conversation, customer, onNotify, on
           </button>
         </div>
         {created && (
-          <div className="sales-created" role="status">
+          <div className={SALES.created} role="status">
             <CheckCircle2 size={15} />
             <span>
               {t('Đã tạo đơn nháp', 'Draft created')} <strong>{created.number}</strong>
             </span>
           </div>
         )}
-        <div className="sales-body">
+        <div className={SALES.body}>
           {loading && (
-            <p className="sales-muted" role="status">
+            <p className={SALES.muted} role="status">
               <LoaderCircle size={13} className="spin" />
               {t(
                 'Đang tải sản phẩm và đơn hàng từ kho…',
@@ -70,7 +71,7 @@ export default function ConversationSales({ conversation, customer, onNotify, on
           )}
           {data && renderSalesAnalysisControls(model)}
           {error && (
-            <div className="sales-warning" role="alert">
+            <div className={SALES.warning} role="alert">
               <p>{error}</p>
               <button
                 className="button button-secondary"

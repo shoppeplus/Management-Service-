@@ -1,0 +1,110 @@
+/* Scoped container-query table-to-card layout and sidebar/shell cross-rules for Inventory. */
+@media (min-width: 641px) {
+  .ops-shell:has(.main-sidebar .has-inventory-submenu) .inv-workspace-nav {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .ops-shell:has(.inventory-page) .ops-demo-mode {
+    display: none;
+  }
+}
+.inv-table-scroll[data-records] {
+  container-type: inline-size;
+}
+@container (max-width: 740px) {
+  [data-records] > .inv-table,
+  [data-records] > .inv-table > tbody {
+    display: block;
+    min-width: 0;
+  }
+  [data-records] > .inv-table > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  [data-records] > .inv-table > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+    padding: 14px 16px;
+    border-top: 1px solid var(--border);
+  }
+  [data-records] > .inv-table > tbody > tr > td {
+    border: 0;
+    padding: 0;
+    font-size: 14px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    min-width: 0;
+    &:nth-child(1) {
+      --label: var(--column-1);
+    }
+    &:nth-child(2) {
+      --label: var(--column-2);
+    }
+    &:nth-child(3) {
+      --label: var(--column-3);
+    }
+    &:nth-child(4) {
+      --label: var(--column-4);
+    }
+    &:nth-child(5) {
+      --label: var(--column-5);
+    }
+    &:nth-child(6) {
+      --label: var(--column-6);
+    }
+    &:nth-child(7) {
+      --label: var(--column-7);
+    }
+    &:nth-child(8) {
+      --label: var(--column-8);
+    }
+    &:not(.inv-empty)::before {
+      content: var(--label);
+      display: block;
+      color: var(--secondary-text);
+      font-size: 12px;
+      margin-bottom: 2px;
+    }
+    &:empty,
+    &:has(> .inv-actions:only-child:empty) {
+      display: none;
+    }
+    &.inv-empty,
+    &:has(.inv-actions),
+    &:has(> .button) {
+      grid-column: 1 / -1;
+    }
+    &.inv-empty {
+      padding: 14px 0;
+    }
+    & button {
+      min-height: 44px;
+      margin-top: 0;
+    }
+  }
+  [data-records='documents'] td:first-child,
+  [data-records='orders'] td:is(:first-child, :nth-child(4), :nth-child(5)),
+  [data-records='ledger'] td:last-child {
+    grid-column: 1 / -1;
+  }
+  [data-records='documents'] > .inv-table > tbody > tr > td:first-child::before {
+    display: none;
+  }
+  [data-records='documents'] td:first-child .inv-text-button {
+    font-size: 15px;
+  }
+  [data-records='stock'] .inv-stock-expiry {
+    --label: var(--column-9);
+    grid-column: 1 / -1;
+  }
+}
+@container (740px < width <= 980px) {
+  [data-records='stock'] .inv-table :is(th, td) {
+    padding-inline: 8px;
+  }
+}

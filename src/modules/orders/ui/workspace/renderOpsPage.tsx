@@ -12,6 +12,7 @@ import { SalesActionForm } from '../SalesOrderPanel'
 import BusinessOrderCreateForm from '../../BusinessOrderCreateForm'
 import type { LiveOrdersWorkspaceViewState } from './useLiveOrdersWorkspaceModel'
 import { renderOpsCard } from './renderOpsCard'
+import { OPS } from '../../../../components/operationsClasses'
 
 export function renderOpsPage(model: LiveOrdersWorkspaceViewState) {
   const {
@@ -36,17 +37,18 @@ export function renderOpsPage(model: LiveOrdersWorkspaceViewState) {
     closeCreate,
     createBusinessOrder,
   } = model
+  const counts = data?.workspace?.counts
   return (
-    <main className="ops-page orders-page" aria-label={t('Đơn hàng', 'Orders')}>
+    <main className={`${OPS.page} orders-page`} aria-label={t('Đơn hàng', 'Orders')}>
       <ModulePageHeader
-        eyebrow="SMARTSALES / ORDERS"
+        eyebrow={t('QUẢN LÝ ĐƠN HÀNG', 'SMARTSALES / ORDERS')}
         title={t('Đơn hàng', 'Orders')}
         description={t(
           'Quản lý đơn bán và tình trạng xử lý. Sản phẩm, giá bán và số lượng khả dụng được lấy trực tiếp từ danh mục kho.',
           'Manage sales orders and their progress. Products, selling prices and available quantities come directly from inventory.',
         )}
         action={
-          <div className="orders-header-actions">
+          <div className="flex items-center gap-2 max-[760px]:w-full max-[760px]:[&>button]:flex-1 max-[760px]:[&>button]:justify-center">
             <button
               className="button button-secondary"
               disabled={loading || busy}
@@ -67,19 +69,28 @@ export function renderOpsPage(model: LiveOrdersWorkspaceViewState) {
         }
       />
       {error && (
-        <div className="orders-notice orders-notice-error" role="alert">
+        <div
+          className="mb-4 flex items-start gap-[9px] rounded-[8px] border border-[#f0cbd0] bg-[#fff5f6] px-[13px] py-[11px] text-[12px] leading-[1.5] text-[#a93c4b] [&_svg]:mt-[1px] [&_svg]:shrink-0"
+          role="alert"
+        >
           <AlertTriangle size={16} />
           <span>{error}</span>
         </div>
       )}
       {notice && (
-        <div className="orders-notice orders-notice-success" role="status">
+        <div
+          className="mb-4 flex items-start gap-[9px] rounded-[8px] border border-[#cce5d6] bg-[#f4fbf6] px-[13px] py-[11px] text-[12px] leading-[1.5] text-[#327151] [&_svg]:mt-[1px] [&_svg]:shrink-0"
+          role="status"
+        >
           <Check size={16} />
           <span>{notice}</span>
         </div>
       )}
       {!data ? (
-        <section className="ops-card orders-loading" aria-live="polite">
+        <section
+          className={`${OPS.card} grid min-h-[140px] place-items-center text-[12px] text-[#858b9d]`}
+          aria-live="polite"
+        >
           {loading
             ? t('Đang tải đơn hàng…', 'Loading orders…')
             : t('Chưa thể tải dữ liệu đơn hàng.', 'Order data is unavailable.')}
@@ -87,7 +98,7 @@ export function renderOpsPage(model: LiveOrdersWorkspaceViewState) {
       ) : (
         <>
           {loading && (
-            <p className="ops-muted" role="status">
+            <p className={OPS.muted} role="status">
               {t('Đang đồng bộ dữ liệu…', 'Syncing data…')}
             </p>
           )}
@@ -95,26 +106,32 @@ export function renderOpsPage(model: LiveOrdersWorkspaceViewState) {
             items={[
               {
                 label: t('Tất cả đơn', 'All orders'),
-                value: data.salesOrders.length,
+                value: counts?.all ?? data.salesOrders.length,
                 icon: ShoppingBag,
               },
               {
                 label: t('Đơn nháp', 'Draft orders'),
-                value: data.salesOrders.filter((order) => order.status === 'draft').length,
+                value:
+                  counts?.draft ??
+                  data.salesOrders.filter((order) => order.status === 'draft').length,
                 icon: ClipboardList,
                 color: 'amber',
               },
               {
                 label: t('Đã giữ hàng', 'Reserved'),
-                value: data.salesOrders.filter((order) => order.status === 'confirmed').length,
+                value:
+                  counts?.confirmed ??
+                  data.salesOrders.filter((order) => order.status === 'confirmed').length,
                 icon: PackageCheck,
                 color: 'blue',
               },
               {
                 label: t('Đã xuất kho', 'Fulfilled'),
-                value: data.salesOrders.filter((order) =>
-                  ['fulfilled', 'returned'].includes(order.status),
-                ).length,
+                value:
+                  counts?.shipped ??
+                  data.salesOrders.filter((order) =>
+                    ['fulfilled', 'returned'].includes(order.status),
+                  ).length,
                 icon: Check,
                 color: 'green',
               },

@@ -1,3 +1,4 @@
+import { pollWhileVisible } from '../../../lib/polling'
 import { useEffect, useRef, useState } from 'react'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import { AI_ASSISTANT_ENABLED } from '../../../lib/featureFlags'
@@ -99,9 +100,10 @@ export function useInboxAssistantSync({
     if (!AI_ASSISTANT_ENABLED || mode !== 'live' || assistantMode !== 'auto_reply') return
     let active = true
     let timer: ReturnType<typeof setTimeout> | null = null
+    let inFlight = false
     let failureCount = 0
     const schedule = () => {
-      if (!active) return
+      if (!active || document.hidden || inFlight) return
       const delay = Math.min(5000 * 2 ** failureCount, 60000)
       timer = setTimeout(() => void processJobs(), delay)
     }
@@ -111,6 +113,8 @@ export function useInboxAssistantSync({
         schedule()
         return
       }
+      if (inFlight) return
+      inFlight = true
       try {
         const result = await inboxAssistantService.processDueJobs()
         if (!active) return
@@ -144,6 +148,7 @@ export function useInboxAssistantSync({
         failureCount = Math.min(failureCount + 1, 4)
         if (active && failureCount === 1) notify(errorText(cause), 'error')
       } finally {
+        inFlight = false
         schedule()
       }
     }
@@ -175,22 +180,22 @@ export function useInboxAssistantSync({
     if (!AI_ASSISTANT_ENABLED || mode !== 'live') return
     let active = true
     const refreshEscalations = async () => {
-      if (document.hidden) return
       try {
         const escalations = await inboxAssistantService.listEscalations()
         if (active)
           setAssistantEscalations(
             escalations.filter((escalation) => !resolvedEscalationIds.current.has(escalation.id)),
           )
+        return true
       } catch (cause) {
         if (active) notify(errorText(cause), 'error')
+        return false
       }
     }
-    void refreshEscalations()
-    const interval = setInterval(() => void refreshEscalations(), 30000)
+    const stop = pollWhileVisible(refreshEscalations, 30000)
     return () => {
       active = false
-      clearInterval(interval)
+      stop()
     }
   }, [mode, notify, resolvedEscalationIds])
 

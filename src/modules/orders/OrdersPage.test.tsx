@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import I18nProvider from '../../i18n/I18nProvider'
 import InventoryAuthPage from '../inventory/InventoryAuthPage'
-import { InventoryApiError, inventoryService } from '../inventory/service'
+import { InventoryApiError, workspaceService as inventoryService } from '../inventory/service'
 import type { InventorySnapshot } from '../inventory/types'
 import { OperationsContext } from '../../lib/operationsContext'
 import type { OperationsContextValue } from '../../lib/operationsContext'
@@ -18,8 +18,7 @@ vi.mock('../inventory/service', async (importOriginal) => {
   const original = await importOriginal<typeof import('../inventory/service')>()
   return {
     ...original,
-    inventoryService: {
-      ...original.inventoryService,
+    workspaceService: {
       load: vi.fn(),
       command: vi.fn(),
     },
@@ -226,6 +225,35 @@ it('keeps the Orders page separate while creating an order from inventory-priced
       }),
     ),
   )
+})
+
+it('pages orders on the server and keeps the count across pages', async () => {
+  vi.mocked(inventoryService.load).mockImplementation(async (filters) => {
+    const page = filters && 'query' in filters && filters.query.includes('page=2') ? 2 : 1
+    const data = snapshot()
+    data.salesOrders = [
+      {
+        id: String(page),
+        number: 'SO-' + page,
+        warehouseId: 'warehouse-a',
+        customerReference: 'Khách A',
+        reference: '',
+        note: '',
+        status: 'draft',
+        fulfillmentDocumentId: null,
+        createdAt: '2026-12-16T09:00:00Z',
+        lines: [],
+      },
+    ]
+    return { ...data, workspace: { view: 'orders', page, pages: 2, total: 21 } }
+  })
+  const user = userEvent.setup()
+  renderOrdersPage(['/orders'])
+  expect(await screen.findByText('SO-1')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Trang sau' }))
+  expect(await screen.findByText('SO-2')).toBeVisible()
+  expect(screen.getByText('21 đơn hàng')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Trang sau' })).toBeDisabled()
 })
 
 it('opens a prefilled canonical order form from a customer profile link', async () => {

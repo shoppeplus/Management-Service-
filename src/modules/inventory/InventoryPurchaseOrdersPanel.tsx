@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { Panel, Table } from './ui/InventoryPrimitives'
 import type { useInventoryDerived } from './useInventoryDerived'
 import type { useInventoryPageController } from './useInventoryPageController'
+import { INV, INV_WS, invTagClass } from '../../components/inventoryShellClasses'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 type Derived = ReturnType<typeof useInventoryDerived>
@@ -48,7 +49,7 @@ export function PurchaseOrdersPanel({
         <Panel
           title={t('Đơn mua hàng và tiến độ nhận', 'Purchase orders and receiving progress')}
           action={
-            <div className="inv-actions">
+            <div className={INV.actions}>
               {can('purchaseRequest.create') && (
                 <button
                   className="button button-secondary"
@@ -62,7 +63,7 @@ export function PurchaseOrdersPanel({
             </div>
           }
         >
-          <p className="inv-note inv-panel-note">
+          <p className={INV.panelNote}>
             {t(
               'Có thể nhận nhiều đợt. Chỉ phiếu đã ghi sổ mới tính vào số lượng đã nhận.',
               'Partial receipts are allowed. Only posted receipts count toward received quantities.',
@@ -70,7 +71,7 @@ export function PurchaseOrdersPanel({
           </p>
           {can('purchaseRequest.read') && (
             <>
-              <h3 className="inv-purchase-section">
+              <h3 className={INV_WS.purchaseSection}>
                 {t('Yêu cầu bổ sung hàng', 'Restock requests')}
               </h3>
               <Table
@@ -107,7 +108,7 @@ export function PurchaseOrdersPanel({
                       ))}
                     </td>
                     <td>
-                      <span className={`inv-tag inv-tag-${request.status}`}>
+                      <span className={invTagClass(request.status)}>
                         {statusName(request.status)}
                       </span>
                       {request.purchaseOrderNumber && (
@@ -138,7 +139,7 @@ export function PurchaseOrdersPanel({
             </>
           )}
           {can('purchaseRequest.read') && (
-            <h3 className="inv-purchase-section">{t('Đơn mua hàng', 'Purchase orders')}</h3>
+            <h3 className={INV_WS.purchaseSection}>{t('Đơn mua hàng', 'Purchase orders')}</h3>
           )}
           <Table
             layout="orders"
@@ -177,7 +178,7 @@ export function PurchaseOrdersPanel({
                   </td>
                   <td>{warehouseName(purchaseOrder.warehouseId)}</td>
                   <td>
-                    <span className={`inv-tag inv-tag-${purchaseOrder.status}`}>
+                    <span className={invTagClass(purchaseOrder.status)}>
                       {statusName(purchaseOrder.status)}
                     </span>
                   </td>
@@ -195,7 +196,7 @@ export function PurchaseOrdersPanel({
                   </td>
                   <td>{money(purchaseValue(purchaseOrder.lines), locale)}</td>
                   <td>
-                    <div className="inv-actions">
+                    <div className={INV.actions}>
                       {purchaseOrder.status === 'draft' && can('purchaseOrder.approve') && (
                         <button
                           className="button button-secondary"
@@ -229,7 +230,7 @@ export function PurchaseOrdersPanel({
                         )}
                       {purchaseOrder.receiptDocumentIds.length > 0 && (
                         <button
-                          className="inv-text-button"
+                          className={INV.textButton}
                           disabled={busy || loading}
                           onClick={() =>
                             navigate(

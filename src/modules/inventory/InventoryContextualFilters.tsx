@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react'
 import type { InventoryPageId } from './InventoryWorkspaceRoutes'
 import type { useInventoryPageController } from './useInventoryPageController'
+import { INV_WS } from '../../components/inventoryShellClasses'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 
@@ -16,35 +17,47 @@ export function InventoryContextualFilters({
     return null
   const showSearch = page === 'stock'
   const showWarehouse = data.warehouses.length > 1 || Boolean(controller.warehouseFilter)
-  const categories =
-    page === 'stock' ? [...new Set(data.skus.map((sku) => sku.category).filter(Boolean))] : []
-  const showCategory =
-    page === 'stock' &&
-    (controller.categoryFilter ||
-      categories.length > 1 ||
-      (categories.length === 1 && data.skus.some((sku) => !sku.category)))
+  const groups = data.workspace?.categories ?? [...new Set(data.skus.map((s) => s.category))]
+  const categories = groups.filter(Boolean)
+  const showCategory = page === 'stock' && (controller.categoryFilter || groups.length > 1)
   const showDates = page === 'documents' || page === 'audit'
 
   if (!showSearch && !showWarehouse && !showDates) return null
+  const layoutClass =
+    page === 'stock'
+      ? INV_WS.filtersStock
+      : page === 'purchasing'
+        ? INV_WS.filtersPurchasing
+        : page === 'overview'
+          ? INV_WS.filtersOverview
+          : INV_WS.filtersDefault
   return (
     <fieldset
-      className={`inv-filters inv-contextual-filters inv-contextual-${page}`}
-      disabled={busy || loading}
+      className={`${INV_WS.filtersBase} ${layoutClass}`}
+      disabled={busy || (loading && !showSearch)}
       aria-label={t('Bộ lọc theo ngữ cảnh', 'Contextual filters')}
     >
       {showSearch && (
-        <label className="inv-search">
-          <Search size={16} />
-          <input
-            aria-label={t('Tìm tên hàng hoặc SKU', 'Search item or SKU')}
-            placeholder={t('Tìm tên hàng hoặc SKU…', 'Search item or SKU…')}
-            value={controller.search}
-            onChange={(event) => controller.setSearch(event.target.value)}
-          />
+        <label className={INV_WS.filterSearch}>
+          <span>{t('Tìm kiếm', 'Search')}</span>
+          <div className="relative">
+            <Search size={16} />
+            <input
+              aria-label={t('Tìm tên hàng hoặc SKU', 'Search item or SKU')}
+              placeholder={t('Tìm tên hàng hoặc SKU…', 'Search item or SKU…')}
+              maxLength={200}
+              value={controller.search}
+              onChange={(event) => controller.setSearch(event.target.value)}
+            />
+          </div>
         </label>
       )}
       {showWarehouse && (
-        <label className="inv-warehouse-filter">
+        <label
+          className={
+            page === 'documents' || page === 'audit' ? 'max-[640px]:col-span-full' : undefined
+          }
+        >
           <span>{t('Kho', 'Warehouse')}</span>
           <select
             value={controller.warehouseFilter}

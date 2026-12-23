@@ -5,7 +5,14 @@ import { isAdministrator, useAppAccess } from '../../lib/access'
 import { APP_MODE } from '../../services/inboxService'
 import { approveImportBatch, getImportBatch, listImportBatches, rejectImportBatch } from './api'
 import type { ImportBatch, ImportBatchListItem } from './types'
-import './catalog-import.css'
+import {
+  ciBatchStatusTone,
+  ciErrorClass,
+  ciNoteClass,
+  ciRowSeverityClass,
+  ciTableClass,
+  ciTableWrapClass,
+} from './classes'
 
 const modeLabel = (
   mode: ImportBatchListItem['importMode'],
@@ -46,7 +53,7 @@ export function ImportApprovalQueue({
     (access.permissions.includes('document.approve') &&
       access.permissions.includes('document.post'))
   const canReview =
-    isAdministrator(access) ||
+    access.permissions.includes('inventory.import.review') ||
     (access.permissions.includes('document.approve') &&
       access.permissions.includes('document.post'))
   const [batches, setBatches] = useState<ImportBatchListItem[]>([])
@@ -123,17 +130,21 @@ export function ImportApprovalQueue({
   if (!canRead || (compact && !loading && !error && pendingCount === 0)) return null
   return (
     <section
-      className="catalog-import-queue"
+      className="my-4 grid gap-4 rounded-[0.8rem] border border-surface-border bg-white p-4"
       aria-label={t('Hàng đợi kiểm duyệt lô import', 'Import approval queue')}
       hidden={hidden}
     >
-      <header className="catalog-import-queue-heading">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2>
+          <h2 className="m-0 flex items-center gap-2 text-[1rem]">
             <ShieldCheck size={18} /> {t('Hàng đợi kiểm duyệt lô import', 'Import approval queue')}
-            <span className="catalog-import-badge">{pendingCount}</span>
+            <span className="inline-grid h-[1.4rem] min-w-[1.4rem] place-items-center rounded-full bg-brand-primary-light px-[0.35rem] text-[0.75rem] text-brand-primary">
+              {pendingCount}
+            </span>
           </h2>
-          <p>{t(`${pendingCount} lô đang chờ duyệt`, `${pendingCount} batches awaiting review`)}</p>
+          <p className="mt-1 block text-ink-muted">
+            {t(`${pendingCount} lô đang chờ duyệt`, `${pendingCount} batches awaiting review`)}
+          </p>
         </div>
         <button
           type="button"
@@ -145,7 +156,7 @@ export function ImportApprovalQueue({
         </button>
       </header>
       {APP_MODE === 'demo' && (
-        <p className="catalog-import-note">
+        <p className={ciNoteClass}>
           {t(
             'Chế độ Demo: duyệt lô chỉ mô phỏng, không ghi thay đổi vào kho.',
             'Demo mode: batch review is simulated and does not change inventory.',
@@ -153,19 +164,22 @@ export function ImportApprovalQueue({
         </p>
       )}
       {error && (
-        <p className="catalog-import-error" role="alert">
+        <p className={ciErrorClass} role="alert">
           {error}
         </p>
       )}
       {loading ? (
         <p role="status">{t('Đang tải hàng đợi…', 'Loading review queue…')}</p>
       ) : batches.length ? (
-        <div className="catalog-import-queue-list">
+        <div className="grid gap-[0.55rem]">
           {batches.map((batch) => (
-            <article key={batch.id} className="catalog-import-queue-item">
+            <article
+              key={batch.id}
+              className="overflow-hidden rounded-[0.6rem] border border-surface-border"
+            >
               <button
                 type="button"
-                className="catalog-import-queue-toggle"
+                className="group/batch flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 border-0 bg-[#f7f6fb] p-3 text-left text-inherit aria-[expanded=true]:bg-[#f0eef9]"
                 aria-expanded={detail?.id === batch.id}
                 onClick={() => {
                   if (detail?.id === batch.id) {
@@ -176,13 +190,17 @@ export function ImportApprovalQueue({
                   void openBatch(batch.id)
                 }}
               >
-                <span>
+                <span className="grid gap-[0.2rem]">
                   <strong>{batch.fileName}</strong>
-                  <small>
+                  <small className="mt-1 block text-ink-muted">
                     {modeLabel(batch.importMode, t)} · {batch.totalRows} {t('dòng', 'rows')}
                   </small>
                 </span>
-                <span className={`catalog-import-status status-${batch.status}`}>
+                <span
+                  className={`inline-flex items-center gap-[0.35rem] text-[0.8rem] font-[650] [&_svg]:transition-transform [&_svg]:duration-150 group-aria-[expanded=true]/batch:[&_svg]:rotate-180 ${
+                    ciBatchStatusTone[batch.status] ?? ''
+                  }`}
+                >
                   {t(
                     { pending_review: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối' }[
                       batch.status
@@ -195,13 +213,13 @@ export function ImportApprovalQueue({
                 </span>
               </button>
               {detail?.id === batch.id && (
-                <div className="catalog-import-detail">
+                <div className="grid gap-[0.8rem] p-3">
                   <p>{detail.note || t('Không có ghi chú.', 'No note.')}</p>
                   {detail.rejectionReason && (
-                    <p className="catalog-import-error">{detail.rejectionReason}</p>
+                    <p className={ciErrorClass}>{detail.rejectionReason}</p>
                   )}
-                  <div className="catalog-import-table-wrap">
-                    <table className="catalog-import-table">
+                  <div className={ciTableWrapClass}>
+                    <table className={ciTableClass}>
                       <thead>
                         <tr>
                           <th>SKU</th>
@@ -222,7 +240,9 @@ export function ImportApprovalQueue({
                           return (
                             <tr
                               key={`${row.rowNumber}-${row.sku}`}
-                              className={row.severity === 'warning' ? 'is-warning' : ''}
+                              className={
+                                row.severity === 'warning' ? ciRowSeverityClass.warning : ''
+                              }
                             >
                               <td>{row.sku}</td>
                               <td>{typeof name === 'string' ? name : '—'}</td>
@@ -244,17 +264,21 @@ export function ImportApprovalQueue({
                     </table>
                   </div>
                   {canReview && detail.status === 'pending_review' && (
-                    <div className="catalog-import-review-actions">
-                      <label>
+                    <div className="flex w-full items-end gap-3 max-[640px]:grid max-[640px]:grid-cols-1">
+                      <label className="grid min-w-0 flex-[1_1_18rem] gap-[0.35rem] text-[0.82rem] max-[640px]:w-full">
                         <span>
                           {t(
                             'Lý do từ chối (ít nhất 5 ký tự)',
                             'Rejection reason (at least 5 characters)',
                           )}
                         </span>
-                        <input value={reason} onChange={(event) => setReason(event.target.value)} />
+                        <input
+                          className="min-h-[2.4rem] rounded-[0.45rem] border border-surface-border px-[0.6rem] py-[0.45rem]"
+                          value={reason}
+                          onChange={(event) => setReason(event.target.value)}
+                        />
                       </label>
-                      <div className="catalog-import-review-buttons">
+                      <div className="flex shrink-0 flex-wrap justify-end gap-[0.6rem] max-[640px]:grid max-[640px]:grid-cols-2 max-[420px]:grid-cols-1">
                         <button
                           type="button"
                           className="button button-secondary"
@@ -283,9 +307,7 @@ export function ImportApprovalQueue({
           ))}
         </div>
       ) : (
-        <p className="catalog-import-note">
-          {t('Chưa có lô import nào.', 'No import batches yet.')}
-        </p>
+        <p className={ciNoteClass}>{t('Chưa có lô import nào.', 'No import batches yet.')}</p>
       )}
     </section>
   )

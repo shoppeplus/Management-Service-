@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowUpRight,
   BarChart3,
   Briefcase,
   Calculator,
@@ -22,15 +21,17 @@ import {
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { MainSidebar } from '../../components/Navigation'
+import { OperationsTopActions } from './OperationsTopActions'
 import { ADMIN_NAV_LINKS } from '../../components/navigation/navLinks'
 import { useI18n } from '../../i18n'
 import { APP_MODE } from '../../services/inboxService'
 import OperationsProvider from './OperationsProvider'
-import { MODULE_ROUTES, OPERATIONS_MODULES } from '../../lib/routes'
+import { MODULE_ROUTES, OPERATIONS_MODULES, resolveOperation } from '../../lib/routes'
 import { Modal } from '../../components/shared'
 import IntegrationSettingsPanel from '../../components/IntegrationSettingsPanel'
 import { canAccessModule, getDefaultRoute, isAdministrator, useAppAccess } from '../../lib/access'
 import { WorkspaceDialog } from './WorkspaceDialog'
+import { OPS } from '../../components/operationsClasses'
 
 const icons = {
   Admin: ShieldCheck,
@@ -48,7 +49,7 @@ const icons = {
   'Leader Plans': ListChecks,
 }
 export default function OperationsLayout() {
-  const { t, label, locale, setLocale } = useI18n()
+  const { t, label } = useI18n()
   const access = useAppAccess()
   const location = useLocation()
   const navigate = useNavigate()
@@ -56,11 +57,8 @@ export default function OperationsLayout() {
   const menuTrigger = useRef<HTMLButtonElement>(null)
   const mobileNav = useRef<HTMLElement>(null)
   const [dialog, setDialog] = useState<string | null>(null)
-  const current =
-    OPERATIONS_MODULES.find((module) => location.pathname.startsWith(module.path)) ||
-    OPERATIONS_MODULES[0]
-  const currentName = current.name
-  const allowed = canAccessModule(currentName, access)
+  const currentName = resolveOperation(location.pathname)?.name ?? ''
+  const allowed = Boolean(currentName) && canAccessModule(currentName, access)
   const inventoryRoute = currentName === 'Inventory' || currentName === 'Products'
   const marketRoute = currentName === 'Market Intelligence'
   const accountingRoute = currentName === 'Accounting'
@@ -104,9 +102,10 @@ export default function OperationsLayout() {
     if (path) navigate(path)
     else setDialog(name)
   }
+  if (!currentName) return <Navigate to="/access-denied" replace />
   if (!allowed) return <Navigate to={getDefaultRoute(access)} replace />
   return (
-    <div className={`app-shell ops-shell ${isAdministrator(access) ? 'admin-navigation' : ''}`}>
+    <div className={`${OPS.shell} ${isAdministrator(access) ? 'admin-navigation' : ''}`}>
       <MainSidebar
         activeModule={currentName}
         onModule={navigateModule}
@@ -116,10 +115,10 @@ export default function OperationsLayout() {
         topbarNavigation={!adminWorkspace}
       />
       <div className="main-area">
-        <header className="ops-topbar">
-          <div className="ops-brand">
+        <header className={OPS.topbar}>
+          <div className={OPS.brand}>
             <button
-              className="icon-button ops-mobile-toggle"
+              className={OPS.mobileToggle}
               ref={menuTrigger}
               aria-label={t('Mở điều hướng', 'Open navigation')}
               aria-expanded={menu}
@@ -134,8 +133,8 @@ export default function OperationsLayout() {
             <Link to={adminWorkspace ? '/admin' : getDefaultRoute(access)} aria-label="Ommi-X">
               Ommi-X
             </Link>
-            <span className="ops-top-divider" />
-            <span className="ops-top-context">
+            <span className={OPS.topDivider} />
+            <span className={OPS.topContext}>
               {adminWorkspace
                 ? t('Trung tâm quản trị', 'Administration center')
                 : accountingRoute
@@ -144,7 +143,7 @@ export default function OperationsLayout() {
             </span>
             {adminWorkspace && (
               <nav
-                className="ops-top-module-links"
+                className={OPS.topModuleLinks}
                 aria-label={t('Điều hướng nhanh', 'Quick navigation')}
               >
                 <NavLink to="/dashboard" end>
@@ -161,7 +160,7 @@ export default function OperationsLayout() {
             )}
             {!adminWorkspace && (
               <nav
-                className="ops-top-module-links"
+                className={OPS.topModuleLinks}
                 aria-label={t('Điều hướng nhanh', 'Quick navigation')}
               >
                 {canAccessModule('Reports', access) && (
@@ -179,81 +178,18 @@ export default function OperationsLayout() {
               </nav>
             )}
           </div>
-          <div className="ops-top-actions">
-            <span
-              className="ops-demo-mode"
-              title={
-                inventoryRoute
-                  ? t('Kho · API độc lập', 'Inventory · independent API')
-                  : marketRoute
-                    ? t('AI thị trường · Gemini Search', 'Market AI · Gemini Search')
-                    : accountingRoute
-                      ? t('Kế toán · sổ sách & duyệt mua', 'Accounting · books & purchase review')
-                      : APP_MODE === 'demo'
-                        ? t('Demo · dữ liệu cục bộ', 'Demo · local data')
-                        : t('Trực tiếp · qua API', 'Live · API adapter')
-              }
-            >
-              <span aria-hidden="true" />
-              <span className="ops-mode-full">
-                {inventoryRoute
-                  ? t('Kho · API độc lập', 'Inventory · independent API')
-                  : marketRoute
-                    ? t('AI thị trường · Gemini Search', 'Market AI · Gemini Search')
-                    : accountingRoute
-                      ? t('Kế toán · sổ sách & duyệt mua', 'Accounting · books & purchase review')
-                      : APP_MODE === 'demo'
-                        ? t('Demo · dữ liệu cục bộ', 'Demo · local data')
-                        : t('Trực tiếp · qua API', 'Live · API adapter')}
-              </span>
-              <span className="ops-mode-short">
-                {inventoryRoute
-                  ? 'API'
-                  : marketRoute
-                    ? 'AI'
-                    : accountingRoute
-                      ? t('KT', 'Acct')
-                      : APP_MODE === 'demo'
-                        ? 'Demo'
-                        : 'Live'}
-              </span>
-            </span>
-            <div
-              className="language-switch"
-              role="group"
-              aria-label={t('Ngôn ngữ giao diện', 'Interface language')}
-            >
-              <button
-                lang="vi"
-                aria-label="Tiếng Việt"
-                aria-pressed={locale === 'vi'}
-                onClick={() => setLocale('vi')}
-              >
-                VI
-              </button>
-              <button
-                lang="en"
-                aria-label="English"
-                aria-pressed={locale === 'en'}
-                onClick={() => setLocale('en')}
-              >
-                EN
-              </button>
-            </div>
-            {canAccessModule('Inbox', access) && (
-              <Link to="/inbox" className="ops-open-inbox">
-                <MessageSquare size={14} />
-                {t('Hộp thư', 'Inbox')}
-                <ArrowUpRight size={13} />
-              </Link>
-            )}
-          </div>
+          <OperationsTopActions
+            inventoryRoute={inventoryRoute}
+            marketRoute={marketRoute}
+            accountingRoute={accountingRoute}
+            showInbox={canAccessModule('Inbox', access)}
+          />
         </header>
         {menu && (
           <>
             <button
               type="button"
-              className="ops-mobile-backdrop"
+              className={OPS.mobileBackdrop}
               tabIndex={-1}
               aria-label={t('Đóng lớp phủ điều hướng', 'Dismiss navigation overlay')}
               onClick={() => setMenu(false)}
@@ -261,10 +197,10 @@ export default function OperationsLayout() {
             <nav
               id="operations-navigation"
               ref={mobileNav}
-              className="ops-mobile-navigation"
+              className={OPS.mobileNav}
               aria-label={t('Các phân hệ vận hành', 'Operations modules')}
             >
-              <div className="ops-mobile-navigation-header">
+              <div className={OPS.mobileNavHeader}>
                 <div>
                   <h2>
                     {adminWorkspace
@@ -274,14 +210,14 @@ export default function OperationsLayout() {
                 </div>
                 <button
                   type="button"
-                  className="icon-button ops-mobile-close"
+                  className={OPS.mobileClose}
                   aria-label={t('Đóng điều hướng', 'Close navigation')}
                   onClick={() => setMenu(false)}
                 >
                   <X size={18} />
                 </button>
               </div>
-              <div className="ops-module-links">
+              <div className={OPS.moduleLinks}>
                 {currentName === 'Admin' && canAccessModule('Dashboard', access) && (
                   <Link to="/dashboard" onClick={() => setMenu(false)}>
                     <LayoutDashboard size={18} />
@@ -322,10 +258,10 @@ export default function OperationsLayout() {
                   </Link>
                 )}
               </div>
-              <div className="ops-mobile-navigation-footer">
+              <div className={OPS.mobileNavFooter}>
                 {canAccessModule('Admin', access) && (
                   <button
-                    className="ops-mobile-action"
+                    className={OPS.mobileAction}
                     onClick={() => {
                       setMenu(false)
                       setDialog('Settings')
@@ -336,7 +272,7 @@ export default function OperationsLayout() {
                   </button>
                 )}
                 <button
-                  className="ops-mobile-action"
+                  className={OPS.mobileAction}
                   onClick={() => {
                     setMenu(false)
                     setDialog('help')
@@ -349,7 +285,7 @@ export default function OperationsLayout() {
             </nav>
           </>
         )}
-        <div className="ops-content">
+        <div className={OPS.content}>
           {inventoryRoute || marketRoute || accountingRoute || teamJobsRoute || leaderPlansRoute ? (
             <>
               <Outlet />
@@ -365,6 +301,9 @@ export default function OperationsLayout() {
                           : t('Quản lý kho', 'Inventory management')
                   }
                   wide={dialog === 'Settings'}
+                  className={
+                    dialog === 'Settings' ? 'flex! flex-col! [&>.modal-body]:overflow-y-auto' : ''
+                  }
                   onClose={() => setDialog(null)}
                 >
                   <div className="modal-body">

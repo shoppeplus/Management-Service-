@@ -1,3 +1,4 @@
+import { zlibSync } from 'fflate'
 // A small PDF writer for local quotations. Text uses embedded TrueType glyphs and
 // a ToUnicode map, so Vietnamese remains sharp, searchable, and copyable.
 export interface PdfFont {
@@ -236,14 +237,19 @@ export class PdfDocument {
       write(id, value)
       return id
     }
-    const stream = (bytes: Uint8Array, extra = '') =>
-      add(
+    const stream = (source: Uint8Array, extra = '') => {
+      // JPEG images already have a DCT filter.
+      const compress = !extra.includes('/Filter') && source.length >= 256
+      const bytes = compress ? zlibSync(source, { level: 6 }) : source
+      const filter = compress ? '/Filter /FlateDecode' : ''
+      return add(
         join([
-          encode(`<< /Length ${bytes.length} ${extra} >>\nstream\n`),
+          encode(`<< /Length ${bytes.length} ${extra} ${filter} >>\nstream\n`),
           bytes,
           encode('\nendstream'),
         ]),
       )
+    }
     const rootId = reserve()
     const pagesId = reserve()
     const fontIds = this.fonts.map((font, index) => {

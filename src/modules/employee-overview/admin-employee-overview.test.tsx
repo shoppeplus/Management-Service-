@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import EmployeeOverviewPanel from '../../components/employee-overview/EmployeeOverviewPanel'
 import AdminEmployeeOverview from './ui/AdminEmployeeOverview'
 import { employeeOverviewService } from './service'
 import type { EmployeeOverview, EmployeeSummary } from './types'
@@ -106,3 +107,28 @@ describe('admin employee overview', () => {
     )
   })
 })
+
+it.each([false, true])(
+  'uses the correct heading level for both employee views (compact %s)',
+  async (compact) => {
+    vi.mocked(employeeOverviewService.getOverview).mockResolvedValue(overview)
+    const view = render(
+      <MemoryRouter>
+        <AdminEmployeeOverview compact={compact} />
+      </MemoryRouter>,
+    )
+    await screen.findByRole('link', { name: /Lan Nguyen/ })
+    expect(
+      screen.getByRole('heading', { level: compact ? 2 : 1, name: 'Tổng quan nhân viên' }),
+    ).toBeInTheDocument()
+    view.rerender(
+      <MemoryRouter>
+        <EmployeeOverviewPanel compact={compact} service={employeeOverviewService} />
+      </MemoryRouter>,
+    )
+    expect(
+      await screen.findByRole('heading', { level: compact ? 2 : 1, name: 'Tổng quan nhóm' }),
+    ).toBeInTheDocument()
+    expect(view.container.querySelectorAll('h1')).toHaveLength(compact ? 0 : 1)
+  },
+)

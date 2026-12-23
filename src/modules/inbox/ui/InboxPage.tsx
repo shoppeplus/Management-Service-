@@ -3,8 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { InboxData, InboxView } from '../../../types/inbox'
 import { APP_MODE, inboxService } from '../../../services/inboxService'
 import { operationsService } from '../../operations/service'
-import { filterConversations } from '../../../lib/inbox'
-import type { InboxFilters } from '../../../lib/inbox'
+import { filterConversations } from '../domain'
+import type { InboxFilters } from '../domain'
 import { useCatalogCategoryTree } from '../../../lib/useCatalogCategoryTree'
 import { clearDrafts, draftNamespace } from '../../../lib/drafts'
 import { useI18n } from '../../../i18n'
@@ -17,6 +17,7 @@ import { useInboxAssistantSync } from './useInboxAssistantSync'
 import { useInboxKeyboardShortcuts } from './useInboxKeyboardShortcuts'
 import { useInboxPolling } from './useInboxPolling'
 
+import { ToastHost, type NoticeHandler } from '../../../components/ToastHost'
 const initialFilters: InboxFilters = {
   search: '',
   status: 'all',
@@ -26,7 +27,6 @@ const initialFilters: InboxFilters = {
   tenure: 'all',
   potentialStatus: 'all',
 }
-type Toast = { id: number; text: string; kind: 'success' | 'error' }
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : 'Không thể thực hiện thao tác. Vui lòng thử lại.'
 
@@ -52,30 +52,26 @@ export default function InboxPage() {
   } = useCatalogCategoryTree()
   const [filters, setFilters] = useState<InboxFilters>(initialFilters)
   const [params, setParams] = useSearchParams()
-  const [selectedId, setSelectedId] = useState<string | null>(
-    () => params.get('conversation') || 'conv-001',
-  )
+  const requestedId = params.get('conversation')
+  const selectedId =
+    requestedId ?? (APP_MODE === 'demo' ? (data?.conversations[0]?.id ?? null) : null)
+  const clearConversation = useCallback(() => {
+    if (!params.has('conversation')) return
+    const next = new URLSearchParams(params)
+    next.delete('conversation')
+    setParams(next, { replace: true })
+  }, [params, setParams])
   const [detailsOpen, setDetailsOpen] = useState(() => window.innerWidth >= 1280)
-  const [mobileChat, setMobileChat] = useState(() => Boolean(params.get('conversation')))
   const [salesConversationId, setSalesConversationId] = useState<string | null>(null)
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0)
   const resolvedEscalationIds = useRef(new Set<string>())
   const [modal, setModal] = useState<string | null>(null)
-  const [toasts, setToasts] = useState<Toast[]>([])
-  const toastCounter = useRef(0)
+  const toastRef = useRef<NoticeHandler>(() => undefined)
   const pendingMutation = useRef(false)
   const snapshotRevision = useRef(0)
   const revisions = useRef(new Map<string, number>())
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([])
-  const mode = APP_MODE === 'live' ? 'live' : 'demo'
-  const notify = useCallback((text: string, kind: 'success' | 'error' = 'success') => {
-    const id = ++toastCounter.current
-    setToasts((old) => [...old.filter((item) => item.text !== text), { id, text, kind }].slice(-3))
-    timers.current.push(
-      setTimeout(() => setToasts((old) => old.filter((item) => item.id !== id)), 5000),
-    )
-  }, [])
-  useEffect(() => () => timers.current.forEach(clearTimeout), [])
+  const mode = APP_MODE
+  const notify = useCallback<NoticeHandler>((text, kind) => toastRef.current(text, kind), [])
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
@@ -102,13 +98,6 @@ export default function InboxPage() {
   })
   useInboxKeyboardShortcuts(setDetailsOpen)
   useEffect(() => {
-    const id = params.get('conversation')
-    if (id) {
-      setSelectedId(id)
-      setMobileChat(true)
-    }
-  }, [params])
-  useEffect(() => {
     setSalesConversationId(null)
   }, [selectedId])
   const conversations = useMemo(
@@ -117,6 +106,17 @@ export default function InboxPage() {
   )
   const selected = data?.conversations.find((c) => c.id === selectedId)
   const customer = data?.customers.find((c) => c.id === selected?.customerId)
+  useEffect(() => {
+    if (requestedId === null || loading || error || !data || (selected && customer)) return
+    clearConversation()
+    notify(
+      t(
+        'Hội thoại không còn khả dụng. Vui lòng chọn hội thoại khác.',
+        'This conversation is unavailable. Please select another one.',
+      ),
+      'error',
+    )
+  }, [requestedId, loading, error, data, selected, customer, clearConversation, notify, t])
   const assistantSync = useInboxAssistantSync({
     selected,
     mode,
@@ -152,12 +152,13 @@ export default function InboxPage() {
     runMutation,
   } = actions
   const selectConversation = (id: string) => {
-    setSalesConversationId(null)
-    setSelectedId(id)
-    setMobileChat(true)
-    setParams({ conversation: id }, { replace: true })
     const c = data?.conversations.find((item) => item.id === id)
-    if (c?.unread && canManageInbox && !pendingMutation.current) {
+    if (!c || !data?.customers.some((item) => item.id === c.customerId)) return
+    setSalesConversationId(null)
+    const next = new URLSearchParams(params)
+    next.set('conversation', id)
+    setParams(next, { replace: true })
+    if (c.unread && canManageInbox && !pendingMutation.current) {
       snapshotRevision.current += 1
       const revision = revisions.current.get(id) || 0
       void inboxService.updateConversation(id, { unread: 0 }).then(
@@ -180,7 +181,7 @@ export default function InboxPage() {
   }
   const setView = (view: InboxView) => {
     setFilters({ ...initialFilters, view })
-    setMobileChat(false)
+    clearConversation()
   }
   const reset = async () => {
     try {
@@ -197,7 +198,6 @@ export default function InboxPage() {
       )
       setError('')
       setFilters(initialFilters)
-      setSelectedId('conv-001')
       setSalesConversationId(null)
       clearDrafts(draftNamespace(mode, import.meta.env.VITE_API_BASE_URL))
       setWorkspaceEpoch((epoch) => epoch + 1)
@@ -221,7 +221,7 @@ export default function InboxPage() {
     <>
       <InboxPageWorkspace
         adminNavigation={isAdministrator(access)}
-        mobileChat={mobileChat}
+        mobileChat={Boolean(requestedId && selected && customer)}
         workspaceEpoch={workspaceEpoch}
         mode={mode}
         onModule={moduleClick}
@@ -231,7 +231,7 @@ export default function InboxPage() {
         filters={filters}
         onChannel={(channel) => {
           setFilters((old) => ({ ...old, channel }))
-          setMobileChat(false)
+          clearConversation()
         }}
         canManageConnections={canManageInbox}
         onConnections={() => {
@@ -259,7 +259,7 @@ export default function InboxPage() {
         canCreateQuote={canCreateQuote}
         assistant={assistantControls}
         onToggleDetails={() => setDetailsOpen(!detailsOpen)}
-        onBack={() => setMobileChat(false)}
+        onBack={clearConversation}
         onSelectRelatedConversation={(id) => {
           setFilters({ ...initialFilters, view: 'all' })
           selectConversation(id)
@@ -280,9 +280,8 @@ export default function InboxPage() {
         salesConversationId={salesConversationId}
         onCloseSales={() => setSalesConversationId(null)}
       />
+      <ToastHost notifyRef={toastRef} duration={5000} translate />
       <InboxPageOverlays
-        toasts={toasts}
-        onDismissToast={(id) => setToasts((old) => old.filter((item) => item.id !== id))}
         busy={busy}
         modal={modal}
         onSetModal={setModal}

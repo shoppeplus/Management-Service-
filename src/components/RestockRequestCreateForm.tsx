@@ -5,6 +5,7 @@ import { Modal } from './shared'
 import { useI18n } from '../i18n'
 import type { InventorySnapshot } from '../types/inventory'
 import type { RunCommand } from '../types/inventory'
+import { INV } from './inventoryShellClasses'
 interface RestockRequestLineInput {
   key: number
   skuId: string
@@ -115,14 +116,14 @@ export function RestockRequestCreateForm({
         if (!busy) onClose()
       }}
     >
-      <form className="inv-form modal-body" onSubmit={(event) => void submit(event)}>
-        <p className="inv-note">
+      <form className={INV.form} onSubmit={(event) => void submit(event)}>
+        <p className={INV.formNote}>
           {t(
             'Yêu cầu ghi nhận nhu cầu bổ sung, chưa làm thay đổi tồn kho. Quản lý kho sẽ tổng hợp thành đơn mua để kế toán kiểm tra và duyệt.',
             'This records replenishment needs without changing stock. The warehouse manager will consolidate requests into a purchase order for accounting review and approval.',
           )}
         </p>
-        <fieldset disabled={busy} className="inv-form-grid">
+        <fieldset disabled={busy} className={INV.formGrid}>
           <label>
             <span>{t('Kho cần bổ sung', 'Warehouse to replenish')}</span>
             <select
@@ -158,11 +159,11 @@ export function RestockRequestCreateForm({
           </label>
         </fieldset>
         {lines.map((line, index) => (
-          <fieldset key={line.key} disabled={busy} className="inv-document-line">
+          <fieldset key={line.key} disabled={busy} className={INV.documentLine}>
             <legend>
               {t('Dòng hàng', 'Line')} {index + 1}
             </legend>
-            <div className="inv-form-grid">
+            <div className={INV.formGrid}>
               <label>
                 <span>
                   {t('Sản phẩm', 'Product')} {index + 1}
@@ -195,7 +196,7 @@ export function RestockRequestCreateForm({
               </label>
             </div>
             {line.skuId && warehouseId && (
-              <p className="inv-note">
+              <p className={INV.formNote}>
                 {t(
                   `Tồn khả dụng hiện tại: ${availableQuantity(line.skuId)}. Nhập tổng nhu cầu lớn hơn mức này.`,
                   `Currently available: ${availableQuantity(line.skuId)}. Enter a total need greater than this amount.`,
@@ -235,11 +236,11 @@ export function RestockRequestCreateForm({
           {t('Thêm sản phẩm', 'Add item')}
         </button>
         {error && (
-          <p className="inv-error" role="alert">
+          <p className={INV.formError} role="alert">
             {error}
           </p>
         )}
-        <div className="inv-actions">
+        <div className={INV.formActions}>
           <button
             type="button"
             className="button button-secondary"

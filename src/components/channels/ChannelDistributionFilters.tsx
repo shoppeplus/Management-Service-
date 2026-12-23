@@ -5,6 +5,7 @@ import type {
   LeadDistributionChannel,
 } from '../../services/channelDistribution'
 import ChannelFilterDropdown, { type ChannelFilterOption } from './ChannelFilterDropdown'
+import { CH } from './classes'
 
 export type PlatformFilter = 'all' | 'messenger' | 'tiktok' | 'shopee' | 'lazada'
 export type AssignmentFilter = 'all' | 'configured' | 'needs_setup'
@@ -88,9 +89,9 @@ export default function ChannelDistributionFilters({
     })),
   ]
   return (
-    <div className="channel-filter-toolbar">
-      <div className="channel-filter-search-row">
-        <label className="channel-search">
+    <div className={CH.filterToolbar}>
+      <div className={CH.filterSearchRow}>
+        <label className={CH.search}>
           <Search size={16} aria-hidden="true" />
           <input
             type="search"
@@ -100,17 +101,13 @@ export default function ChannelDistributionFilters({
             onChange={(event) => onSearch(event.target.value)}
           />
         </label>
-        <div
-          className="channel-view-switcher"
-          role="group"
-          aria-label={t('Chế độ xem', 'View mode')}
-        >
+        <div className={CH.viewSwitcher} role="group" aria-label={t('Chế độ xem', 'View mode')}>
           <button
             type="button"
             aria-label={t('Bảng gọn', 'Table view')}
             title={t('Bảng gọn', 'Table view')}
             aria-pressed={view === 'table'}
-            className={view === 'table' ? 'active' : ''}
+            className={view === 'table' ? CH.viewBtnActive : CH.viewBtn}
             onClick={() => onView('table')}
           >
             <Table2 size={16} />
@@ -120,18 +117,18 @@ export default function ChannelDistributionFilters({
             aria-label={t('Thẻ', 'Card view')}
             title={t('Thẻ', 'Card view')}
             aria-pressed={view === 'cards'}
-            className={view === 'cards' ? 'active' : ''}
+            className={view === 'cards' ? CH.viewBtnActive : CH.viewBtn}
             onClick={() => onView('cards')}
           >
             <LayoutGrid size={16} />
           </button>
         </div>
       </div>
-      <div className="channel-filter-options-row">
-        <div className="channel-filter-pills" role="group" aria-label={t('Nền tảng', 'Platforms')}>
+      <div className={CH.filterOptionsRow}>
+        <div className={CH.filterPills} role="group" aria-label={t('Nền tảng', 'Platforms')}>
           <button
             type="button"
-            className={platform === 'all' ? 'active' : ''}
+            className={platform === 'all' ? CH.filterPillActive : CH.filterPill}
             aria-pressed={platform === 'all'}
             onClick={() => onPlatform('all')}
           >
@@ -141,7 +138,7 @@ export default function ChannelDistributionFilters({
             <button
               type="button"
               key={id}
-              className={platform === id ? 'active' : ''}
+              className={platform === id ? CH.filterPillActive : CH.filterPill}
               aria-pressed={platform === id}
               onClick={() => onPlatform(id)}
             >
@@ -150,8 +147,8 @@ export default function ChannelDistributionFilters({
             </button>
           ))}
         </div>
-        <div className="channel-filter-controls">
-          <div className="channel-filter-control">
+        <div className={CH.filterControls}>
+          <div className={CH.filterControl}>
             <SlidersHorizontal size={14} aria-hidden="true" />
             <ChannelFilterDropdown
               label={t('Lọc trạng thái phân công', 'Filter assignment status')}
@@ -160,7 +157,7 @@ export default function ChannelDistributionFilters({
               onChange={(value) => onAssignment(value as AssignmentFilter)}
             />
           </div>
-          <div className="channel-filter-control">
+          <div className={CH.filterControl}>
             <ChannelFilterDropdown
               label={
                 isManager

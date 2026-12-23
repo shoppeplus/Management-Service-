@@ -59,6 +59,29 @@ afterEach(() => {
 })
 
 describe('Operations Demo adapter', () => {
+  it('keeps sample orders on the original contacts before the first write and after reset', async () => {
+    const { service, inboxService } = setup()
+    const before = await service.load()
+    const contact = await inboxService.createCustomer({
+      name: 'Khách mới',
+      phone: '0909001122',
+      email: '',
+      company: '',
+      membership: 'Standard',
+      location: '',
+    })
+    for (const data of [await service.load(), await service.reset()]) {
+      expect(data.orders).toEqual(before.orders)
+      expect(data.customerProfiles.find((row) => row.customerId === contact.id)).toMatchObject({
+        status: 'lead',
+        source: 'manual',
+        ownerId: null,
+        tags: [],
+        notes: [],
+      })
+    }
+  })
+
   it('updates customer potential and tenant tenure settings in the shared Demo snapshot', async () => {
     const { service, inboxService, storage } = setup()
 

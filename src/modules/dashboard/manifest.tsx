@@ -6,5 +6,12 @@ const DashboardPage = lazy(() => import('./DashboardPage'))
 export const manifest: ModuleManifest = {
   id: 'dashboard',
   name: 'Dashboard',
-  routes: [{ path: '/dashboard', layout: 'operations', element: <DashboardPage /> }],
+  routes: [
+    {
+      path: '/dashboard',
+      layout: 'operations',
+      moduleAccess: 'Dashboard',
+      element: <DashboardPage />,
+    },
+  ],
 }

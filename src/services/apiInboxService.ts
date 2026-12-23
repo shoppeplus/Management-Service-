@@ -1,3 +1,4 @@
+import { inboxMessageRequest } from './inboxMessageRoutes'
 import { assertConnections, isChannelConnection } from '../lib/connections'
 import {
   MAX_NEW_CUSTOMER_WINDOW_DAYS,
@@ -67,17 +68,19 @@ export function createApiInboxService(baseUrl: string): InboxService {
       })
       if (!response.ok) {
         if (response.status === 401) notifyAuthenticationExpired()
+        let code: string | undefined
         let message = `API trả về lỗi ${response.status}. Thay đổi chưa được lưu.`
         try {
           const result: unknown = await response.json()
           if (record(result) && record(result.error) && typeof result.error.message === 'string') {
+            if (typeof result.error.code === 'string') code = result.error.code
             const apiMessage = result.error.message.trim()
             if (apiMessage) message = apiMessage
           }
         } catch {
           // Keep the explicit HTTP status when the server does not return JSON.
         }
-        throw new Error(message)
+        throw Object.assign(new Error(message), { code })
       }
       let result: unknown
       try {
@@ -227,17 +230,8 @@ export function createApiInboxService(baseUrl: string): InboxService {
       return days
     },
     async sendMessage(id, input) {
-      const isTikTokShopReply =
-        input.type === 'outgoing' && references?.channels.get(id) === 'tiktok'
-      const isFacebookMessengerReply =
-        input.type === 'outgoing' && references?.channels.get(id) === 'messenger'
-      const result = await request<unknown>(
-        isFacebookMessengerReply
-          ? `/integrations/settings/facebook/conversations/${encodeURIComponent(id)}/messages`
-          : `/conversations/${encodeURIComponent(id)}${isTikTokShopReply ? '/tiktokshop-messages' : '/messages'}`,
-        'POST',
-        isTikTokShopReply ? { text: input.text } : input,
-      )
+      const { path, body } = inboxMessageRequest(references?.channels.get(id), id, input)
+      const result = await request<unknown>(path, 'POST', body)
       return validateConversation(result, id)
     },
     async resetConversations() {

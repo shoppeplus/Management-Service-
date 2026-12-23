@@ -1,20 +1,21 @@
 import { Link } from 'react-router-dom'
 import { dateTime } from '../../../../lib/operationDomain'
+import { ADM } from '../../../../components/adminReportClasses'
 import type { AdminPageViewState } from './useAdminPageModel'
 
 export function renderAdminLowerGrid(model: AdminPageViewState) {
   const { t, locale, overview, attention } = model
   return (
-    <section className="admin-lower-grid">
-      <article className="admin-report-panel">
+    <section className={ADM.lowerGrid}>
+      <article className={ADM.reportPanel}>
         <header>
           <h2>{t('Cần lưu ý', 'Needs attention')}</h2>
           <p>{t('Công việc quá hạn hoặc có sự cố', 'Overdue work or operational exceptions')}</p>
         </header>
-        <ul className="admin-attention-list">
+        <ul className={ADM.attentionList}>
           {attention.map((item) => (
             <li key={item.id}>
-              <div className="admin-attention-item">
+              <div className={ADM.attentionItem}>
                 <span>
                   {item.reason === 'overdue'
                     ? t('Quá hạn', 'Overdue')
@@ -31,19 +32,19 @@ export function renderAdminLowerGrid(model: AdminPageViewState) {
             </li>
           ))}
           {!attention.length && (
-            <li className="admin-empty-attention">
+            <li className={ADM.emptyAttention}>
               {t('Không có việc cần chú ý.', 'Nothing needs attention right now.')}
             </li>
           )}
         </ul>
       </article>
-      <article className="admin-report-panel admin-timeline-panel">
+      <article className={ADM.reportPanel}>
         <header>
           <h2>{t('Hoạt động gần đây', 'Recent activity')}</h2>
           <p>{t('Cập nhật theo dữ liệu vận hành thực tế', 'Updates from live operational data')}</p>
         </header>
         {overview.activity.length ? (
-          <ol className="admin-timeline">
+          <ol className={ADM.timeline}>
             {overview.activity.slice(0, 8).map((event) => {
               const href =
                 event.entity === 'order'
@@ -56,7 +57,7 @@ export function renderAdminLowerGrid(model: AdminPageViewState) {
               return (
                 <li key={event.id}>
                   <Link to={href}>
-                    <span className="admin-timeline-dot" />
+                    <span className={ADM.timelineDot} />
                     <div>
                       <strong>{event.description}</strong>
                       <time dateTime={event.createdAt}>{dateTime(event.createdAt, locale)}</time>
@@ -67,7 +68,7 @@ export function renderAdminLowerGrid(model: AdminPageViewState) {
             })}
           </ol>
         ) : (
-          <p className="admin-empty-attention">
+          <p className={ADM.emptyAttention}>
             {t('Chưa có hoạt động gần đây.', 'No recent activity available.')}
           </p>
         )}

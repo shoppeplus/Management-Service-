@@ -24,9 +24,13 @@ const columns: { key: keyof ProductImportRow; title: string; aliases: string[] }
   { key: 'sku', title: 'SKU *', aliases: ['sku', 'ma sku'] },
   { key: 'name', title: 'Tên sản phẩm *', aliases: ['ten san pham', 'name', 'product name'] },
   { key: 'unit', title: 'Đơn vị', aliases: ['don vi', 'unit'] },
-  { key: 'category', title: 'Danh mục', aliases: ['danh muc', 'category'] },
+  { key: 'category', title: 'Danh mục', aliases: ['danh muc', 'danh muc cha', 'category'] },
   { key: 'price', title: 'Giá bán (VND)', aliases: ['gia ban vnd', 'price'] },
-  { key: 'quantity', title: 'Tồn đầu kỳ', aliases: ['ton dau ky', 'quantity', 'opening quantity'] },
+  {
+    key: 'quantity',
+    title: 'Tồn đầu kỳ',
+    aliases: ['ton dau ky', 'so luong ton', 'quantity', 'opening quantity'],
+  },
   { key: 'cost', title: 'Giá vốn (VND)', aliases: ['gia von vnd', 'cost', 'unit cost'] },
   {
     key: 'reorderPoint',
@@ -37,7 +41,7 @@ const columns: { key: keyof ProductImportRow; title: string; aliases: string[] }
   {
     key: 'leadTimeDays',
     title: 'Thời gian nhập (ngày)',
-    aliases: ['thoi gian nhap ngay', 'leadtimedays', 'lead time days'],
+    aliases: ['thoi gian nhap ngay', 'thoi gian nhap', 'leadtimedays', 'lead time days'],
   },
   {
     key: 'serialTracked',
@@ -49,7 +53,11 @@ const columns: { key: keyof ProductImportRow; title: string; aliases: string[] }
     title: 'Bảo hành (tháng)',
     aliases: ['bao hanh thang', 'warrantymonths', 'warranty months'],
   },
-  { key: 'imageUrl', title: 'URL hình ảnh', aliases: ['url hinh anh', 'imageurl', 'image url'] },
+  {
+    key: 'imageUrl',
+    title: 'URL hình ảnh',
+    aliases: ['url hinh anh', 'url anh', 'imageurl', 'image url'],
+  },
   { key: 'description', title: 'Mô tả', aliases: ['mo ta', 'description'] },
   { key: 'sourceUrl', title: 'URL nguồn', aliases: ['url nguon', 'sourceurl', 'source url'] },
 ]

@@ -18,8 +18,7 @@ import AccountingLedger, { type AccountingLedgerTab } from './AccountingLedger'
 import PurchaseApprovals from './PurchaseApprovals'
 import { purchaseValue } from '../../lib/purchaseValue'
 import { money } from '../../lib/operationDomain'
-import './reports.css'
-import './accountant.css'
+import { ACC, RPT } from './classes'
 
 type Section = 'overview' | 'approvals' | AccountingLedgerTab
 
@@ -100,13 +99,10 @@ export default function AccountantWorkspace() {
   }
 
   return (
-    <main
-      className="accountant-workspace"
-      aria-label={t('Không gian kế toán', 'Accounting workspace')}
-    >
-      <header className="accountant-header">
+    <main className={ACC.workspace} aria-label={t('Không gian kế toán', 'Accounting workspace')}>
+      <header className={ACC.header}>
         <div>
-          <span className="accountant-eyebrow">
+          <span className={ACC.eyebrow}>
             <ShieldCheck size={14} />
             {t('KIỂM SOÁT TÀI CHÍNH', 'FINANCIAL CONTROL')}
           </span>
@@ -118,7 +114,7 @@ export default function AccountantWorkspace() {
             )}
           </p>
         </div>
-        <div className="accountant-control-note">
+        <div className={ACC.controlNote}>
           <ShieldCheck size={17} />
           <span>
             <strong>{t('Kiểm soát hai bước', 'Two-step control')}</strong>
@@ -129,11 +125,11 @@ export default function AccountantWorkspace() {
         </div>
       </header>
 
-      <div className="accountant-task-layout">
-        <nav className="accountant-menu" aria-label={t('Nhiệm vụ kế toán', 'Accounting tasks')}>
+      <div className={ACC.taskLayout}>
+        <nav className={ACC.menu} aria-label={t('Nhiệm vụ kế toán', 'Accounting tasks')}>
           {canApprove && (
             <>
-              <span className="accountant-menu-label">{t('CÔNG VIỆC', 'WORKSPACE')}</span>
+              <span className={ACC.menuLabel}>{t('CÔNG VIỆC', 'WORKSPACE')}</span>
               <button
                 type="button"
                 aria-current={section === 'overview' ? 'page' : undefined}
@@ -149,13 +145,13 @@ export default function AccountantWorkspace() {
               >
                 <ClipboardCheck size={16} />
                 {t('Duyệt mua hàng', 'Purchase approvals')}
-                <span className="accountant-menu-count">{pendingOrders.length}</span>
+                <span className={ACC.menuCount}>{pendingOrders.length}</span>
               </button>
             </>
           )}
           {canReadLedger && (
             <>
-              <span className="accountant-menu-label">{t('SỔ KẾ TOÁN', 'ACCOUNTING BOOKS')}</span>
+              <span className={ACC.menuLabel}>{t('SỔ KẾ TOÁN', 'ACCOUNTING BOOKS')}</span>
               <button
                 type="button"
                 aria-current={section === 'trial' ? 'page' : undefined}
@@ -184,9 +180,9 @@ export default function AccountantWorkspace() {
           )}
         </nav>
 
-        <div className="accountant-task-content">
+        <div className={ACC.taskContent}>
           {(section === 'overview' || section === 'approvals') && error && (
-            <div className="accountant-message accountant-message-error" role="alert">
+            <div className={`${ACC.message} ${ACC.messageError}`} role="alert">
               <AlertTriangle size={17} />
               <span>{error}</span>
               <button type="button" onClick={() => void load()} disabled={loading}>
@@ -195,17 +191,17 @@ export default function AccountantWorkspace() {
             </div>
           )}
           {(section === 'overview' || section === 'approvals') && notice && (
-            <div className="accountant-message accountant-message-success" role="status">
+            <div className={`${ACC.message} ${ACC.messageSuccess}`} role="status">
               {notice}
             </div>
           )}
 
           {canApprove && section === 'overview' && (
             <section
-              className="accountant-overview"
+              className={ACC.overview}
               aria-label={t('Tổng quan kế toán', 'Accounting overview')}
             >
-              <header className="accountant-section-heading">
+              <header className={ACC.sectionHeading}>
                 <div>
                   <h2>{t('Công việc kế toán', 'Accounting tasks')}</h2>
                   <p>
@@ -217,7 +213,7 @@ export default function AccountantWorkspace() {
                 </div>
                 <button
                   type="button"
-                  className="accounting-secondary-button"
+                  className={RPT.secondaryButton}
                   onClick={() => void load()}
                   disabled={loading || Boolean(busyOrder)}
                 >
@@ -225,7 +221,7 @@ export default function AccountantWorkspace() {
                   {t('Làm mới', 'Refresh')}
                 </button>
               </header>
-              <div className="accountant-metrics">
+              <div className={ACC.metrics}>
                 <article>
                   <span>
                     <ClipboardCheck size={16} />
@@ -251,7 +247,7 @@ export default function AccountantWorkspace() {
                   <small>{t('Đã duyệt hoặc hoàn tất', 'Approved or completed')}</small>
                 </article>
               </div>
-              <div className="accountant-shortcuts">
+              <div className={ACC.shortcuts}>
                 <button type="button" onClick={() => setSection('approvals')}>
                   <ClipboardCheck size={18} />
                   <span>

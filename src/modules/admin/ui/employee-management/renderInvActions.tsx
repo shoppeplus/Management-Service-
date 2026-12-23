@@ -1,4 +1,6 @@
 import { Activity, Ban, Check, KeyRound, MoreHorizontal, Pencil, Shield } from 'lucide-react'
+import { ADM } from '../../../../components/adminReportClasses'
+import { INV, invTagClass } from '../../../../components/inventoryShellClasses'
 import type { EmployeeManagementViewState } from './useEmployeeManagementModel'
 
 export function renderInvActions(model: EmployeeManagementViewState) {
@@ -34,8 +36,13 @@ export function renderInvActions(model: EmployeeManagementViewState) {
             <small>{t('quyền trong danh mục', 'catalog permissions')}</small>
           </td>
           <td>
-            <span className={`admin-activity-status ${isUserOnline(user) ? 'is-online' : ''}`}>
-              <span aria-hidden="true" />
+            <span
+              className={`${ADM.activityStatus} ${isUserOnline(user) ? ADM.activityOnline : ''}`}
+            >
+              <span
+                className={`${ADM.activityDot} ${isUserOnline(user) ? ADM.activityDotOnline : ''}`}
+                aria-hidden="true"
+              />
               {isUserOnline(user)
                 ? t('Đang hoạt động', 'Active now')
                 : user.lastActivityAt
@@ -49,12 +56,12 @@ export function renderInvActions(model: EmployeeManagementViewState) {
             </small>
           </td>
           <td>
-            <span className={`inv-tag ${user.active ? 'inv-tag-posted' : 'inv-tag-cancelled'}`}>
+            <span className={invTagClass(user.active ? 'posted' : 'cancelled')}>
               {user.active ? t('Được phép đăng nhập', 'Sign-in enabled') : t('Đã khóa', 'Disabled')}
             </span>
           </td>
           <td>
-            <div className="inv-actions admin-account-actions">
+            <div className={ADM.accountActions}>
               <button
                 className="button button-secondary"
                 aria-label={t(
@@ -68,7 +75,7 @@ export function renderInvActions(model: EmployeeManagementViewState) {
                 {t('Lịch sử', 'Activity')}
               </button>
               {user.role !== 'owner' && (currentRole === 'owner' || user.role !== 'admin') && (
-                <details className="admin-account-menu">
+                <details className={ADM.accountMenu}>
                   <summary
                     role="button"
                     aria-label={t(
@@ -79,7 +86,7 @@ export function renderInvActions(model: EmployeeManagementViewState) {
                   >
                     <MoreHorizontal size={17} />
                   </summary>
-                  <div className="admin-account-menu-popover">
+                  <div className={ADM.accountMenuPopover}>
                     <button
                       type="button"
                       aria-label={t(`Đổi vai trò · ${user.name}`, `Change role · ${user.name}`)}
@@ -134,7 +141,7 @@ export function renderInvActions(model: EmployeeManagementViewState) {
       ))}
       {!filteredUsers.length && (
         <tr>
-          <td colSpan={6} className="inv-empty">
+          <td colSpan={6} className={INV.empty}>
             {users.length
               ? t('Không có tài khoản phù hợp bộ lọc.', 'No accounts match these filters.')
               : t('Chưa có tài khoản nhân viên.', 'No employee accounts yet.')}

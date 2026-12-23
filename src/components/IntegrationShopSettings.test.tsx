@@ -41,6 +41,10 @@ describe('Integration settings', () => {
     expect(shopSection.getByText('Shop Two')).toBeInTheDocument()
     await user.click(shopSection.getByRole('button', { name: 'Disconnect Shop One' }))
 
+    expect(integrationSettingsService.removeTikTokShopAccount).not.toHaveBeenCalled()
+    await user.click(shopSection.getByRole('button', { name: 'Cancel' }))
+    await user.click(shopSection.getByRole('button', { name: 'Disconnect Shop One' }))
+    await user.click(shopSection.getByRole('button', { name: 'Confirm disconnect' }))
     expect(integrationSettingsService.removeTikTokShopAccount).toHaveBeenCalledWith('shop-1')
     expect(shopSection.queryByText('Shop One')).not.toBeInTheDocument()
     expect(shopSection.getByText('Shop Two')).toBeInTheDocument()
@@ -166,6 +170,19 @@ describe('Integration settings', () => {
     expect(screen.queryByLabelText('TikTok Shop App Secret')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('TikTok Shop access token')).not.toBeInTheDocument()
     expect(screen.getByText(/tokens are encrypted on the server/i)).toBeInTheDocument()
+    const popup = { location: { href: '' }, closed: false }
+    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
+    vi.mocked(integrationSettingsService.authorize).mockResolvedValue({
+      authorizationUrl: 'https://services.tiktokshop.com/open/authorize',
+      callbackOrigin: 'https://example.org',
+    })
+    await user.click(authorize)
+    expect(authorize).toBeDisabled()
+    popup.closed = true
+    expect(
+      await screen.findByText(/Authorization window closed/i, {}, { timeout: 3000 }),
+    ).toBeVisible()
+    expect(authorize).toBeEnabled()
   })
 
   it('returns a cross-origin TikTok Shop callback to the opener and confirms the connected shop', async () => {

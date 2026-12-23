@@ -2,10 +2,10 @@ import { AlertTriangle, CheckCircle2, CircleHelp } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { APP_MODE } from '../../services/inboxService'
 import type { ChannelConnection } from '../../types/inbox'
-import type {
-  IntegrationProvider,
-  IntegrationSettingsStatus,
-} from '../../services/integrationSettings'
+import type { IntegrationSettingsStatus } from '../../services/integrationSettings'
+import type { CredentialAction } from './integrations/integrationFormTypes'
+import { INT, statusClass } from './integrations/classes'
+import { DisconnectButton } from './integrations/DisconnectButton'
 
 export type MarketplaceProvider = 'shopee' | 'lazada' | 'tiktokshop'
 export type MarketplaceDraft = Record<string, string>
@@ -21,13 +21,13 @@ export function ProviderState({ configured }: { configured: boolean | null }) {
   const { t } = useI18n()
   if (configured === null)
     return (
-      <span className="integration-status is-unknown">
+      <span className={statusClass('unknown')}>
         <CircleHelp size={13} aria-hidden="true" />
         {t('Chưa kiểm tra', 'Not checked')}
       </span>
     )
   return (
-    <span className={`integration-status ${configured ? 'is-ready' : 'is-missing'}`}>
+    <span className={statusClass(configured ? 'ready' : 'missing')}>
       {configured ? (
         <CheckCircle2 size={13} aria-hidden="true" />
       ) : (
@@ -41,13 +41,11 @@ export function ProviderState({ configured }: { configured: boolean | null }) {
 export function ChannelStatus({ connection }: { connection?: ChannelConnection }) {
   const { t } = useI18n()
   if (APP_MODE === 'demo')
-    return (
-      <span className="integration-status is-demo">{t('Mô phỏng Demo', 'Demo simulation')}</span>
-    )
+    return <span className={statusClass('demo')}>{t('Mô phỏng Demo', 'Demo simulation')}</span>
   if (!connection) {
     return (
-      <span className="integration-status is-planned">
-        {t('Chưa có connector', 'Connector not implemented')}
+      <span className={statusClass('planned')}>
+        {t('Chưa hỗ trợ', 'Connector not implemented')}
       </span>
     )
   }
@@ -59,72 +57,74 @@ export function ChannelStatus({ connection }: { connection?: ChannelConnection }
     error: t('Có lỗi', 'Error'),
     unavailable: t('Chưa hỗ trợ', 'Unavailable'),
   }
-  const statusClass =
+  const tone =
     connection.status === 'connected'
-      ? 'is-ready'
+      ? 'ready'
       : connection.status === 'error' || connection.status === 'expired'
-        ? 'is-missing'
+        ? 'missing'
         : connection.status === 'unavailable'
-          ? 'is-planned'
-          : 'is-unknown'
-  return (
-    <span className={`integration-status ${statusClass}`}>{statusLabels[connection.status]}</span>
-  )
+          ? 'planned'
+          : 'unknown'
+  return <span className={statusClass(tone)}>{statusLabels[connection.status]}</span>
 }
 
 export function MarketplaceCredentialForm({
-  provider,
   title,
   status,
   fields,
   values,
   busy,
   canSave,
-  canAuthorize,
-  oauthOnly = false,
   ready,
   onChange,
   onTest,
   onSave,
-  onAuthorize,
   onRemove,
 }: {
-  provider: MarketplaceProvider
   title: string
   status: IntegrationSettingsStatus['providers'][MarketplaceProvider] | null
   fields: CredentialField[]
   values: MarketplaceDraft
-  busy: IntegrationProvider | null
+  busy: CredentialAction | null
   canSave: boolean
-  canAuthorize?: boolean
-  oauthOnly?: boolean
   ready: boolean
   onChange: (name: string, value: string) => void
   onTest: () => void
   onSave: () => void
-  onAuthorize?: () => void
   onRemove?: () => void
 }) {
   const { t } = useI18n()
   return (
-    <div className="integration-credential-card">
-      <div className="integration-marketplace-heading">
+    <div className={INT.credentialCard}>
+      <div className={INT.marketplaceHeading}>
         <div>
-          <strong>{title}</strong>
-          <small>
-            {status?.source === 'workspace'
-              ? t('Cấu hình doanh nghiệp', 'Workspace credentials')
-              : t('Chưa lưu thông tin riêng', 'No workspace credentials')}
-          </small>
+          <strong>{t('Thông tin truy cập', 'Access credentials')}</strong>
           {status?.accountName && <small>{status.accountName}</small>}
+          <small>
+            {status?.configured
+              ? t(
+                  'Nhập lại đầy đủ thông tin để thay thế cấu hình hiện tại.',
+                  'Enter all required fields to replace the current configuration.',
+                )
+              : t(
+                  `Dùng thông tin do ${title} cấp. Các trường có dấu * là bắt buộc.`,
+                  `Use credentials from ${title}. Fields marked * are required.`,
+                )}
+          </small>
         </div>
-        <ProviderState configured={status?.configured ?? null} />
       </div>
       {fields.map((field) => (
-        <label key={field.name}>
-          {field.label}
+        <label className={INT.fieldLabel} key={field.name}>
+          <span
+            className={field.optional ? '' : "after:ml-1 after:text-rose-700 after:content-['*']"}
+          >
+            {field.label}
+          </span>
           {field.options ? (
             <select
+              className={INT.fieldInput}
+              disabled={busy !== null}
+              required={!field.optional}
               value={values[field.name] ?? field.options[0].value}
               onChange={(event) => onChange(field.name, event.target.value)}
             >
@@ -136,69 +136,48 @@ export function MarketplaceCredentialForm({
             </select>
           ) : (
             <input
+              className={INT.fieldInput}
+              disabled={busy !== null}
+              required={!field.optional}
+              spellCheck={false}
               type={field.secret ? 'password' : 'text'}
               autoComplete="new-password"
               value={values[field.name] ?? ''}
               onChange={(event) => onChange(field.name, event.target.value)}
               placeholder={
-                field.optional
-                  ? t('Không bắt buộc', 'Optional')
-                  : status?.configured
-                    ? t('Đã có cấu hình · nhập để thay thế', 'Configured · enter to replace')
-                    : t(
-                        'Nhập từ cổng nhà phát triển của sàn',
-                        'Enter from the marketplace developer portal',
-                      )
+                field.optional ? t('Không bắt buộc', 'Optional') : t('Nhập giá trị', 'Enter value')
               }
             />
           )}
         </label>
       ))}
-      <div className="integration-credential-actions">
-        {onAuthorize && (
-          <button
-            className="button button-secondary"
-            type="button"
-            aria-label={t(`Kết nối ${title} qua OAuth`, `Authorize ${title} with OAuth`)}
-            disabled={busy !== null || !canAuthorize}
-            onClick={onAuthorize}
-          >
-            {t('Ủy quyền qua TikTok', 'Authorize with TikTok')}
-          </button>
-        )}
-        {!oauthOnly && (
-          <>
-            <button
-              className="button button-secondary"
-              type="button"
-              aria-label={t(`Kiểm tra kết nối ${title}`, `Test ${title} connection`)}
-              disabled={busy !== null || !ready}
-              onClick={onTest}
-            >
-              {busy === provider
-                ? t('Đang kiểm tra…', 'Testing…')
-                : t('Kiểm tra kết nối', 'Test connection')}
-            </button>
-            <button
-              className="button button-primary"
-              type="button"
-              aria-label={t(`Lưu kết nối ${title}`, `Save ${title} connection`)}
-              disabled={busy !== null || !canSave || !ready}
-              onClick={onSave}
-            >
-              {t('Kiểm tra và lưu', 'Verify and save')}
-            </button>
-          </>
-        )}
+      <div className={INT.credentialActions}>
+        <button
+          className="button button-secondary"
+          type="button"
+          aria-label={t(`Kiểm tra kết nối ${title}`, `Test ${title} connection`)}
+          disabled={busy !== null || !ready}
+          onClick={onTest}
+        >
+          {busy === 'test'
+            ? t('Đang kiểm tra…', 'Testing…')
+            : t('Kiểm tra kết nối', 'Test connection')}
+        </button>
+        <button
+          className="button button-primary"
+          type="button"
+          aria-label={t(`Lưu kết nối ${title}`, `Save ${title} connection`)}
+          disabled={busy !== null || !canSave || !ready}
+          onClick={onSave}
+        >
+          {busy === 'save' ? t('Đang lưu…', 'Saving…') : t('Kiểm tra và lưu', 'Verify and save')}
+        </button>
         {status?.source === 'workspace' && onRemove && (
-          <button
-            className="button button-secondary"
-            type="button"
+          <DisconnectButton
+            name={status.accountName || title}
             disabled={busy !== null}
-            onClick={onRemove}
-          >
-            {t('Ngắt kết nối', 'Disconnect')}
-          </button>
+            onConfirm={onRemove}
+          />
         )}
       </div>
     </div>

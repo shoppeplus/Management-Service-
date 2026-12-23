@@ -15,6 +15,7 @@ export interface UserCategoryScopeState {
   categories: string[]
   userIds: string[]
   shopIds: string[]
+  connectionIds: string[]
   loading: boolean
   error: boolean
 }
@@ -42,10 +43,20 @@ export function filterScopedCategoryTree(
 export function isConversationInCategoryScope(
   conversation: Conversation,
   scope: Pick<UserCategoryScopeState, 'isTenantWide' | 'categories'> &
-    Partial<Pick<UserCategoryScopeState, 'userIds' | 'shopIds'>>,
+    Partial<Pick<UserCategoryScopeState, 'tier' | 'userIds' | 'shopIds' | 'connectionIds'>>,
   categoryTree: ProductCategoryNode[] = PRODUCT_CATEGORY_TREE,
 ): boolean {
   if (scope.isTenantWide) return true
+  if (conversation.connectionId && scope.tier === 'F1') {
+    return Boolean(scope.connectionIds?.includes(conversation.connectionId))
+  }
+  if (conversation.connectionId && scope.tier === 'F2') {
+    return Boolean(
+      scope.connectionIds?.includes(conversation.connectionId) &&
+      conversation.assigneeId &&
+      scope.userIds?.includes(conversation.assigneeId),
+    )
+  }
   if (conversation.channel === 'tiktok')
     return Boolean(conversation.shopId && scope.shopIds?.includes(conversation.shopId))
   if (conversation.assigneeId && scope.userIds?.includes(conversation.assigneeId)) return true
@@ -64,6 +75,7 @@ export function useUserCategoryScope(): UserCategoryScopeState {
   const [categories, setCategories] = useState<string[]>([])
   const [userIds, setUserIds] = useState<string[]>([])
   const [shopIds, setShopIds] = useState<string[]>([])
+  const [connectionIds, setConnectionIds] = useState<string[]>([])
   const [loading, setLoading] = useState(!isTenantWide)
   const [error, setError] = useState(false)
 
@@ -72,6 +84,7 @@ export function useUserCategoryScope(): UserCategoryScopeState {
       setCategories([])
       setUserIds([])
       setShopIds([])
+      setConnectionIds([])
       setLoading(false)
       setError(false)
       return
@@ -82,7 +95,12 @@ export function useUserCategoryScope(): UserCategoryScopeState {
       .then(async (res) => {
         if (!res.ok) throw new Error('Unable to load account scope.')
         return (await res.json()) as {
-          scope?: { categories?: string[]; userIds?: string[]; shopIds?: string[] }
+          scope?: {
+            categories?: string[]
+            userIds?: string[]
+            shopIds?: string[]
+            connectionIds?: string[]
+          }
         }
       })
       .then((data) => {
@@ -97,6 +115,7 @@ export function useUserCategoryScope(): UserCategoryScopeState {
         setCategories(data.scope.categories)
         setUserIds(data.scope.userIds)
         setShopIds(data.scope.shopIds)
+        setConnectionIds(Array.isArray(data.scope.connectionIds) ? data.scope.connectionIds : [])
         setError(false)
       })
       .catch(() => {
@@ -104,6 +123,7 @@ export function useUserCategoryScope(): UserCategoryScopeState {
           setCategories([])
           setUserIds([])
           setShopIds([])
+          setConnectionIds([])
           setError(true)
         }
       })
@@ -116,7 +136,7 @@ export function useUserCategoryScope(): UserCategoryScopeState {
   }, [isTenantWide, access.role])
 
   return useMemo(
-    () => ({ tier, isTenantWide, categories, userIds, shopIds, loading, error }),
-    [tier, isTenantWide, categories, userIds, shopIds, loading, error],
+    () => ({ tier, isTenantWide, categories, userIds, shopIds, connectionIds, loading, error }),
+    [tier, isTenantWide, categories, userIds, shopIds, connectionIds, loading, error],
   )
 }

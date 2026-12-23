@@ -1,6 +1,12 @@
-import { strToU8, zipSync } from 'fflate'
+import {
+  buildStyledWorkbook,
+  escapeFormula,
+  EXCEL_STYLE,
+  type ExcelCellValue,
+  type StyledWorksheetInput,
+} from './excelStyles'
 
-export type WarehouseExportCell = string | number | boolean | null | undefined
+export type WarehouseExportCell = ExcelCellValue
 export type WarehouseExportRow = Record<string, WarehouseExportCell>
 export interface WarehouseExportColumn {
   key: string
@@ -16,63 +22,37 @@ export interface WarehouseExportWorkbook {
   sheets: WarehouseExportSheet[]
 }
 
-const escapeXml = (value: string) =>
-  Array.from(value)
-    .filter((character) => {
-      const codePoint = character.codePointAt(0) ?? 0
-      return (
-        codePoint === 9 ||
-        codePoint === 10 ||
-        codePoint === 13 ||
-        (codePoint >= 32 && codePoint <= 0xd7ff) ||
-        (codePoint >= 0xe000 && codePoint <= 0xfffd) ||
-        (codePoint >= 0x10000 && codePoint <= 0x10ffff)
-      )
-    })
-    .join('')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-const escapeFormula = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value)
-const columnName = (index: number) => {
-  let number = index + 1
-  let name = ''
-  while (number > 0) {
-    number--
-    name = String.fromCharCode(65 + (number % 26)) + name
-    number = Math.floor(number / 26)
-  }
-  return name
-}
-const safeCell = (value: WarehouseExportCell) =>
+const SHEET_TAB_COLORS = [
+  'FF4338CA',
+  'FF0284C7',
+  'FF0D9488',
+  'FF059669',
+  'FF7C3AED',
+  'FFD97706',
+  'FFBE185D',
+]
+
+const CENTER_COLUMN_KEYS = new Set([
+  'unit',
+  'fulfillmentMode',
+  'status',
+  'type',
+  'kind',
+  'recordType',
+  'active',
+  'stale',
+  'serialTracked',
+])
+
+const safeCsvCell = (value: WarehouseExportCell) =>
   typeof value === 'string'
     ? escapeFormula(value)
     : typeof value === 'boolean'
-      ? String(value)
+      ? value
+        ? 'Có'
+        : 'Không'
       : value
-const cellXml = (value: WarehouseExportCell, column: number, row: number) => {
-  const safe = safeCell(value)
-  const address = `${columnName(column)}${row}`
-  return typeof safe === 'number' && Number.isFinite(safe)
-    ? `<c r="${address}" t="n"><v>${safe}</v></c>`
-    : `<c r="${address}" t="inlineStr" s="${row === 1 ? 1 : 0}"><is><t xml:space="preserve">${escapeXml(String(safe ?? ''))}</t></is></c>`
-}
-const worksheetXml = (rows: WarehouseExportCell[][], dataSheet: boolean) => {
-  const contents = rows
-    .map(
-      (row, rowIndex) =>
-        `<row r="${rowIndex + 1}">${row.map((cell, columnIndex) => cellXml(cell, columnIndex, rowIndex + 1)).join('')}</row>`,
-    )
-    .join('')
-  const lastColumn = columnName(Math.max(0, (rows[0]?.length ?? 1) - 1))
-  const lastRow = Math.max(1, rows.length)
-  const view = dataSheet
-    ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-    : '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
-  const filter = dataSheet ? `<autoFilter ref="A1:${lastColumn}${lastRow}"/>` : ''
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${view}<sheetFormatPr defaultRowHeight="18"/><sheetData>${contents}</sheetData>${filter}</worksheet>`
-}
+
 const safeSheetNames = (names: string[]) => {
   const used = new Set<string>()
   return names.map((value, index) => {
@@ -94,61 +74,95 @@ const safeSheetNames = (names: string[]) => {
     return name
   })
 }
-const encodeWorkbook = (input: WarehouseExportWorkbook) => {
-  const names = safeSheetNames(['0_Thong_Tin_Bao_Cao', ...input.sheets.map((sheet) => sheet.name)])
-  const data = [
-    input.report,
-    ...input.sheets.map((sheet) => [
-      sheet.columns.map((column) => column.label),
-      ...sheet.rows.map((row) => sheet.columns.map((column) => row[column.key])),
-    ]),
-  ]
-  const overrides = data
-    .map(
-      (_, index) =>
-        `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
-    )
-    .join('')
-  const links = data
-    .map(
-      (_, index) =>
-        `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`,
-    )
-    .join('')
-  const workbookSheets = names
-    .map(
-      (name, index) =>
-        `<sheet name="${escapeXml(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`,
-    )
-    .join('')
-  const files: Record<string, Uint8Array> = {
-    '[Content_Types].xml': strToU8(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${overrides}</Types>`,
-    ),
-    '_rels/.rels': strToU8(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-    ),
-    'xl/workbook.xml': strToU8(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${workbookSheets}</sheets></workbook>`,
-    ),
-    'xl/_rels/workbook.xml.rels': strToU8(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${links}<Relationship Id="rId${data.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
-    ),
-    'xl/styles.xml': strToU8(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF6157D8"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs></styleSheet>',
-    ),
-  }
-  data.forEach((rows, index) => {
-    files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(worksheetXml(rows, index > 0))
+
+const buildReportSheet = (name: string, report: WarehouseExportCell[][]): StyledWorksheetInput => {
+  const emptyRowIndex = report.findIndex(
+    (row) => row.length === 0 || row.every((cell) => cell === '' || cell == null),
+  )
+  const summaryHeaderRow = emptyRowIndex >= 0 ? emptyRowIndex + 1 : -1
+  const maxCols = report.reduce((max, row) => Math.max(max, row.length), 2)
+  const paddedRows = report.map((row, index) => {
+    if (index === emptyRowIndex) return []
+    if (index === 0 && row.length < maxCols) {
+      return [...row, ...Array.from({ length: maxCols - row.length }, () => '')]
+    }
+    return row
   })
-  return zipSync(files)
+  return {
+    name,
+    rows: paddedRows,
+    tabColor: 'FF1E293B',
+    freezeHeader: false,
+    autoFilter: false,
+    escapeFormulas: true,
+    formatBooleans: true,
+    minWidths: new Map([
+      [0, 30],
+      [1, 28],
+      [2, 24],
+    ]),
+    resolveStyle: (rowIndex, colIndex, value, row) => {
+      if (rowIndex === 0) return EXCEL_STYLE.HEADER
+      if (rowIndex === emptyRowIndex || row.length === 0) return EXCEL_STYLE.DEFAULT
+      if (rowIndex === summaryHeaderRow) return EXCEL_STYLE.SUBHEADER
+      if (summaryHeaderRow > 0 && rowIndex > summaryHeaderRow) {
+        const alt = (rowIndex - summaryHeaderRow) % 2 === 0
+        if (typeof value === 'number') return alt ? EXCEL_STYLE.DATA_NUM_ALT : EXCEL_STYLE.DATA_NUM
+        if (colIndex === 2) return alt ? EXCEL_STYLE.DATA_CENTER_ALT : EXCEL_STYLE.DATA_CENTER
+        return alt ? EXCEL_STYLE.DATA_TEXT_ALT : EXCEL_STYLE.DATA_TEXT
+      }
+      if (colIndex === 0) return EXCEL_STYLE.META_KEY
+      return typeof value === 'number' ? EXCEL_STYLE.DATA_NUM : EXCEL_STYLE.DATA_TEXT
+    },
+    resolveRowHeight: (rowIndex) => {
+      if (rowIndex === 0) return 30
+      if (rowIndex === emptyRowIndex) return 12
+      if (rowIndex === summaryHeaderRow) return 26
+      return undefined
+    },
+  }
 }
 
-export const createWarehouseWorkbook = (input: WarehouseExportWorkbook) => encodeWorkbook(input)
+const buildDataSheet = (
+  name: string,
+  sheet: WarehouseExportSheet,
+  index: number,
+): StyledWorksheetInput => {
+  const centerColumns = new Set<number>()
+  const minWidths = new Map<number, number>()
+  sheet.columns.forEach((column, colIndex) => {
+    if (CENTER_COLUMN_KEYS.has(column.key)) centerColumns.add(colIndex)
+    if (column.key === 'name' || column.key === 'description') minWidths.set(colIndex, 26)
+    else if (column.key === 'sku' || column.key === 'documentNumber') minWidths.set(colIndex, 16)
+  })
+  return {
+    name,
+    rows: [
+      sheet.columns.map((column) => column.label),
+      ...sheet.rows.map((row) => sheet.columns.map((column) => row[column.key])),
+    ],
+    tabColor: SHEET_TAB_COLORS[index % SHEET_TAB_COLORS.length],
+    freezeHeader: true,
+    autoFilter: true,
+    escapeFormulas: true,
+    formatBooleans: true,
+    centerColumns,
+    minWidths,
+  }
+}
+
+export const createWarehouseWorkbook = (input: WarehouseExportWorkbook) => {
+  const names = safeSheetNames(['0_Thong_Tin_Bao_Cao', ...input.sheets.map((sheet) => sheet.name)])
+  const sheets: StyledWorksheetInput[] = [
+    buildReportSheet(names[0], input.report),
+    ...input.sheets.map((sheet, index) => buildDataSheet(names[index + 1], sheet, index)),
+  ]
+  return buildStyledWorkbook(sheets)
+}
 
 export function createWarehouseCsv(columns: WarehouseExportColumn[], rows: WarehouseExportRow[]) {
   const quote = (value: WarehouseExportCell) => {
-    const text = String(safeCell(value) ?? '')
+    const text = String(safeCsvCell(value) ?? '')
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
   }
   const lines = [

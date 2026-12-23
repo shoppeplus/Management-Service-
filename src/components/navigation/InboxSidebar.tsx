@@ -17,6 +17,7 @@ import { Link } from 'react-router-dom'
 import { CURRENT_AGENT_ID, VIEW_LABELS } from '../../lib/inbox'
 import type { InboxData, InboxView } from '../../types/inbox'
 import { useI18n } from '../../i18n'
+import { INBOX_SB } from '../navigationClasses'
 
 export function InboxSidebar({
   data,
@@ -109,16 +110,16 @@ export function InboxSidebar({
     <>
       <aside
         ref={sidebarRef}
-        className={`inbox-sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}
+        className={INBOX_SB.aside(collapsed, mobileOpen)}
         aria-label={t('Điều hướng hộp thư', 'Inbox navigation')}
       >
-        <div className="inbox-sidebar-heading">
-          <h1>
+        <div className={INBOX_SB.heading(collapsed)}>
+          <h1 className={INBOX_SB.headingTitle(collapsed)}>
             {label('Inbox')}
-            <span className="heading-dot" />
+            <span className={INBOX_SB.headingDot} />
           </h1>
           <button
-            className="icon-button collapse-control"
+            className={INBOX_SB.collapseControl}
             onClick={onCollapse}
             aria-label={
               collapsed
@@ -129,19 +130,15 @@ export function InboxSidebar({
             {collapsed ? <ChevronRight size={17} /> : <PanelLeftClose size={17} />}
           </button>
           <button
-            className="icon-button mobile-close"
+            className={INBOX_SB.mobileClose}
             aria-label={t('Đóng điều hướng', 'Close navigation')}
             onClick={onMobileClose}
           >
             <X size={18} />
           </button>
         </div>
-        <div className="inbox-nav-group">
-          <Link
-            to="/dashboard"
-            className="inbox-nav-item inbox-dashboard-link"
-            onClick={onMobileClose}
-          >
+        <div className={INBOX_SB.navGroup(collapsed)}>
+          <Link to="/dashboard" className={INBOX_SB.dashboardLink} onClick={onMobileClose}>
             <LayoutDashboard size={17} />
             <span>{label('Dashboard')}</span>
             <ChevronRight size={15} />
@@ -150,14 +147,14 @@ export function InboxSidebar({
             <button
               key={id}
               title={label(VIEW_LABELS[id])}
-              className={`inbox-nav-item ${view === id ? 'active' : ''}`}
+              className={INBOX_SB.navItem(collapsed, view === id)}
               aria-current={view === id ? 'page' : undefined}
               onClick={() => onView(id)}
             >
               <Icon size={17} />
-              <span className="inbox-nav-label">{label(VIEW_LABELS[id])}</span>
+              <span className={INBOX_SB.navLabel(collapsed)}>{label(VIEW_LABELS[id])}</span>
               <span
-                className="inbox-count"
+                className={INBOX_SB.count(collapsed, view === id)}
                 aria-label={t(
                   `${count(id)} hội thoại chưa đọc`,
                   `${count(id)} unread conversations`,
@@ -170,36 +167,36 @@ export function InboxSidebar({
         </div>
         {isTestEnv && (
           <>
-            <div className="sidebar-section-label">{t('QUẢN LÝ', 'MANAGE')}</div>
-            <div className="inbox-nav-group secondary-group">
+            <div className={INBOX_SB.sectionLabel(collapsed)}>{t('QUẢN LÝ', 'MANAGE')}</div>
+            <div className={INBOX_SB.navGroup(collapsed, true)}>
               {secondary.map(({ id, icon: Icon }) => (
                 <button
                   key={id}
                   title={label(VIEW_LABELS[id])}
-                  className={`inbox-nav-item ${view === id ? 'active' : ''}`}
+                  className={INBOX_SB.navItem(collapsed, view === id)}
                   onClick={() => onView(id)}
                 >
                   <Icon size={17} />
-                  <span className="inbox-nav-label">{label(VIEW_LABELS[id])}</span>
-                  <span className="inbox-count">{count(id)}</span>
+                  <span className={INBOX_SB.navLabel(collapsed)}>{label(VIEW_LABELS[id])}</span>
+                  <span className={INBOX_SB.count(collapsed, view === id, true)}>{count(id)}</span>
                 </button>
               ))}
             </div>
           </>
         )}
-        <div className="sidebar-bottom">
-          <div className="workspace-status">
-            <span className="online-dot" />
+        <div className={INBOX_SB.bottom(collapsed)}>
+          <div className={INBOX_SB.status}>
+            <span className={INBOX_SB.onlineDot} />
             <span>
               {mode === 'demo'
                 ? t('Dữ liệu Demo · lưu tại máy', 'Demo data · saved locally')
                 : t('Không gian API', 'API workspace')}
             </span>
-            <span className="demo-caption">{mode.toUpperCase()}</span>
+            <span className={INBOX_SB.demoCaption}>{mode.toUpperCase()}</span>
           </div>
         </div>
       </aside>
-      {mobileOpen && <div className="navigation-overlay" onClick={onMobileClose} />}
+      {mobileOpen && <div className={INBOX_SB.overlay} onClick={onMobileClose} />}
     </>
   )
 }

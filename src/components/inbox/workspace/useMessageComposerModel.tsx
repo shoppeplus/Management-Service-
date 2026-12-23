@@ -138,6 +138,7 @@ export function useMessageComposerModel({
       if (input.current) input.current.value = ''
     }
   }
+  const retry = useRef<{ draftKey: string; text: string; id: string } | null>(null)
   const send = async () => {
     if (
       sending ||
@@ -151,13 +152,45 @@ export function useMessageComposerModel({
       return
     setSending(true)
     try {
-      await onSend({ text: text.trim(), type, attachments })
+      const messenger =
+        mode === 'live' && conversation.channel === 'messenger' && type === 'outgoing'
+      const key = draftKey + ':delivery'
+      let requestId: string | undefined
+      if (messenger) {
+        const previous = retry.current
+        const cached = readDraft(key)
+        if (previous?.draftKey === draftKey && previous.text === text.trim())
+          requestId = previous.id
+        else if (cached.length > 36 && cached.slice(36) === text.trim())
+          requestId = cached.slice(0, 36)
+        else requestId = crypto.randomUUID()
+        retry.current = { draftKey, text: text.trim(), id: requestId }
+        saveDraft(key, requestId + text.trim())
+      }
+      await onSend({ text: text.trim(), type, attachments, ...(requestId ? { requestId } : {}) })
+      if (messenger) {
+        saveDraft(key, '')
+        retry.current = null
+      }
       setText('')
       setAttachments([])
       setSlashRange(null)
       textarea.current?.focus()
-    } catch {
-      /* Parent retains draft and displays the error. */
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        [
+          'FACEBOOK_API_FAILED',
+          'FACEBOOK_REAUTH_REQUIRED',
+          'FACEBOOK_PAGE_NOT_FOUND',
+          'FACEBOOK_CREDENTIALS_UNREADABLE',
+          'MESSAGE_REJECTED',
+        ].includes(String(error.code))
+      ) {
+        retry.current = null
+        saveDraft(draftKey + ':delivery', '')
+      }
     } finally {
       setSending(false)
     }

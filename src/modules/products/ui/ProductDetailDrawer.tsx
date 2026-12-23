@@ -9,6 +9,7 @@ import { consultationText } from '../domain'
 import { ProductPhoto } from './ProductCatalogTable'
 import { useProductResource } from './useProductResource'
 import type { CatalogProduct, CategoryBranch } from '../types'
+import { PC } from './classes'
 function StockTab({ p, canRequest }: { p: CatalogProduct; canRequest: boolean }) {
   const { t } = useI18n(),
     load = useCallback(() => productsService.stock(p.id), [p.id]),
@@ -27,7 +28,7 @@ function StockTab({ p, canRequest }: { p: CatalogProduct; canRequest: boolean })
     <>
       {data.length === 0 && <p>{t('Chưa có kho.', 'No warehouses.')}</p>}
       {data.map((w) => (
-        <section className="pc-stock" key={w.warehouseId}>
+        <section className={PC.stock} key={w.warehouseId}>
           <h3>{w.name}</h3>
           <dl>
             <div>
@@ -78,7 +79,7 @@ function StockTab({ p, canRequest }: { p: CatalogProduct; canRequest: boolean })
                     defaultValue={Math.max(1, p.reorderPoint + 1, w.available + 1)}
                   />
                 </label>
-                <button disabled={pending} className="pc-primary">
+                <button disabled={pending} className={`pc-btn-p ${PC.primary}`}>
                   {failed
                     ? t('Thử lại', 'Retry')
                     : t('Gửi yêu cầu nhập thêm hàng', 'Request replenishment')}
@@ -136,7 +137,7 @@ function ShopEditor({ p, categories }: { p: CatalogProduct; categories: Category
         <p>{t('Chưa có shop phù hợp với ngành hàng.', 'No eligible shops for this category.')}</p>
       )}
       {eligible.map((s) => (
-        <div key={s.shopId} className="pc-link">
+        <div key={s.shopId} className={PC.link}>
           <span>
             {s.accountName} <small>{s.shopId}</small>
           </span>
@@ -189,9 +190,9 @@ export function ProductDetailDrawer({
     { name: t('Tồn theo kho & Đề xuất nhập', 'Stock & replenishment'), icon: Warehouse },
   ]
   return (
-    <Modal title={p.name} className="pc-drawer" onClose={close}>
-      <div className="pc-detail">
-        <div className="pc-detail-head">
+    <Modal title={p.name} className={PC.drawer} onClose={close}>
+      <div className={PC.detail}>
+        <div className={PC.detailHead}>
           <ProductPhoto product={p} />
           <div>
             <small>{p.sku}</small>
@@ -225,7 +226,7 @@ export function ProductDetailDrawer({
               </div>
             </dl>
             <button
-              className="pc-primary"
+              className={`pc-btn-p ${PC.primary}`}
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(consultationText(p))

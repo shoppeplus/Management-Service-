@@ -1,5 +1,6 @@
 import { AlertTriangle, Clock3, Headphones, MessageSquare, ShoppingBag, Users } from 'lucide-react'
 import { Metric } from '../ReportMetric'
+import { DASH } from '../../dashboardShellClasses'
 import type { WorkReportViewState } from './useWorkReportModel'
 
 export function renderDashboardMetrics(model: WorkReportViewState) {
@@ -20,7 +21,7 @@ export function renderDashboardMetrics(model: WorkReportViewState) {
   } = model
   return (
     <section
-      className="dashboard-metrics"
+      className={DASH.metrics}
       aria-label={t('Tổng quan khối lượng công việc', 'Workload overview')}
     >
       <Metric

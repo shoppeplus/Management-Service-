@@ -1,3 +1,4 @@
+import { CatalogFileError } from './catalogFileError'
 import { foldCatalogText, matchesLabel } from './catalogBranches'
 import type { CategoryBranch } from '../types/productCatalog'
 
@@ -66,15 +67,19 @@ export function parseVndInteger(input: unknown): { value?: number; error?: strin
 
 const headers = new Map<string, keyof CatalogImportRow>([
   ['sku', 'sku'],
+  ['ma sku', 'sku'],
   ['ten san pham', 'name'],
   ['danh muc cha', 'category'],
+  ['nhom hang', 'category'],
   ['danh muc con', 'subCategory'],
   ['loai hinh', 'fulfillmentMode'],
   ['don vi', 'unit'],
   ['gia ban vnd', 'price'],
   ['so luong ton', 'quantity'],
+  ['ton thuc te', 'quantity'],
   ['gia von vnd', 'cost'],
   ['ton toi thieu', 'reorderPoint'],
+  ['nguong nhap', 'reorderPoint'],
   ['ton toi da', 'maxStock'],
   ['thoi gian nhap', 'leadTimeDays'],
   ['theo doi serial', 'serialTracked'],
@@ -84,10 +89,10 @@ const headers = new Map<string, keyof CatalogImportRow>([
 ])
 
 export function rowsFromSheet(rows: string[][]): Record<string, unknown>[] {
-  if (rows.length - 1 > 500) throw new Error('Mỗi lần chỉ kiểm tra tối đa 500 dòng sản phẩm.')
+  if (rows.length - 1 > 500) throw new CatalogFileError('rows')
   const columnKeys = rows[0]?.map((header) => headers.get(foldCatalogText(header)))
   if (!columnKeys?.includes('sku') || !columnKeys.includes('name'))
-    throw new Error('Trang tính cần có cột SKU và Tên sản phẩm.')
+    throw new CatalogFileError('columns')
   return rows
     .slice(1)
     .map((cells) =>

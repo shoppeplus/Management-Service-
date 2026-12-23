@@ -1,5 +1,12 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { CatalogFileError } from './catalogFileError'
+import { strFromU8, unzipSync } from 'fflate'
 import type { CategoryBranch } from '../types/productCatalog'
+import {
+  buildStyledWorkbook,
+  EXCEL_STYLE,
+  type ExcelCellValue,
+  type StyledWorksheetInput,
+} from './excelStyles'
 
 export const CATALOG_HEADERS = [
   'SKU',
@@ -35,46 +42,44 @@ export interface CatalogWorkbookSheet {
   rows: string[][]
 }
 
-const escapeXml = (value: string) =>
-  value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
+const CATALOG_CENTER_COLS = new Set([4, 5, 12])
+const CATALOG_MIN_WIDTHS = new Map<number, number>([
+  [0, 16],
+  [1, 28],
+  [2, 20],
+  [3, 18],
+  [4, 14],
+  [5, 12],
+  [6, 16],
+  [7, 15],
+  [8, 16],
+  [9, 15],
+  [10, 15],
+  [11, 16],
+  [12, 16],
+  [13, 16],
+  [14, 24],
+  [15, 34],
+  [16, 40],
+])
+const CATALOG_MAX_WIDTHS = new Map<number, number>([
+  [1, 42],
+  [14, 36],
+  [15, 48],
+  [16, 54],
+])
 
-const columnName = (index: number) => {
-  let number = index + 1
-  let name = ''
-  while (number > 0) {
-    number--
-    name = String.fromCharCode(65 + (number % 26)) + name
-    number = Math.floor(number / 26)
-  }
-  return name
-}
-
-const cellXml = (value: string | number, column: number, row: number) =>
-  typeof value === 'number'
-    ? `<c r="${columnName(column)}${row}" t="n"><v>${value}</v></c>`
-    : `<c r="${columnName(column)}${row}" t="inlineStr" s="${row === 1 ? 1 : 0}"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`
-
-function worksheetXml(rows: (string | number)[][]) {
-  const contents = rows
-    .map(
-      (row, rowIndex) =>
-        `<row r="${rowIndex + 1}">${row.map((cell, columnIndex) => cellXml(cell, columnIndex, rowIndex + 1)).join('')}</row>`,
-    )
-    .join('')
-  const lastColumn = columnName(Math.max(0, (rows[0]?.length ?? 1) - 1))
-  const lastRow = Math.max(1, rows.length)
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><sheetData>${contents}</sheetData><autoFilter ref="A1:${lastColumn}${lastRow}"/></worksheet>`
-}
-
-function makeWorkbookSheets(input: CatalogWorkbookInput) {
+function makeWorkbookSheets(
+  input: CatalogWorkbookInput,
+  options?: {
+    dataRows?: (string | number)[][]
+    hasIssuesColumn?: boolean
+    escapeFormulas?: boolean
+  },
+): StyledWorksheetInput[] {
   const firstParent = input.categories[0]
   const firstChild = firstParent?.children[0]
-  const dataRows: (string | number)[][] = [
+  const defaultDataRows: (string | number)[][] = [
     [...CATALOG_HEADERS],
     [
       'DEMO-001',
@@ -146,75 +151,113 @@ function makeWorkbookSheets(input: CatalogWorkbookInput) {
     ['Mức vàng', 'Có cảnh báo', 'Có thể gửi; người duyệt cần xem cảnh báo.'],
     ['Mức đỏ', 'Có lỗi chặn', 'Không gửi được; sửa lỗi rồi kiểm tra lại.'],
   ]
-  return [
-    { name: '1_Du_Lieu_Nhap', rows: dataRows },
-    { name: '2_Danh_Muc_Va_Kho', rows: referenceRows },
-    { name: '3_Quy_Tac_Kiem_Duyet', rows: ruleRows },
-  ]
-}
-
-function zipWorkbook(sheets: { name: string; rows: (string | number)[][] }[]) {
-  const sheetOverrides = sheets
-    .map(
-      (_, index) =>
-        `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
-    )
-    .join('')
-  const sheetLinks = sheets
-    .map(
-      (_, index) =>
-        `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`,
-    )
-    .join('')
-  const sheetNames = sheets
-    .map(
-      (sheet, index) =>
-        `<sheet name="${sheet.name}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`,
-    )
-    .join('')
-  const files: Record<string, Uint8Array> = {
-    '[Content_Types].xml': strToU8(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheetOverrides}</Types>`,
-    ),
-    '_rels/.rels': strToU8(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-    ),
-    'xl/workbook.xml': strToU8(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheetNames}</sheets></workbook>`,
-    ),
-    'xl/_rels/workbook.xml.rels': strToU8(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheetLinks}<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
-    ),
-    'xl/styles.xml': strToU8(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF6157D8"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs></styleSheet>',
-    ),
+  const categorySectionRow = input.warehouses.length + 2
+  const dataSheet: StyledWorksheetInput = {
+    name: '1_Du_Lieu_Nhap',
+    rows: options?.dataRows ?? defaultDataRows,
+    tabColor: 'FF4338CA',
+    freezeHeader: true,
+    autoFilter: true,
+    escapeFormulas: options?.escapeFormulas ?? false,
+    centerColumns: CATALOG_CENTER_COLS,
+    minWidths: CATALOG_MIN_WIDTHS,
+    maxWidths: CATALOG_MAX_WIDTHS,
+    resolveStyle: options?.hasIssuesColumn
+      ? (rowIndex, colIndex) => {
+          if (rowIndex > 0 && colIndex === 16) return EXCEL_STYLE.ISSUE_CELL
+          return undefined
+        }
+      : undefined,
   }
-  sheets.forEach((sheet, index) => {
-    files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(worksheetXml(sheet.rows))
-  })
-  return zipSync(files)
+  const referenceSheet: StyledWorksheetInput = {
+    name: '2_Danh_Muc_Va_Kho',
+    rows: referenceRows,
+    tabColor: 'FF0F766E',
+    freezeHeader: true,
+    autoFilter: false,
+    minWidths: new Map([
+      [0, 24],
+      [1, 24],
+      [2, 28],
+    ]),
+    resolveStyle: (rowIndex, colIndex, _value, row) => {
+      if (rowIndex === 0) return EXCEL_STYLE.HEADER
+      if (row.every((cell) => cell === '')) return EXCEL_STYLE.DEFAULT
+      if (rowIndex === categorySectionRow) return EXCEL_STYLE.SUBHEADER
+      const alt = rowIndex % 2 === 0
+      if (rowIndex < categorySectionRow && colIndex < 2)
+        return alt ? EXCEL_STYLE.DATA_CENTER_ALT : EXCEL_STYLE.DATA_CENTER
+      return alt ? EXCEL_STYLE.DATA_TEXT_ALT : EXCEL_STYLE.DATA_TEXT
+    },
+    resolveRowHeight: (rowIndex, row) => {
+      if (rowIndex === 0) return 30
+      if (row.every((cell) => cell === '')) return 12
+      if (rowIndex === categorySectionRow) return 26
+      return undefined
+    },
+  }
+  const ruleSheet: StyledWorksheetInput = {
+    name: '3_Quy_Tac_Kiem_Duyet',
+    rows: ruleRows,
+    tabColor: 'FF475569',
+    freezeHeader: true,
+    autoFilter: false,
+    minWidths: new Map([
+      [0, 22],
+      [1, 36],
+      [2, 48],
+    ]),
+    maxWidths: new Map([
+      [1, 44],
+      [2, 58],
+    ]),
+    resolveStyle: (rowIndex, colIndex, value: ExcelCellValue) => {
+      if (rowIndex === 0) return EXCEL_STYLE.HEADER
+      if (colIndex === 0) {
+        const label = String(value ?? '')
+        if (label === 'Mức xanh') return EXCEL_STYLE.BADGE_SUCCESS
+        if (label === 'Mức vàng') return EXCEL_STYLE.BADGE_WARNING
+        if (label === 'Mức đỏ') return EXCEL_STYLE.BADGE_ERROR
+        return EXCEL_STYLE.META_KEY
+      }
+      return rowIndex % 2 === 0 ? EXCEL_STYLE.DATA_TEXT_ALT : EXCEL_STYLE.DATA_TEXT
+    },
+  }
+  return [dataSheet, referenceSheet, ruleSheet]
 }
 
 export function createCatalogWorkbook(input: CatalogWorkbookInput): Uint8Array {
-  return zipWorkbook(makeWorkbookSheets(input))
+  return buildStyledWorkbook(makeWorkbookSheets(input))
+}
+
+export function createCatalogExportWorkbook(
+  input: CatalogWorkbookInput,
+  rows: (string | number)[][],
+): Uint8Array {
+  return buildStyledWorkbook(
+    makeWorkbookSheets(input, {
+      dataRows: [[...CATALOG_HEADERS], ...rows],
+      escapeFormulas: true,
+    }),
+  )
 }
 
 export function createCatalogIssuesWorkbook(
   input: CatalogWorkbookInput,
   rows: (string | number)[][],
 ): Uint8Array {
-  const sheets = makeWorkbookSheets(input)
-  sheets[0] = {
-    name: sheets[0].name,
-    rows: [[...CATALOG_HEADERS, 'Chi tiết lỗi / Cảnh báo'], ...rows],
-  }
-  return zipWorkbook(sheets)
+  return buildStyledWorkbook(
+    makeWorkbookSheets(input, {
+      dataRows: [[...CATALOG_HEADERS, 'Chi tiết lỗi / Cảnh báo'], ...rows],
+      hasIssuesColumn: true,
+      escapeFormulas: true,
+    }),
+  )
 }
 
 const parseXml = (bytes: Uint8Array) => {
   const xml = new DOMParser().parseFromString(strFromU8(bytes), 'application/xml')
-  if (xml.getElementsByTagName('parsererror').length)
-    throw new Error('Cấu trúc trang tính Excel không hợp lệ.')
+  if (xml.getElementsByTagName('parsererror').length) throw new CatalogFileError('sheet')
   return xml
 }
 
@@ -245,26 +288,31 @@ function worksheetRows(bytes: Uint8Array, shared: string[]) {
 
 export function readCatalogWorkbook(input: ArrayBuffer | Uint8Array) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
-  if (bytes.length > 10 * 1024 * 1024) throw new Error('File Excel vượt dung lượng tối đa 10 MB.')
+  if (bytes.length > 10 * 1024 * 1024) throw new CatalogFileError('size')
   let expandedSize = 0
   let oversizedEntry = false
-  const files = unzipSync(bytes, {
-    filter: (file) => {
-      if (
-        file.originalSize > 8 * 1024 * 1024 ||
-        expandedSize + file.originalSize > 32 * 1024 * 1024
-      ) {
-        oversizedEntry = true
-        return false
-      }
-      expandedSize += file.originalSize
-      return true
-    },
-  })
-  if (oversizedEntry) throw new Error('Nội dung Excel sau giải nén vượt giới hạn an toàn.')
+  let files: ReturnType<typeof unzipSync>
+  try {
+    files = unzipSync(bytes, {
+      filter: (file) => {
+        if (
+          file.originalSize > 8 * 1024 * 1024 ||
+          expandedSize + file.originalSize > 32 * 1024 * 1024
+        ) {
+          oversizedEntry = true
+          return false
+        }
+        expandedSize += file.originalSize
+        return true
+      },
+    })
+  } catch {
+    throw new CatalogFileError('invalid')
+  }
+  if (oversizedEntry) throw new CatalogFileError('expanded')
   const workbookBytes = files['xl/workbook.xml']
   const relationshipBytes = files['xl/_rels/workbook.xml.rels']
-  if (!workbookBytes || !relationshipBytes) throw new Error('File Excel không có workbook hợp lệ.')
+  if (!workbookBytes || !relationshipBytes) throw new CatalogFileError('invalid')
   const workbook = parseXml(workbookBytes)
   const relationships = parseXml(relationshipBytes)
   const targets = new Map(
@@ -284,17 +332,25 @@ export function readCatalogWorkbook(input: ArrayBuffer | Uint8Array) {
     const name = sheet.getAttribute('name') ?? ''
     const relation = sheet.getAttribute('r:id') ?? ''
     const target = targets.get(relation)
-    if (!target) throw new Error(`Không tìm thấy trang tính ${name}.`)
+    if (!target) throw new CatalogFileError('sheet')
     const path = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^xl\//, '')}`
     const bytes = files[path]
-    if (!bytes) throw new Error(`Không tìm thấy dữ liệu trang tính ${name}.`)
+    if (!bytes) throw new CatalogFileError('sheet')
     return { name, rows: worksheetRows(bytes, shared) }
   })
   const expectedNames = ['1_Du_Lieu_Nhap', '2_Danh_Muc_Va_Kho', '3_Quy_Tac_Kiem_Duyet']
-  if (
-    sheets.length !== expectedNames.length ||
-    sheets.some((sheet, index) => sheet.name !== expectedNames[index])
-  )
-    throw new Error('Mẫu Excel cần đủ 3 trang tính đúng thứ tự.')
-  return { sheets }
+  const isCatalogTemplate =
+    sheets.length === expectedNames.length &&
+    sheets.every((sheet, index) => sheet.name === expectedNames[index])
+  if (isCatalogTemplate) return { sheets }
+  const exportedSkuSheet =
+    sheets[0]?.name === '0_Thong_Tin_Bao_Cao'
+      ? sheets.find((sheet) => sheet.name === 'Danh mục SKU')
+      : undefined
+  if (exportedSkuSheet) {
+    return {
+      sheets: [exportedSkuSheet, ...sheets.filter((sheet) => sheet !== exportedSkuSheet)],
+    }
+  }
+  throw new CatalogFileError('template')
 }

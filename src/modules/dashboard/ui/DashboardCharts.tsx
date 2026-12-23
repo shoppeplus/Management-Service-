@@ -12,6 +12,7 @@ import type { LucideIcon } from 'lucide-react'
 import { useI18n } from '../../../i18n'
 import { money } from '../../../lib/operationDomain'
 import type { buildDashboard, DashboardPeriod } from '../../../lib/dashboardMetrics'
+import { DB } from './classes'
 
 type Dashboard = ReturnType<typeof buildDashboard>
 
@@ -30,8 +31,8 @@ export function Panel({
 }) {
   const headingId = useId()
   return (
-    <section className={`dashboard-panel ${className}`} aria-labelledby={headingId}>
-      <header className="dashboard-panel-heading">
+    <section className={`${DB.panel} ${className}`} aria-labelledby={headingId}>
+      <header className={DB.panelHeading}>
         <div>
           <h2 id={headingId}>{title}</h2>
           {description && <p>{description}</p>}
@@ -51,8 +52,10 @@ export function NoData({
   icon?: LucideIcon
 }) {
   return (
-    <div className="dashboard-empty">
-      <Icon size={25} />
+    <div className={DB.empty}>
+      <span className={`dashboard-empty-icon ${DB.emptyIcon}`} aria-hidden="true">
+        <Icon size={22} />
+      </span>
       <p>{children}</p>
     </div>
   )
@@ -75,19 +78,22 @@ export function Comparison({
         maximumFractionDigits: 1,
       }).format(Math.abs(delta / previous) * 100)
     : ''
+  const badgeTone = delta > 0 ? DB.comparisonBadgeUp : delta < 0 ? DB.comparisonBadgeDown : ''
   return (
     <span
-      className={`dashboard-comparison ${delta > 0 ? 'is-up' : delta < 0 ? 'is-down' : ''}`}
+      className={`${DB.comparison} ${delta > 0 ? 'is-up' : delta < 0 ? 'is-down' : ''}`}
       title={`${t('Kỳ trước', 'Previous period')}: ${formatter(previous)}`}
     >
-      <Icon size={13} />
-      <strong>
-        {previous
-          ? `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${percentage}%`
-          : current
-            ? t('Mới trong kỳ', 'New this period')
-            : t('Không đổi', 'No change')}
-      </strong>
+      <span className={`${DB.comparisonBadge} ${badgeTone}`}>
+        <Icon size={13} aria-hidden="true" />
+        <strong>
+          {previous
+            ? `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${percentage}%`
+            : current
+              ? t('Mới trong kỳ', 'New this period')
+              : t('Không đổi', 'No change')}
+        </strong>
+      </span>
       <span>{t('so với kỳ trước', 'vs previous period')}</span>
     </span>
   )
@@ -141,11 +147,7 @@ export function TrendChart({ trend, days }: { trend: Dashboard['trend']; days: D
       )}
       className="dashboard-trend"
       action={
-        <div
-          className="dashboard-segmented"
-          role="group"
-          aria-label={t('Chỉ số biểu đồ', 'Chart metric')}
-        >
+        <div className={DB.segmented} role="group" aria-label={t('Chỉ số biểu đồ', 'Chart metric')}>
           <button
             type="button"
             aria-pressed={metric === 'orderValue'}
@@ -163,17 +165,17 @@ export function TrendChart({ trend, days }: { trend: Dashboard['trend']; days: D
         </div>
       }
     >
-      <div className="dashboard-chart-summary">
-        <span className="dashboard-chart-key" />
+      <div className={DB.chartSummary}>
+        <span className={DB.chartKey} />
         {metric === 'orderValue'
           ? t('Giá trị đơn hợp lệ (₫)', 'Eligible order value (₫)')
           : t('Tất cả đơn được tạo', 'All orders created')}
-        <span className="dashboard-chart-period">
+        <span className={DB.chartPeriod}>
           {days} {t('ngày', 'days')}
         </span>
       </div>
       {hasData ? (
-        <div className="dashboard-chart">
+        <div className={DB.chartWrap}>
           <svg
             viewBox="0 0 770 245"
             role="img"
@@ -184,8 +186,8 @@ export function TrendChart({ trend, days }: { trend: Dashboard['trend']; days: D
           >
             <defs>
               <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stopColor="#8b72d7" stopOpacity=".22" />
-                <stop offset="100%" stopColor="#8b72d7" stopOpacity=".015" />
+                <stop offset="0%" stopColor="#574bc9" stopOpacity=".2" />
+                <stop offset="100%" stopColor="#574bc9" stopOpacity=".01" />
               </linearGradient>
             </defs>
             {[0, 1, 2, 3, 4].map((tick) => (
@@ -195,14 +197,14 @@ export function TrendChart({ trend, days }: { trend: Dashboard['trend']; days: D
                   x2={chartRight}
                   y1={y((maximum * tick) / 4)}
                   y2={y((maximum * tick) / 4)}
-                  stroke="#ececf4"
-                  strokeDasharray="4 5"
+                  stroke="#e2e8f0"
+                  strokeDasharray="4 4"
                 />
                 <text
                   x={chartLeft - 10}
                   y={y((maximum * tick) / 4) + 3}
                   textAnchor="end"
-                  className="dashboard-chart-label"
+                  className={DB.chartLabel}
                 >
                   {metric === 'orderCount'
                     ? ((maximum * tick) / 4) % 1 === 0
@@ -219,8 +221,8 @@ export function TrendChart({ trend, days }: { trend: Dashboard['trend']; days: D
             <polyline
               points={points}
               fill="none"
-              stroke="#9275d8"
-              strokeWidth="3"
+              stroke="#574bc9"
+              strokeWidth="2.5"
               strokeLinejoin="round"
               strokeLinecap="round"
             />
@@ -229,16 +231,16 @@ export function TrendChart({ trend, days }: { trend: Dashboard['trend']; days: D
               x2={x(activeIndex)}
               y1={chartTop}
               y2={chartBottom}
-              stroke="#b7a7df"
+              stroke="#94a3b8"
               strokeDasharray="3 4"
             />
             <circle
               cx={x(activeIndex)}
               cy={y(selected?.[metric] ?? 0)}
               r="5"
-              fill="#9275d8"
+              fill="#574bc9"
               stroke="#fff"
-              strokeWidth="3"
+              strokeWidth="2.5"
             />
             {labelIndices.map((index) => (
               <text
@@ -246,7 +248,7 @@ export function TrendChart({ trend, days }: { trend: Dashboard['trend']; days: D
                 x={x(index)}
                 y="234"
                 textAnchor={index === 0 ? 'start' : index === trend.length - 1 ? 'end' : 'middle'}
-                className="dashboard-chart-label"
+                className={DB.chartLabel}
               >
                 {shortDate(trend[index].date)}
               </text>
@@ -261,7 +263,7 @@ export function TrendChart({ trend, days }: { trend: Dashboard['trend']; days: D
           )}
         </NoData>
       )}
-      <div className="dashboard-chart-controls">
+      <div className={DB.chartControls}>
         <label>
           <CalendarDays size={14} />
           <span className="visually-hidden">{t('Chi tiết ngày', 'Daily detail')}</span>
@@ -289,7 +291,7 @@ export function TrendChart({ trend, days }: { trend: Dashboard['trend']; days: D
         </button>
       </div>
       {tableOpen && (
-        <div className="dashboard-table-scroll dashboard-chart-table" id={tableId}>
+        <div className={`${DB.tableScroll} ${DB.chartTable}`} id={tableId}>
           <table>
             <caption className="visually-hidden">
               {t('Số liệu hoạt động từng ngày', 'Daily activity data')}
@@ -315,7 +317,7 @@ export function TrendChart({ trend, days }: { trend: Dashboard['trend']; days: D
           </table>
         </div>
       )}
-      <p className="dashboard-panel-note">
+      <p className={DB.panelNote}>
         {t(
           'Giá trị đơn gồm bản nháp, loại đơn hủy/hoàn; không phải số tiền đã thu.',
           'Order value includes drafts and excludes cancelled/returned orders; it is not collected revenue.',

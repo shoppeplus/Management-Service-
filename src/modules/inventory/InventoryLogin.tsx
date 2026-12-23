@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Eye, EyeOff, LoaderCircle, LogIn, RefreshCw, UserPlus } from 'lucide-react'
 import { useI18n } from '../../i18n'
-import './inventory-login.css'
+import { INV } from '../../components/inventoryShellClasses'
 
 type AccountInput = {
   email: string
@@ -75,18 +75,29 @@ export default function InventoryLogin({
   }
 
   return (
-    <section className="inv-panel inv-login" aria-labelledby="inventory-login-title">
-      <div className="inv-login-intro">
-        <div className="inv-login-symbol" aria-hidden="true">
-          <img src="/ommi-x-mark.png" alt="" />
+    <section
+      className={`${INV.panel} m-0 max-w-full !rounded-[16px] shadow-[0_12px_38px_#252b400d]`}
+      aria-labelledby="inventory-login-title"
+    >
+      <div className="border-b border-[#eeebf5] bg-[#faf9fd] px-[30px] pt-[26px] pb-[18px] max-[600px]:px-5 max-[600px]:py-6">
+        <div
+          className="mb-[10px] grid h-[52px] w-[52px] place-items-center overflow-hidden rounded-[14px] bg-white"
+          aria-hidden="true"
+        >
+          <img src="/ommi-x-mark.png" alt="" className="h-full w-full scale-150 object-cover" />
         </div>
-        <span className="inv-login-eyebrow">OMMI-X</span>
-        <h2 id="inventory-login-title">
+        <span className="mb-[10px] block text-[10px] font-semibold tracking-[1.4px] text-brand-primary">
+          OMMI-X
+        </span>
+        <h2
+          id="inventory-login-title"
+          className="!text-[23px] leading-[1.35] max-[600px]:!text-[21px]"
+        >
           {registering
             ? t('Tạo không gian làm việc', 'Create your workspace')
             : t('Đăng Nhập', 'Sign In')}
         </h2>
-        <p>
+        <p className="mt-[13px] mb-0 text-[13px] leading-[1.55] text-ink-secondary">
           {registering
             ? t(
                 'Tạo tài khoản quản lý doanh nghiệp. Bạn có thể tạo tài khoản và phân quyền cho nhân viên sau khi đăng nhập.',
@@ -99,15 +110,18 @@ export default function InventoryLogin({
         </p>
       </div>
       {checking ? (
-        <p className="inv-login-checking" role="status">
+        <p
+          className="flex items-center gap-[10px] px-[30px] pt-[22px] pb-[26px] text-[13px] text-ink-secondary max-[600px]:px-5 max-[600px]:py-6"
+          role="status"
+        >
           <LoaderCircle size={18} className="spin" />
           {t('Đang kiểm tra phiên đăng nhập…', 'Checking your session…')}
         </p>
       ) : (
-        <div className="inv-login-content">
+        <div className="px-[30px] pt-[22px] pb-[26px] max-[600px]:px-5 max-[600px]:py-6">
           {connectionFailed && (
-            <div className="inv-login-retry">
-              <p>
+            <div className="mb-6 rounded-[8px] bg-[#fff8eb] p-[14px]">
+              <p className="mt-0 mb-3 text-[13px] leading-[1.55] text-ink-secondary">
                 {t(
                   'Chưa thể kiểm tra phiên. Kiểm tra kết nối máy chủ rồi thử lại.',
                   'Your session could not be checked. Check the server connection and try again.',
@@ -124,7 +138,11 @@ export default function InventoryLogin({
               </button>
             </div>
           )}
-          <form className="inv-form" noValidate onSubmit={(event) => void submit(event)}>
+          <form
+            className={`${INV.formPlain} !gap-3 [&>label]:text-[13px] [&>label]:font-semibold [&>label]:text-[#51566c] [&_input]:!min-h-[44px] [&_input]:!text-[16px]`}
+            noValidate
+            onSubmit={(event) => void submit(event)}
+          >
             {registering && (
               <>
                 <label htmlFor="inventory-company-name">
@@ -168,12 +186,13 @@ export default function InventoryLogin({
               onChange={(event) => setEmail(event.target.value)}
             />
             <label htmlFor="inventory-account-password">{t('Mật khẩu', 'Password')}</label>
-            <div className="inv-login-token">
+            <div className="relative min-w-0">
               <input
                 ref={inputRef}
                 id="inventory-account-password"
                 name="password"
                 type={visible ? 'text' : 'password'}
+                className="!min-h-[46px] !pr-12"
                 autoComplete={registering ? 'new-password' : 'current-password'}
                 minLength={10}
                 maxLength={128}
@@ -190,6 +209,7 @@ export default function InventoryLogin({
               />
               <button
                 type="button"
+                className="absolute inset-y-[1px] right-[1px] grid w-[42px] place-items-center rounded-[5px] text-[#817494] hover:bg-[#f4f1fa]"
                 disabled={busy}
                 aria-label={
                   visible ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')
@@ -201,11 +221,15 @@ export default function InventoryLogin({
               </button>
             </div>
             {validation && (
-              <p id="inventory-account-error" className="inv-error" role="alert">
+              <p id="inventory-account-error" className={INV.formError} role="alert">
                 {validation}
               </p>
             )}
-            <button type="submit" className="button button-primary" disabled={busy}>
+            <button
+              type="submit"
+              className="button button-primary !mt-[6px] !min-h-[44px] !text-[13px]"
+              disabled={busy}
+            >
               {busy ? (
                 <LoaderCircle size={16} className="spin" />
               ) : registering ? (
@@ -220,7 +244,7 @@ export default function InventoryLogin({
                   : t('Đăng nhập', 'Sign in')}
             </button>
           </form>
-          <p className="inv-note inv-login-session">
+          <p className={`${INV.note} !mt-5 !mb-4`}>
             {t(
               'Mật khẩu được bảo vệ trên máy chủ. Phiên đăng nhập tự kết thúc sau 8 giờ.',
               'Passwords are protected on the server. Sessions expire after 8 hours.',
@@ -228,7 +252,7 @@ export default function InventoryLogin({
           </p>
           <button
             type="button"
-            className="inv-text-button inv-login-demo"
+            className={`${INV.textButton} inline-block text-[13px]`}
             disabled={busy}
             onClick={() => {
               setValidation('')

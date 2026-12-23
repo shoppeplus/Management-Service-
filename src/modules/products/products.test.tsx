@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { AppAccessContext, DEMO_ACCESS } from '../../lib/access'
 import { useCatalogCategoryTree } from '../../lib/useCatalogCategoryTree'
 import { createDemoCatalog } from '../../services/demoCatalogStore'
-import { filterProducts, groupVariants, consultationText } from './domain'
+import { filterProducts, groupVariants, consultationText, stockLevel } from './domain'
 import { ProductCatalogTable } from './ui/ProductCatalogTable'
 import ProductsPage from './ui/ProductsPage'
 
@@ -131,4 +131,32 @@ it('lọc tồn kho, tìm kiếm và xóa bộ lọc khi không có kết quả'
   expect(search).toHaveValue('')
   expect(screen.getByRole('button', { name: /^Tất cả \d/ })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getAllByRole('row').length).toBeGreaterThan(1)
+})
+
+it('tách rõ hết hàng, chạm ngưỡng và đủ hàng', () => {
+  expect([-1, 0, 1, 5, 6].map((available) => stockLevel({ available, reorderPoint: 5 }))).toEqual([
+    'out',
+    'out',
+    'low',
+    'low',
+    'ready',
+  ])
+})
+it('kết hợp loại hình với tìm kiếm, xóa lọc cả khi đang có kết quả', async () => {
+  render(<ProductsPage />)
+  await screen.findByRole('columnheader', { name: 'Giá bán' })
+  const filter = screen.getByRole('combobox', { name: 'Lọc loại hình' })
+  const search = screen.getByRole('searchbox')
+  const product = createDemoCatalog().read(DEMO_ACCESS).products[0]
+  fireEvent.change(filter, { target: { value: product.fulfillmentMode } })
+  fireEvent.change(search, { target: { value: product.sku } })
+  expect(screen.getByRole('button', { name: product.name })).toBeVisible()
+  fireEvent.change(filter, {
+    target: { value: product.fulfillmentMode === 'gift' ? 'stocked' : 'gift' },
+  })
+  expect(screen.getByRole('status', { name: 'Không có kết quả' })).toBeVisible()
+  fireEvent.change(filter, { target: { value: product.fulfillmentMode } })
+  fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }))
+  expect(search).toHaveValue('')
+  expect(filter).toHaveValue('')
 })

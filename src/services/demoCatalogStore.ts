@@ -1,4 +1,6 @@
 import { PRODUCT_CATEGORY_TREE } from '../lib/productCategoryTree'
+import { z } from 'zod'
+import { categoryList, productList } from '../types/productCatalog'
 import { createDemoInventorySnapshot, listAllDemoCatalogProducts } from '../lib/demoProductCatalog'
 import { categoryOf, matchesLabel, foldCatalogText } from '../lib/catalogBranches'
 import type { AppAccess } from '../lib/access'
@@ -11,7 +13,13 @@ import type {
   OpeningStock,
 } from '../types/productCatalog'
 
-export function createDemoCatalog() {
+const catalogKey = 'smartsales.catalog.demo.v1'
+const catalogSnapshot = categoryList.extend({
+  ...productList.shape,
+  homes: z.array(z.tuple([z.string(), z.string()])),
+})
+
+export function createDemoCatalog(storage?: Pick<Storage, 'getItem' | 'setItem'>) {
   const inventory = createDemoInventorySnapshot()
   let categories: CategoryBranch[] = [
     ...PRODUCT_CATEGORY_TREE.map((node, sortOrder) => ({
@@ -88,7 +96,37 @@ export function createDemoCatalog() {
     { shopId: 'demo-tech', accountName: 'Ommi Tech', categories: ['Điện tử'] },
   ]
   const requests: { warehouseId: string; skuId: string; quantity: number }[] = []
-  const homes = new Map(products.map((row) => [row.id, inventory.warehouses[0].id]))
+  let homes = new Map(products.map((row) => [row.id, inventory.warehouses[0].id]))
+  const raw = storage?.getItem(catalogKey)
+  if (raw != null) {
+    try {
+      const saved = catalogSnapshot.parse(JSON.parse(raw))
+      products = saved.products
+      categories = saved.categories
+      homes = new Map(saved.homes)
+    } catch {
+      throw new Error('Dữ liệu danh mục Demo đã lưu không hợp lệ.')
+    }
+  }
+  function commit(nextProducts: CatalogProduct[], nextCategories = categories, nextHomes = homes) {
+    try {
+      storage?.setItem(
+        catalogKey,
+        JSON.stringify({
+          products: nextProducts,
+          categories: nextCategories,
+          homes: [...nextHomes],
+        }),
+      )
+    } catch {
+      throw new Error(
+        'Không thể lưu danh mục Demo. Hãy kiểm tra dung lượng và quyền lưu của trình duyệt.',
+      )
+    }
+    products = nextProducts
+    categories = nextCategories
+    homes = nextHomes
+  }
   const find = (id: string) => {
     const p = products.find((p) => p.id === id)
     if (!p) throw new Error('Không tìm thấy SKU.')
@@ -144,7 +182,7 @@ export function createDemoCatalog() {
       id: id ?? crypto.randomUUID(),
       sortOrder: old?.sortOrder ?? flat.length,
     }
-    products = products.map((p) => {
+    const nextProducts = products.map((p) => {
       const branch = categoryOf(categories, p)
       if (!old || !branch || (branch.parent.id !== id && branch.child?.id !== id)) return p
       if (!input.active && p.active) throw new Error('Danh mục còn SKU đang hoạt động.')
@@ -153,10 +191,11 @@ export function createDemoCatalog() {
       return { ...p, category: input.name }
     })
     const nodes = flat.filter((c) => c.id !== id).concat(updated)
-    categories = nodes
+    const nextCategories = nodes
       .filter((c) => !c.parentId)
       .sort((a, b) => a.sortOrder - b.sortOrder)
       .map((c) => ({ ...c, children: nodes.filter((child) => child.parentId === c.id) }))
+    commit(nextProducts, nextCategories)
   }
   function saveProduct(id: string | null, input: ProductInput, opening?: OpeningStock) {
     if (products.some((p) => p.id !== id && p.sku.toUpperCase() === input.sku.toUpperCase()))
@@ -190,8 +229,13 @@ export function createDemoCatalog() {
       id: id ?? crypto.randomUUID(),
       components: input.components ?? previous?.components ?? [],
     }
-    products = previous ? products.map((p) => (p.id === id ? row : p)) : [...products, row]
-    if (!previous) homes.set(row.id, opening?.warehouseId ?? inventory.warehouses[0].id)
+    if (previous) commit(products.map((p) => (p.id === id ? row : p)))
+    else
+      commit(
+        [...products, row],
+        categories,
+        new Map(homes).set(row.id, opening?.warehouseId ?? inventory.warehouses[0].id),
+      )
   }
   return {
     read,
@@ -227,9 +271,13 @@ export function createDemoCatalog() {
             )))
       )
         throw new Error('Ngành hàng không phù hợp.')
-      p.tiktokShops = [...p.tiktokShops.filter((s) => s !== shopId), ...(linked ? [shopId] : [])]
+      const tiktokShops = [
+        ...p.tiktokShops.filter((s) => s !== shopId),
+        ...(linked ? [shopId] : []),
+      ]
+      commit(products.map((item) => (item.id === id ? { ...item, tiktokShops } : item)))
     },
   }
 }
 let store: ReturnType<typeof createDemoCatalog> | undefined
-export const demoCatalog = () => (store ??= createDemoCatalog())
+export const demoCatalog = () => (store ??= createDemoCatalog(globalThis.localStorage))

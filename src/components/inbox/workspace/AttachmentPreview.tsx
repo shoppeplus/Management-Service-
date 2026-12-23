@@ -2,12 +2,13 @@ import { ArrowUpRight, FileText } from 'lucide-react'
 import type { Attachment } from '../../../types/inbox'
 import { formatBytes } from '../../../lib/inbox'
 import { useI18n } from '../../../i18n'
+import { INBOX_MSG } from '../../inboxWorkspaceClasses'
 
 export function AttachmentPreview({ attachment: a }: { attachment: Attachment }) {
   const { t } = useI18n()
   const image = a.type.startsWith('image/') && a.url
   return (
-    <div className={`attachment-preview ${image ? 'image-attachment' : ''}`}>
+    <div className={INBOX_MSG.attachmentCard}>
       {image && (
         <a
           href={a.url}
@@ -15,10 +16,10 @@ export function AttachmentPreview({ attachment: a }: { attachment: Attachment })
           rel="noreferrer"
           aria-label={t(`Xem ${a.name}`, `View ${a.name}`)}
         >
-          <img src={a.url} alt={a.name} loading="lazy" />
+          <img className={INBOX_MSG.attachmentImage} src={a.url} alt={a.name} loading="lazy" />
         </a>
       )}
-      <div className="attachment-file">
+      <div className={INBOX_MSG.attachmentFile}>
         <FileText size={17} />
         <span>
           <strong>{a.name}</strong>

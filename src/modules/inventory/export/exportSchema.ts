@@ -40,10 +40,12 @@ export type ExportRequest = {
 export type QuickPreset = {
   id: string
   label: string
+  labelEn: string
   datasets: ExportDatasetKey[]
   stockState: ExportFilters['stockState']
   groupBySku: boolean
   lowOrStale?: boolean
+  importTemplate?: boolean
   columns?: Partial<Record<ExportDatasetKey, string[]>>
 }
 
@@ -75,19 +77,24 @@ export const exportColumns: Record<ExportDatasetKey, ExportColumn[]> = {
     { key: 'stale', label: 'Chậm luân chuyển' },
   ],
   sku_catalog: [
-    { key: 'sku', label: 'Mã SKU' },
+    { key: 'sku', label: 'SKU' },
     { key: 'name', label: 'Tên sản phẩm' },
-    { key: 'category', label: 'Nhóm hàng' },
-    { key: 'subCategory', label: 'Danh mục con' },
-    { key: 'unit', label: 'Đơn vị' },
+    { key: 'category', label: 'Danh mục Cha' },
+    { key: 'subCategory', label: 'Danh mục Con' },
     { key: 'fulfillmentMode', label: 'Loại hình' },
+    { key: 'unit', label: 'Đơn vị' },
     { key: 'price', label: 'Giá bán VND' },
-    { key: 'onHand', label: 'Tồn thực tế' },
+    { key: 'onHand', label: 'Số lượng tồn' },
+    { key: 'cost', label: 'Giá vốn VND', sensitive: true },
+    { key: 'reorderPoint', label: 'Tồn tối thiểu' },
+    { key: 'maxStock', label: 'Tồn tối đa' },
+    { key: 'leadTimeDays', label: 'Thời gian nhập' },
+    { key: 'serialTracked', label: 'Theo dõi Serial' },
+    { key: 'warrantyMonths', label: 'Bảo hành tháng' },
+    { key: 'imageUrl', label: 'URL ảnh' },
+    { key: 'description', label: 'Mô tả' },
     { key: 'reserved', label: 'Đang giữ' },
     { key: 'available', label: 'Tồn khả dụng' },
-    { key: 'reorderPoint', label: 'Ngưỡng nhập' },
-    { key: 'maxStock', label: 'Tồn tối đa' },
-    { key: 'cost', label: 'Giá vốn VND', sensitive: true },
     { key: 'active', label: 'Đang hoạt động' },
   ],
   stock_documents: [
@@ -117,6 +124,9 @@ export const exportColumns: Record<ExportDatasetKey, ExportColumn[]> = {
     { key: 'category', label: 'Nhóm hàng' },
     { key: 'quantity', label: 'Số lượng' },
     { key: 'onHandAfter', label: 'Tồn sau giao dịch' },
+    { key: 'reservationId', label: 'Mã giữ hàng' },
+    { key: 'reservedDelta', label: 'Thay đổi lượng giữ' },
+    { key: 'reservedAfter', label: 'Đang giữ sau giao dịch' },
     { key: 'valueChange', label: 'Thay đổi giá trị', sensitive: true },
     { key: 'valueAfter', label: 'Giá trị sau giao dịch', sensitive: true },
     { key: 'documentId', label: 'Mã chứng từ' },
@@ -167,14 +177,16 @@ export const exportColumns: Record<ExportDatasetKey, ExportColumn[]> = {
 export const quickPresets: QuickPreset[] = [
   {
     id: 'stock-summary',
-    label: 'Báo cáo Tồn kho Tổng hợp',
+    label: 'Tồn kho tổng hợp',
+    labelEn: 'Stock summary',
     datasets: ['stock_balances', 'sku_catalog'],
     stockState: 'all',
     groupBySku: false,
   },
   {
     id: 'sales-stock',
-    label: 'Báo cáo Tồn bán hàng (Không giá vốn)',
+    label: 'Tồn bán hàng (không giá vốn)',
+    labelEn: 'Sales stock (no costs)',
     datasets: ['sku_catalog'],
     stockState: 'all',
     groupBySku: true,
@@ -184,24 +196,54 @@ export const quickPresets: QuickPreset[] = [
   },
   {
     id: 'ledger-reconciliation',
-    label: 'Đối soát Nhập – Xuất – Tồn & Sổ cái',
+    label: 'Đối soát nhập, xuất và tồn kho',
+    labelEn: 'Stock reconciliation and ledger',
     datasets: ['stock_balances', 'stock_documents', 'ledger'],
     stockState: 'all',
     groupBySku: false,
   },
   {
     id: 'replenishment',
-    label: 'Cảnh báo Nhập hàng & Tồn đọng',
+    label: 'Hàng sắp hết và tồn đọng',
+    labelEn: 'Low and slow-moving stock',
     datasets: ['stock_balances', 'purchase_orders'],
     stockState: 'all',
     groupBySku: true,
     lowOrStale: true,
   },
+  {
+    id: 'catalog-import-sync',
+    label: 'Danh mục SKU để nhập lại',
+    labelEn: 'SKU catalog for reimport',
+    datasets: ['sku_catalog'],
+    stockState: 'all',
+    groupBySku: false,
+    importTemplate: true,
+    columns: {
+      sku_catalog: [
+        'sku',
+        'name',
+        'category',
+        'subCategory',
+        'fulfillmentMode',
+        'unit',
+        'price',
+        'onHand',
+        'cost',
+        'reorderPoint',
+        'maxStock',
+        'leadTimeDays',
+        'serialTracked',
+        'warrantyMonths',
+        'imageUrl',
+        'description',
+      ],
+    },
+  },
 ]
 
-export function availableDatasets(permissions: string[], role: string): ExportDatasetKey[] {
+export function availableDatasets(permissions: string[]): ExportDatasetKey[] {
   return exportDatasetKeys.filter((dataset) => {
-    if (['owner', 'admin'].includes(role)) return true
     if (['stock_balances', 'sku_catalog'].includes(dataset)) return true
     const allowed: Partial<Record<ExportDatasetKey, string[]>> = {
       stock_documents: ['document.', 'accounting.read'],

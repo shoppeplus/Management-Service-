@@ -1,11 +1,13 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { integrationSettingsService } from '../../../services/integrationSettings'
 import { facebookMessengerService } from '../../../services/facebookMessenger'
 import { inboxService } from '../../../services/inboxService'
 import { useConnectionEvents } from './useConnectionEvents'
+import { notifyInboxUpdated } from '../../notifications/inboxEvents'
 import type { Props } from './Props'
 
 export function useChannelOAuth({ mode, onClose, onOpenIntegrations, onSynced, onNotify }: Props) {
+  const [disconnectTarget, setDisconnectTarget] = useState<string | null>(null)
   const previous = useConnectionEvents({
     mode,
     onClose,
@@ -158,6 +160,7 @@ export function useChannelOAuth({ mode, onClose, onOpenIntegrations, onSynced, o
     setFacebookError('')
     try {
       const importedMessages = await facebookMessengerService.syncPage(pageId)
+      notifyInboxUpdated()
       const [nextConnections, nextInbox, nextPages] = await Promise.all([
         inboxService.listConnections(),
         inboxService.load(),
@@ -186,16 +189,28 @@ export function useChannelOAuth({ mode, onClose, onOpenIntegrations, onSynced, o
   }
 
   const disconnectFacebookPage = async (pageId: string) => {
-    if (lock.current) return
+    if (lock.current || disconnectTarget !== pageId) return
     lock.current = true
-    setBusy(pageId)
+    setBusy('disconnect')
     setFacebookError('')
     try {
       const nextPages = await facebookMessengerService.disconnectPage(pageId)
       setFacebookPages(nextPages)
-      setConnections(await inboxService.listConnections())
+      setDisconnectTarget(null)
       onNotify(t('Đã ngắt kết nối Facebook Page.', 'Facebook Page disconnected.'))
+      try {
+        setConnections(await inboxService.listConnections())
+      } catch {
+        setConnections([])
+        setFacebookError(
+          t(
+            'Đã ngắt kết nối nhưng chưa tải lại được danh sách kênh.',
+            'Page disconnected, but the channel list could not be refreshed.',
+          ),
+        )
+      }
     } catch (cause) {
+      setDisconnectTarget(null)
       const message =
         cause instanceof Error
           ? cause.message
@@ -217,6 +232,8 @@ export function useChannelOAuth({ mode, onClose, onOpenIntegrations, onSynced, o
     openRealTikTokOAuthWindow,
     connectFacebook,
     syncFacebookPage,
+    disconnectTarget,
+    setDisconnectTarget,
     disconnectFacebookPage,
   }
 }

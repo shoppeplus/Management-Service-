@@ -12,6 +12,7 @@ import type {
   ProductInput,
 } from '../types'
 import { useProductResource } from './useProductResource'
+import { PC } from './classes'
 interface Props {
   product: CatalogProduct | null
   products: CatalogProduct[]
@@ -123,20 +124,20 @@ export function ProductEditorModal({
     <Modal
       title={p ? t('Sửa sản phẩm', 'Edit product') : t('Thêm sản phẩm', 'Add product')}
       wide
-      className="pc-product-modal"
+      className={PC.productModal}
       onClose={() => {
         if (!busy) close()
       }}
     >
       <form
-        className="pc-form"
+        className={`${PC.formBase} ${PC.productFormExtra}`}
         onSubmit={(e) => {
           e.preventDefault()
           void save(e.currentTarget)
         }}
       >
         <fieldset disabled={busy}>
-          <div className="pc-fields">
+          <div className={PC.fields}>
             <label>
               {t('Tên sản phẩm', 'Product name')}
               <input name="name" required maxLength={200} defaultValue={p?.name} />
@@ -203,7 +204,7 @@ export function ProductEditorModal({
             <section>
               <h3>{t('Định mức combo', 'Bundle recipe')}</h3>
               {components.map((c, i) => (
-                <div className="pc-recipe" key={i}>
+                <div className={PC.recipe} key={i}>
                   <label>
                     SKU {i + 1}
                     <select
@@ -302,7 +303,7 @@ export function ProductEditorModal({
                   ))}
                 </select>
               </label>
-              <div className="pc-fields">
+              <div className={PC.fields}>
                 <label>
                   {t('Số lượng đầu kỳ', 'Opening quantity')}
                   <input name="opening" type="number" min={0} step={1} />
@@ -320,7 +321,7 @@ export function ProductEditorModal({
           <button type="button" disabled={busy} onClick={close}>
             {t('Hủy', 'Cancel')}
           </button>
-          <button disabled={busy} className="pc-primary">
+          <button disabled={busy} className={`pc-btn-p min-w-[132px] ${PC.primary}`}>
             {error ? t('Thử lại', 'Retry') : t('Lưu sản phẩm', 'Save product')}
           </button>
         </footer>

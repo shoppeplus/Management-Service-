@@ -1,19 +1,20 @@
 import { CircleAlert, RefreshCw } from 'lucide-react'
 import { CHANNELS, formatDate, formatTime } from '../../../lib/inbox'
 import { ChannelIcon } from '../../shared'
+import { CONN, connectionStateClass } from '../../inboxSalesClasses'
 import type { ChannelConnectionsViewState } from './useChannelConnectionsModel'
 
 export function renderChannelDirectory(model: ChannelConnectionsViewState) {
   const { mode, t, locale, connections, loading, busy, sync, statuses, groups } = model
   return (
     <>
-      <p className="connection-intro">
+      <p className={CONN.intro}>
         {t(
           'Gom hội thoại từ các shop và trang về một hộp thư. Mỗi tài khoản giữ nguồn riêng để phản hồi đúng kênh.',
           'Bring shop and page conversations into one inbox. Each account keeps its own source for replies.',
         )}
       </p>
-      <div className="connection-mode" role="note">
+      <div className={CONN.mode} role="note">
         <CircleAlert size={17} />
         <span>
           {mode === 'demo'
@@ -31,7 +32,7 @@ export function renderChannelDirectory(model: ChannelConnectionsViewState) {
         <p role="status">{t('Đang tải nguồn tin nhắn…', 'Loading message sources…')}</p>
       ) : (
         groups.map((group) => (
-          <section className="connection-group" key={group.name}>
+          <section className={CONN.group} key={group.name}>
             <h3>
               <group.icon size={16} />
               {group.name}
@@ -40,17 +41,17 @@ export function renderChannelDirectory(model: ChannelConnectionsViewState) {
               const info = CHANNELS.find((item) => item.id === channel)!
               const accounts = connections.filter((item) => item.channel === channel)
               return (
-                <div className="connection-platform" key={channel}>
-                  <div className="connection-platform-title">
+                <div className={CONN.platform} key={channel}>
+                  <div className={CONN.platformTitle}>
                     <ChannelIcon channel={channel} />
                     <strong>{info.label}</strong>
                   </div>
                   {accounts.length ? (
                     accounts.map((connection) => (
-                      <div className="connection-account" key={connection.id}>
+                      <div className={CONN.account} key={connection.id}>
                         <div>
                           <strong>{connection.accountName}</strong>
-                          <span className={`connection-state state-${connection.status}`}>
+                          <span className={connectionStateClass(connection.status)}>
                             {statuses[connection.status]}
                           </span>
                           {connection.detail && <small>{connection.detail}</small>}
@@ -60,7 +61,7 @@ export function renderChannelDirectory(model: ChannelConnectionsViewState) {
                               : t('Chưa đồng bộ tin nhắn', 'No messages synced yet')}
                           </small>
                         </div>
-                        <div className="connection-actions">
+                        <div className={CONN.actions}>
                           {['connected', 'demo'].includes(connection.status) && (
                             <button
                               className="button button-secondary"
@@ -80,7 +81,7 @@ export function renderChannelDirectory(model: ChannelConnectionsViewState) {
                       </div>
                     ))
                   ) : (
-                    <p className="connection-empty">
+                    <p className={CONN.empty}>
                       {t('Chưa có tài khoản được cấu hình.', 'No account has been configured.')}
                     </p>
                   )}

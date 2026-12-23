@@ -12,16 +12,20 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Conversation, InboxData, InboxView } from '../types/inbox'
-import { CHANNELS, CURRENT_AGENT_ID, STATUS_LABELS, VIEW_LABELS, formatTime } from '../lib/inbox'
+import { CHANNELS, CURRENT_AGENT_ID, STATUS_LABELS, VIEW_LABELS } from '../lib/inbox'
 import type { InboxFilters } from '../lib/inbox'
 import type { ProductCategoryNode } from '../lib/productCategories'
 import { listPublicTikTokShops, loadActiveTikTokShops } from '../lib/tiktokShops'
 import { isConversationInCategoryScope, useUserCategoryScope } from '../lib/useUserCategoryScope'
 import { APP_MODE } from '../services/inboxService'
-import { ConversationCategoryBadge, InboxCategoryDrawer } from './InboxCategoryDrawer'
-import { Avatar } from './shared'
-import { CustomerClassificationBadges } from './CustomerClassification'
+import { InboxCategoryDrawer } from './InboxCategoryDrawer'
+import { OPS } from './operationsClasses'
+import { INBOX_LIST, INBOX_SHELL } from './inboxListClasses'
+import { ConversationFilterPanel } from './inbox/ConversationFilterPanel'
+import { ConversationItem } from './inbox/ConversationItem'
 import { useI18n } from '../i18n'
+
+export { ConversationItem } from './inbox/ConversationItem'
 
 const mailboxViews: InboxView[] =
   import.meta.env.MODE === 'test' || import.meta.env.VITEST === true
@@ -169,15 +173,12 @@ export function ConversationList({
   const MailboxIcon =
     filters.view === 'archive' ? Archive : filters.view === 'views' ? ListFilter : Inbox
   return (
-    <section
-      className="conversation-list-panel"
-      aria-label={t('Danh sách hội thoại', 'Conversations')}
-    >
-      <div className="conversation-list-heading">
-        <div className="conversation-heading-left">
+    <section className={INBOX_LIST.panel} aria-label={t('Danh sách hội thoại', 'Conversations')}>
+      <div className={INBOX_LIST.heading}>
+        <div className={INBOX_LIST.headingLeft}>
           <button
             type="button"
-            className={`icon-button category-menu-trigger ${currentCategory !== 'all' ? 'selected' : ''}`}
+            className={INBOX_LIST.categoryTrigger(currentCategory !== 'all')}
             aria-label={t('Danh mục sản phẩm', 'Product categories')}
             title={t('Danh mục sản phẩm & Sản phẩm con', 'Product categories & sub-items')}
             onClick={() => setCategoryDrawerOpen(true)}
@@ -185,15 +186,15 @@ export function ConversationList({
             <Menu size={17} />
           </button>
           <div>
-            <div className="conversation-mailbox-picker" ref={mailboxPickerRef}>
+            <div className={INBOX_LIST.mailboxPicker} ref={mailboxPickerRef}>
               <h2
-                className="conversation-mailbox-heading"
+                className={INBOX_LIST.mailboxHeading}
                 aria-label={label(VIEW_LABELS[filters.view])}
               >
                 <button
                   type="button"
                   ref={mailboxTriggerRef}
-                  className={`conversation-mailbox-trigger ${mailboxMenuOpen ? 'open' : ''}`}
+                  className={INBOX_LIST.mailboxTrigger(mailboxMenuOpen)}
                   aria-label={t('Chọn hộp thư', 'Choose mailbox')}
                   aria-haspopup="menu"
                   aria-expanded={mailboxMenuOpen}
@@ -206,10 +207,10 @@ export function ConversationList({
                     }
                   }}
                 >
-                  <span className={`conversation-mailbox-symbol view-${filters.view}`}>
+                  <span className={INBOX_LIST.mailboxSymbol(filters.view)}>
                     <MailboxIcon size={15} aria-hidden="true" />
                   </span>
-                  <span className="conversation-mailbox-label">
+                  <span className={INBOX_LIST.mailboxLabel}>
                     {label(VIEW_LABELS[filters.view])}
                   </span>
                   <ChevronDown size={15} aria-hidden="true" />
@@ -217,7 +218,7 @@ export function ConversationList({
               </h2>
               {mailboxMenuOpen && (
                 <div
-                  className="conversation-mailbox-menu"
+                  className={INBOX_LIST.mailboxMenu}
                   role="menu"
                   aria-label={t('Các hộp thư', 'Mailboxes')}
                 >
@@ -229,7 +230,7 @@ export function ConversationList({
                         key={view}
                         type="button"
                         ref={index === 0 ? firstMailboxOptionRef : undefined}
-                        className={`conversation-mailbox-option ${filters.view === view ? 'active' : ''}`}
+                        className={INBOX_LIST.mailboxOption(filters.view === view)}
                         role="menuitemradio"
                         aria-checked={filters.view === view}
                         onClick={() => {
@@ -240,7 +241,9 @@ export function ConversationList({
                       >
                         <Icon size={16} aria-hidden="true" />
                         <span>{label(VIEW_LABELS[view])}</span>
-                        <span className="conversation-mailbox-count">{mailboxCount(view)}</span>
+                        <span className={INBOX_LIST.mailboxCount(filters.view === view)}>
+                          {mailboxCount(view)}
+                        </span>
                         {filters.view === view && <Check size={14} aria-hidden="true" />}
                       </button>
                     )
@@ -248,29 +251,29 @@ export function ConversationList({
                 </div>
               )}
             </div>
-            <span className="conversation-count">
+            <span className={INBOX_LIST.count}>
               {t(
                 `${scopedConversations.length} hội thoại`,
                 `${scopedConversations.length} conversations`,
               )}
               {currentCategory !== 'all' && (
-                <span className="conversation-count-category"> · {currentCategory}</span>
+                <span className={INBOX_LIST.countCategory}> · {currentCategory}</span>
               )}
             </span>
           </div>
         </div>
         <button
-          className={`icon-button filter-toggle ${showFilters || activeFilters ? 'selected' : ''}`}
+          className={INBOX_LIST.filterToggle(Boolean(showFilters || activeFilters))}
           aria-label={t('Bộ lọc hội thoại', 'Conversation filters')}
           aria-expanded={showFilters}
           onClick={() => setShowFilters(!showFilters)}
         >
           <Filter size={17} />
-          {activeFilters > 0 && <span className="filter-dot" />}
+          {activeFilters > 0 && <span className={INBOX_LIST.filterDot} />}
         </button>
       </div>
       {categoryScope.error && (
-        <p className="ops-form-error" role="alert">
+        <p className={OPS.formError} role="alert">
           {t(
             'Không thể tải phạm vi tài khoản. Hãy tải lại trang trước khi tiếp tục.',
             'Unable to load account scope. Reload the page before continuing.',
@@ -288,7 +291,7 @@ export function ConversationList({
         catalogLoading={categoryCatalogLoading}
         catalogError={categoryCatalogError}
       />
-      <div className="conversation-search">
+      <div className={INBOX_LIST.search}>
         <Search size={16} />
         <input
           aria-label={t('Tìm kiếm hội thoại', 'Search conversations')}
@@ -308,11 +311,14 @@ export function ConversationList({
         )}
         <kbd>/</kbd>
       </div>
-      <div className="status-tabs" aria-label={t('Trạng thái hội thoại', 'Conversation status')}>
+      <div
+        className={INBOX_LIST.statusTabs}
+        aria-label={t('Trạng thái hội thoại', 'Conversation status')}
+      >
         {(['all', 'open', 'pending', 'resolved'] as const).map((status) => (
           <button
             key={status}
-            className={filters.status === status ? 'active' : ''}
+            className={INBOX_LIST.statusTab(filters.status === status)}
             onClick={() => onFilters({ status })}
           >
             {status === 'all' ? t('Tất cả', 'All') : label(STATUS_LABELS[status])}
@@ -323,106 +329,18 @@ export function ConversationList({
         ))}
       </div>
       {showFilters && (
-        <div className="conversation-filters">
-          <label>
-            {t('Kênh', 'Channel')}
-            <select
-              aria-label={t('Lọc theo kênh', 'Filter by channel')}
-              value={filters.channel}
-              onChange={(e) => onFilters({ channel: e.target.value as InboxFilters['channel'] })}
-            >
-              <option value="all">{t('Tất cả kênh', 'All channels')}</option>
-              {CHANNELS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {label(c.label)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('Phân loại khách', 'Customer tenure')}
-            <select
-              aria-label={t('Lọc theo khách mới hoặc khách cũ', 'Filter by customer tenure')}
-              value={filters.tenure ?? 'all'}
-              onChange={(e) => onFilters({ tenure: e.target.value as InboxFilters['tenure'] })}
-            >
-              <option value="all">{t('Tất cả khách hàng', 'All customers')}</option>
-              <option value="new">{t('Khách mới', 'New customers')}</option>
-              <option value="existing">{t('Khách cũ', 'Existing customers')}</option>
-              <option value="unknown">{t('Chưa inbox', 'No inbound yet')}</option>
-            </select>
-          </label>
-          <label>
-            {t('Tiềm năng', 'Potential')}
-            <select
-              aria-label={t('Lọc theo tiềm năng', 'Filter by potential')}
-              value={filters.potentialStatus ?? 'all'}
-              onChange={(e) =>
-                onFilters({ potentialStatus: e.target.value as InboxFilters['potentialStatus'] })
-              }
-            >
-              <option value="all">{t('Tất cả đánh giá', 'All ratings')}</option>
-              <option value="potential">{t('Tiềm năng', 'Potential')}</option>
-              <option value="non_potential">{t('Không tiềm năng', 'Not potential')}</option>
-              <option value="unrated">{t('Chưa đánh giá', 'Unrated')}</option>
-            </select>
-          </label>
-          <label>
-            {t('Phụ trách', 'Assignee')}
-            <select
-              aria-label={t('Lọc theo nhân viên', 'Filter by assignee')}
-              value={filters.assignee}
-              onChange={(e) => onFilters({ assignee: e.target.value })}
-            >
-              <option value="all">{t('Tất cả nhân viên', 'All teammates')}</option>
-              <option value="unassigned">{label('Unassigned')}</option>
-              {data.agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('Trạng thái', 'Status')}
-            <select
-              aria-label={t('Lọc theo trạng thái', 'Filter by status')}
-              value={filters.status}
-              onChange={(e) => onFilters({ status: e.target.value as InboxFilters['status'] })}
-            >
-              <option value="all">{t('Tất cả trạng thái', 'All statuses')}</option>
-              {Object.entries(STATUS_LABELS).map(([id, statusLabel]) => (
-                <option key={id} value={id}>
-                  {label(statusLabel)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('Tài khoản TikTok Shop', 'TikTok Shop account')}
-            <select
-              aria-label={t('Lọc theo tài khoản TikTok Shop', 'Filter by TikTok Shop account')}
-              value={currentShopId}
-              onChange={(e) => onFilters({ shopId: e.target.value })}
-            >
-              <option value="all">
-                {t('Tất cả tài khoản TikTok Shop', 'All TikTok Shop accounts')}
-              </option>
-              {tiktokShops.map((shop) => (
-                <option key={shop.shopId} value={shop.shopId}>
-                  {shop.accountName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button className="text-button" onClick={onClear}>
-            {t('Đặt lại bộ lọc', 'Reset filters')}
-          </button>
-        </div>
+        <ConversationFilterPanel
+          data={data}
+          filters={filters}
+          currentShopId={currentShopId}
+          tiktokShops={tiktokShops}
+          onFilters={onFilters}
+          onClear={onClear}
+        />
       )}
-      <div className="list-sort">
+      <div className={INBOX_LIST.listSort}>
         <span>
-          <span className="live-indicator" />{' '}
+          <span className={INBOX_LIST.liveDot} />{' '}
           {filters.channel !== 'all'
             ? label(CHANNELS.find((c) => c.id === filters.channel)?.label || '')
             : t('Tất cả kênh', 'All channels')}
@@ -431,7 +349,7 @@ export function ConversationList({
           <ArrowDownWideNarrow size={13} /> {t('Chưa đọc trước', 'Unread first')}
         </span>
       </div>
-      <div className="conversation-items">
+      <div className={INBOX_LIST.items}>
         {scopedConversations.map((c) => (
           <ConversationItem
             key={c.id}
@@ -443,12 +361,14 @@ export function ConversationList({
           />
         ))}
         {scopedConversations.length === 0 && (
-          <div className="empty-state">
-            <div className="empty-icon">
+          <div className={INBOX_SHELL.emptyState}>
+            <div className={INBOX_SHELL.emptyIcon}>
               <Inbox size={28} />
             </div>
-            <h3>{t('Không tìm thấy hội thoại', 'No conversations found')}</h3>
-            <p>
+            <h3 className={INBOX_SHELL.emptyHeading}>
+              {t('Không tìm thấy hội thoại', 'No conversations found')}
+            </h3>
+            <p className={INBOX_SHELL.emptyBody}>
               {t(
                 'Thử từ khóa hoặc bộ lọc khác để tìm hội thoại.',
                 'Try another search term or filter to find a conversation.',
@@ -460,78 +380,10 @@ export function ConversationList({
           </div>
         )}
       </div>
-      <div className="list-footer">
-        <span className="online-dot" /> {t('Hộp thư đã được cập nhật', 'Your inbox is up to date')}{' '}
-        <Check size={13} />
+      <div className={INBOX_LIST.footer}>
+        <span className={INBOX_LIST.onlineDot} />{' '}
+        {t('Hộp thư đã được cập nhật', 'Your inbox is up to date')} <Check size={13} />
       </div>
     </section>
-  )
-}
-export function ConversationItem({
-  conversation: c,
-  data,
-  categoryTree,
-  selected,
-  onClick,
-}: {
-  conversation: Conversation
-  data: InboxData
-  categoryTree: ProductCategoryNode[]
-  selected: boolean
-  onClick: () => void
-}) {
-  const { locale, t, label } = useI18n()
-  const customer = data.customers.find((item) => item.id === c.customerId)!
-  const agent = data.agents.find((item) => item.id === c.assigneeId)
-  const last = c.messages.at(-1)
-  return (
-    <button
-      className={`conversation-item ${selected ? 'selected' : ''} ${c.unread ? 'unread' : ''}`}
-      onClick={onClick}
-      aria-label={`${customer.name}, ${c.subject}`}
-      aria-pressed={selected}
-    >
-      <Avatar customer={customer} channel={c.channel} />
-      <span className="conversation-preview">
-        <span className="conversation-name-row">
-          <strong>{customer.name}</strong>
-          <time dateTime={c.lastMessageAt}>{formatTime(c.lastMessageAt, locale)}</time>
-        </span>
-        <CustomerClassificationBadges
-          compact
-          firstInboundAt={customer.firstInboundAt}
-          potentialStatus={customer.potentialStatus}
-          windowDays={data.newCustomerWindowDays}
-        />
-        <span className="last-message">
-          {last?.type === 'outgoing'
-            ? t('Bạn: ', 'You: ')
-            : last?.type === 'note'
-              ? t('Ghi chú: ', 'Note: ')
-              : ''}
-          {last?.text || last?.attachments?.[0]?.name || c.subject}
-        </span>
-        <span className="conversation-meta">
-          <span className={`mini-status status-${c.status}`}>
-            <span />
-            {label(STATUS_LABELS[c.status])}
-          </span>
-          <ConversationCategoryBadge conversation={c} categoryTree={categoryTree} />
-          {(c.priority === 'high' || c.priority === 'urgent') && (
-            <span className={`priority-tag priority-${c.priority}`}>
-              {label(c.priority === 'urgent' ? 'Urgent' : 'High')}
-            </span>
-          )}
-          <span className="preview-assignee" title={agent?.name || label('Unassigned')}>
-            {agent ? (
-              <span style={{ backgroundColor: agent.color }}>{agent.initials}</span>
-            ) : (
-              <span className="unassigned-avatar">—</span>
-            )}
-          </span>
-          {c.unread > 0 && <span className="unread-count">{c.unread}</span>}
-        </span>
-      </span>
-    </button>
   )
 }

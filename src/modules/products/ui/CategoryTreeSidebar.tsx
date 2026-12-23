@@ -1,36 +1,43 @@
 import { FolderTree, ChevronRight, Plus, Pencil, Layers3 } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import type { Category, CategoryBranch, CatalogProduct } from '../types'
 import { categoryOf } from '../../../lib/catalogBranches'
 import { useI18n } from '../../../i18n'
+import { PC } from './classes'
 
 interface Props {
   categories: CategoryBranch[]
   products: CatalogProduct[]
-  selected: string
+  branch?: Category
   select: (id: string) => void
   onEdit?: (category: Category | null) => void
 }
-export function CategoryTreeSidebar({ categories, products, selected, select, onEdit }: Props) {
+export function CategoryTreeSidebar({ categories, products, branch, select, onEdit }: Props) {
   const { t } = useI18n()
+  const selected = branch?.id
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const treeId = useId()
   const [showCategories, setShowCategories] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
   const choose = (id: string) => {
+    if (showCategories) toggle.current?.focus()
     select(id)
     setShowCategories(false)
   }
-  const counts = new Map<string, number>()
-  for (const p of products) {
-    const path = categoryOf(categories, p)
-    for (const node of [path?.parent, path?.child])
-      if (node) counts.set(node.id, (counts.get(node.id) ?? 0) + 1)
-  }
+  const counts = useMemo(() => {
+    const totals = new Map<string, number>()
+    for (const p of products) {
+      const path = categoryOf(categories, p)
+      for (const node of [path?.parent, path?.child])
+        if (node) totals.set(node.id, (totals.get(node.id) ?? 0) + 1)
+    }
+    return totals
+  }, [categories, products])
   function row(node: Category) {
     return (
       <>
         <button
-          className="pc-branch"
+          className={PC.branch}
           aria-current={selected === node.id ? 'true' : undefined}
           onClick={() => choose(node.id)}
         >
@@ -42,7 +49,7 @@ export function CategoryTreeSidebar({ categories, products, selected, select, on
         </button>
         {onEdit && (
           <button
-            className="pc-icon"
+            className={`${PC.icon} ${PC.iconAction}`}
             aria-label={t('Sửa ', 'Edit ') + node.name}
             onClick={() => onEdit(node)}
           >
@@ -53,25 +60,27 @@ export function CategoryTreeSidebar({ categories, products, selected, select, on
     )
   }
   return (
-    <aside className="pc-side" aria-label={t('Cây danh mục', 'Category tree')}>
+    <aside className={PC.side} aria-label={t('Cây danh mục', 'Category tree')}>
       <button
         type="button"
-        className="pc-category-toggle"
+        ref={toggle}
+        className={PC.categoryToggle}
         aria-expanded={showCategories}
         aria-controls={treeId}
         onClick={() => setShowCategories(!showCategories)}
       >
         <FolderTree size={18} aria-hidden="true" />
         {t('Danh mục', 'Categories')}
+        <small className="truncate">{branch?.name ?? t('Tất cả', 'All')}</small>
         <ChevronRight size={16} aria-hidden="true" />
       </button>
-      <div id={treeId} className="pc-category-tree">
+      <div id={treeId} className={PC.categoryTree}>
         <header>
           <FolderTree size={18} />
           <h2>{t('Danh mục', 'Categories')}</h2>
         </header>
         <button
-          className="pc-all"
+          className={PC.all}
           aria-current={!selected ? 'true' : undefined}
           onClick={() => choose('')}
         >
@@ -82,10 +91,10 @@ export function CategoryTreeSidebar({ categories, products, selected, select, on
         <ul>
           {categories.map((root) => (
             <li key={root.id}>
-              <div className="pc-node">
+              <div className={PC.node}>
                 {root.children.length > 0 ? (
                   <button
-                    className="pc-icon pc-expand"
+                    className={`${PC.icon} ${PC.expand}`}
                     aria-label={t('Nhánh ', 'Branch ') + root.name}
                     aria-expanded={!!expanded[root.id]}
                     onClick={() => setExpanded((e) => ({ ...e, [root.id]: !e[root.id] }))}
@@ -93,14 +102,14 @@ export function CategoryTreeSidebar({ categories, products, selected, select, on
                     <ChevronRight size={15} />
                   </button>
                 ) : (
-                  <span className="pc-spacer" />
+                  <span className={PC.spacer} />
                 )}
                 {row(root)}
               </div>
               {expanded[root.id] && (
                 <ul>
                   {root.children.map((child) => (
-                    <li key={child.id} className="pc-node pc-child">
+                    <li key={child.id} className={`${PC.node} ${PC.child}`}>
                       {row(child)}
                     </li>
                   ))}
@@ -111,7 +120,7 @@ export function CategoryTreeSidebar({ categories, products, selected, select, on
         </ul>
         {onEdit && (
           <button
-            className="pc-new-category"
+            className={PC.newCategory}
             aria-label={t('Thêm danh mục', 'Add category')}
             onClick={() => onEdit(null)}
           >

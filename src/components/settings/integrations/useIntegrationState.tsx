@@ -5,15 +5,17 @@ import { canAccessModule, useAppAccess } from '../../../lib/access'
 import { useI18n } from '../../../i18n'
 import {
   integrationSettingsService,
-  type IntegrationProvider,
   type IntegrationSettingsStatus,
   type TikTokShopAccount,
 } from '../../../services/integrationSettings'
-import type { Props } from './integrationFormTypes'
-import type { IntegrationTarget } from './integrationFormTypes'
+import type {
+  Props,
+  CredentialAction,
+  CredentialDrafts,
+  IntegrationTarget,
+} from './integrationFormTypes'
 import { errorMessage } from './errorMessage'
 import { isRecord } from './isRecord'
-import type { CredentialDrafts } from './integrationFormTypes'
 
 export function useIntegrationState({ onManageChannels }: Props) {
   const { t, locale } = useI18n()
@@ -27,11 +29,12 @@ export function useIntegrationState({ onManageChannels }: Props) {
   const [connectionError, setConnectionError] = useState('')
   const [connectionNotice, setConnectionNotice] = useState('')
   const [loading, setLoading] = useState(true)
-  const [credentialBusy, setCredentialBusy] = useState<IntegrationProvider | null>(null)
+  const [credentialBusy, setCredentialBusy] = useState<CredentialAction | null>(null)
   const [credentialError, setCredentialError] = useState('')
   const [credentialNotice, setCredentialNotice] = useState('')
   const oauthPopupRef = useRef<Window | null>(null)
   const oauthCallbackOriginRef = useRef<string | null>(null)
+  const savedModel = useRef('gemini-3.8-flash')
   const [drafts, setDrafts] = useState<CredentialDrafts>({
     geminiKey: '',
     geminiModel: 'gemini-3.8-flash',
@@ -57,6 +60,23 @@ export function useIntegrationState({ onManageChannels }: Props) {
     },
   })
 
+  useEffect(() => {
+    if (credentialBusy !== 'authorize') return
+    const timer = window.setInterval(() => {
+      if (!oauthPopupRef.current?.closed) return
+      oauthPopupRef.current = null
+      oauthCallbackOriginRef.current = null
+      setCredentialBusy(null)
+      setCredentialError(
+        t(
+          'Đã đóng cửa sổ ủy quyền. Hãy làm mới để kiểm tra kết nối.',
+          'Authorization window closed. Refresh to check the connection.',
+        ),
+      )
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [credentialBusy, t])
+
   const load = useCallback(async () => {
     setLoading(true)
     setProviderError('')
@@ -79,11 +99,13 @@ export function useIntegrationState({ onManageChannels }: Props) {
     if (providers.status === 'fulfilled') {
       const currentStatus = providers.value
       setSettingsStatus(currentStatus)
-      if (currentStatus) {
-        setDrafts((current) => ({
-          ...current,
-          geminiModel: currentStatus.providers.gemini.model ?? current.geminiModel,
-        }))
+      if (currentStatus?.providers.gemini.model) {
+        const previousModel = savedModel.current
+        const model = currentStatus.providers.gemini.model
+        savedModel.current = model
+        setDrafts((current) =>
+          current.geminiModel === previousModel ? { ...current, geminiModel: model } : current,
+        )
       }
     } else {
       setSettingsStatus(null)
@@ -149,7 +171,7 @@ export function useIntegrationState({ onManageChannels }: Props) {
 
       const accountName =
         typeof event.data.accountName === 'string' ? event.data.accountName : 'TikTok Shop'
-      setCredentialBusy('tiktokshop')
+      setCredentialBusy('authorize')
       setCredentialError('')
       void Promise.all([
         integrationSettingsService.status(),
@@ -207,6 +229,7 @@ export function useIntegrationState({ onManageChannels }: Props) {
     oauthCallbackOriginRef,
     drafts,
     setDrafts,
+    savedModel,
     load,
   }
 }

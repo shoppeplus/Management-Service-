@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import type { ProfileData, ProfileTab, Translate } from './profile-types'
 import { initials, roleLabel } from './profile-display'
+import { PROF } from './profileClasses'
 
 export function EmployeeProfileHeader({
   data,
@@ -41,39 +42,35 @@ export function EmployeeProfileHeader({
   ]
   return (
     <>
-      <header className="employee-profile-hero">
-        <div className="employee-profile-identity">
-          <span className="employee-profile-avatar" aria-hidden="true">
+      <header className={PROF.hero}>
+        <div className={PROF.identity}>
+          <span className={PROF.avatar} aria-hidden="true">
             {initials(data.user.name)}
           </span>
-          <div className="employee-profile-heading">
-            <span className="employee-profile-eyebrow">
-              {t('HỒ SƠ NHÂN VIÊN', 'EMPLOYEE PROFILE')}
-            </span>
+          <div className={PROF.heading}>
+            <span className={PROF.eyebrow}>{t('HỒ SƠ NHÂN VIÊN', 'EMPLOYEE PROFILE')}</span>
             <h1>{data.user.name}</h1>
-            <div className="employee-profile-badges">
+            <div className={PROF.badges}>
               <span
-                className={`employee-profile-badge ${data.user.active ? 'is-active' : 'is-inactive'}`}
+                className={`${PROF.badge} ${data.user.active ? PROF.badgeActive : PROF.badgeInactive}`}
               >
                 {data.user.active ? t('Đang hoạt động', 'Active') : t('Đã khóa', 'Locked')}
               </span>
-              <span className="employee-profile-badge is-role">{roleLabel(data.user.role, t)}</span>
+              <span className={`${PROF.badge} ${PROF.badgeRole}`}>
+                {roleLabel(data.user.role, t)}
+              </span>
               {data.user.isOnline && (
-                <span className="employee-profile-badge is-online">
+                <span className={`${PROF.badge} ${PROF.badgeOnline}`}>
                   {t('Đang trực tuyến', 'Online')}
                 </span>
               )}
             </div>
           </div>
         </div>
-        <div className="employee-profile-hero-actions">
+        <div className={PROF.heroActions}>
           {canManageTarget && (
             <>
-              <button
-                type="button"
-                className="employee-profile-button is-secondary"
-                onClick={onToggleEditing}
-              >
+              <button type="button" className={PROF.btnSecondary} onClick={onToggleEditing}>
                 <Pencil size={15} />
                 {editing
                   ? t('Đóng chỉnh sửa', 'Close editor')
@@ -81,7 +78,7 @@ export function EmployeeProfileHeader({
               </button>
               <button
                 type="button"
-                className={`employee-profile-button ${data.user.active ? 'is-danger' : 'is-primary'}`}
+                className={data.user.active ? PROF.btnDanger : PROF.btnPrimary}
                 disabled={Boolean(busyAction)}
                 onClick={onToggleActive}
               >
@@ -94,18 +91,14 @@ export function EmployeeProfileHeader({
           )}
         </div>
       </header>
-      <nav
-        className="employee-profile-tabs"
-        role="tablist"
-        aria-label={t('Mục hồ sơ', 'Profile sections')}
-      >
+      <nav className={PROF.tabs} role="tablist" aria-label={t('Mục hồ sơ', 'Profile sections')}>
         {tabs.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
             role="tab"
             aria-selected={tab === id}
-            className={tab === id ? 'is-active' : ''}
+            className={tab === id ? PROF.tabActive : PROF.tab}
             onClick={() => setTab(id)}
           >
             <Icon size={16} />

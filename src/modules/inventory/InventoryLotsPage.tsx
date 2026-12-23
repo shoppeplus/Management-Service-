@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Modal } from '../../components/shared'
 import { ArrowLeft, RefreshCw } from 'lucide-react'
+import { OPS } from '../../components/operationsClasses'
+import { INV, INV_WS } from '../../components/inventoryShellClasses'
 import { Link, useSearchParams } from 'react-router-dom'
 import { dateTime } from '../../lib/operationDomain'
 import { Panel, Table } from './ui/InventoryPrimitives'
 import type { useInventoryDerived } from './useInventoryDerived'
 import type { useInventoryPageController } from './useInventoryPageController'
-import './inventory-lots.css'
 
 export function InventoryLotsPage({
   controller,
@@ -21,7 +22,7 @@ export function InventoryLotsPage({
     (row) =>
       row.skuId === params.get('sku') &&
       row.warehouseId === params.get('warehouse') &&
-      (row.locationId ?? '') === params.get('location'),
+      (row.locationId ?? '') === (params.get('location') ?? ''),
   )
   const sku = data?.skus.find((item) => item.id === balance?.skuId)
   // The snapshot already orders remaining lots by warranty expiry, then receipt time.
@@ -50,19 +51,23 @@ export function InventoryLotsPage({
   }
 
   return (
-    <main className="ops-page inventory-page">
-      <Link className="inv-lots-link" to="/inventory/stock" replace>
+    <main className={`${OPS.page} ${INV.page}`}>
+      <Link
+        className="flex min-h-[36px] w-fit items-center gap-[5px] text-[13px] font-semibold text-brand-primary hover:underline hover:underline-offset-[3px] max-[740px]:min-h-[44px]"
+        to="/inventory/stock"
+        replace
+      >
         <ArrowLeft size={16} aria-hidden="true" /> {t('Quay lại tồn kho', 'Back to stock')}
       </Link>
-      <header className="inv-workspace-header">
-        <div className="inv-workspace-heading">
+      <header className={INV_WS.header}>
+        <div className={INV_WS.heading}>
           <h1>{t('Chi tiết lô FEFO', 'FEFO lot details')}</h1>
           {balance && sku && (
-            <p className="inv-lots-info">
+            <p className="mt-2 mb-0 flex flex-wrap gap-x-[18px] gap-y-[6px] text-[14px] [overflow-wrap:anywhere]">
               <strong>
                 {sku.name} · {sku.sku}
               </strong>
-              <span>
+              <span className="text-ink-secondary">
                 {derived.warehouseName(balance.warehouseId)} · {t('Vị trí', 'Location')}{' '}
                 {derived.locationName(balance.locationId)}
               </span>
@@ -78,7 +83,7 @@ export function InventoryLotsPage({
         </button>
       </header>
       {error && (
-        <div className="inv-error" role="alert">
+        <div className={INV.error} role="alert">
           {error}
         </div>
       )}
@@ -88,7 +93,9 @@ export function InventoryLotsPage({
         </p>
       ) : (
         <>
-          <dl className="inv-panel inv-stock-metrics inv-lot-totals">
+          <dl
+            className={`${INV.panel} ${INV_WS.stockMetrics} !mb-4 [&>div:nth-child(2)_dd]:text-brand-primary`}
+          >
             <div>
               <dt>
                 {t('Tồn thực tế', 'On hand')} · {sku.unit}
@@ -110,7 +117,7 @@ export function InventoryLotsPage({
           </dl>
           <Panel title={t('Thứ tự ưu tiên xuất', 'Picking priority')}>
             {lots.length > 0 && (
-              <p className="inv-lot-rule">
+              <p className="bg-[#f7f7fc] px-[18px] py-3 text-[13px] leading-[1.6] text-[#515873]">
                 {lots.some((lot) => lot.warrantyEndsAt)
                   ? t(
                       'Ưu tiên hạn bảo hành gần nhất, sau đó đến thời điểm nhập. Lô không có hạn xếp cuối.',
@@ -144,20 +151,28 @@ export function InventoryLotsPage({
               {lots.map((lot, index) => {
                 const doc = lot.sourceDocumentId ? documents.get(lot.sourceDocumentId) : undefined
                 return (
-                  <tr key={lot.id} className="inv-lot-row">
+                  <tr key={lot.id}>
                     <td>
-                      <span className={index === 0 ? 'inv-lot-first' : undefined}>
+                      <span
+                        className={
+                          index === 0
+                            ? 'inline-block rounded-[6px] bg-brand-primary-light px-[9px] py-[3px] font-[650] text-brand-primary'
+                            : undefined
+                        }
+                      >
                         #{index + 1}
                       </span>
                     </td>
                     <td>
                       <button
-                        className="inv-lot-open"
+                        className="group/lot grid min-h-[44px] gap-[2px] text-left font-semibold"
                         onClick={() => setLotId(lot.id)}
                         aria-label={t('Xem lô ', 'View lot ') + lot.id}
                       >
                         {lot.id.length > 12 ? lot.id.slice(0, 8) + '…' : lot.id}
-                        <span>{t('Xem chi tiết', 'View details')}</span>
+                        <span className="text-[12px] text-brand-primary group-hover/lot:underline">
+                          {t('Xem chi tiết', 'View details')}
+                        </span>
                       </button>
                     </td>
                     <td>
@@ -177,6 +192,7 @@ export function InventoryLotsPage({
                         {lot.quantityRemaining} {sku.unit}
                       </strong>
                       <progress
+                        className="mt-1 block h-[7px] w-[76px] max-w-full accent-[#198465]"
                         value={lot.quantityRemaining}
                         max={lot.quantityReceived}
                         aria-label={t('Tỷ lệ còn lại', 'Remaining share')}
@@ -196,7 +212,7 @@ export function InventoryLotsPage({
                 <strong>
                   {sku.name} · {sku.sku}
                 </strong>
-                <dl className="inv-lot-trace">
+                <dl className="my-4 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-[14px] gap-y-3 border-y border-surface-border py-4 leading-[1.5] [overflow-wrap:anywhere] [&_dd]:m-0 [&_dd]:font-[550] [&_dt]:text-ink-secondary">
                   <dt>{t('Mã lô', 'Lot ID')}</dt>
                   <dd>{active.id}</dd>
                   {active.originLotId && (
@@ -246,7 +262,7 @@ export function InventoryLotsPage({
                     {active.quantityRemaining} / {active.quantityReceived} {sku.unit}
                   </dd>
                 </dl>
-                <p className="inv-note">
+                <p className={INV.note}>
                   {t(
                     'Đã giảm là chênh lệch giữa số lượng nhập và số còn lại, bao gồm cả điều chuyển hoặc điều chỉnh nếu có.',
                     'Net decrease is received minus remaining quantity, including any transfers or adjustments.',

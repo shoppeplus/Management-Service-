@@ -1,6 +1,7 @@
 import { Building2, Download, FileUp, Plus, RefreshCw } from 'lucide-react'
 import type { InventoryPageId } from './InventoryWorkspaceRoutes'
 import type { useInventoryPageController } from './useInventoryPageController'
+import { INV_WS } from '../../components/inventoryShellClasses'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 
@@ -29,17 +30,17 @@ export function InventoryWorkspaceHeader({
   const showDataActions = Boolean(data && (page === 'overview' || page === 'stock'))
 
   return (
-    <header className="inv-workspace-header">
-      <div className="inv-workspace-heading">
+    <header className={INV_WS.header}>
+      <div className={INV_WS.heading}>
         <h1>{t(...titles[page])}</h1>
         {data && (
-          <p className="inv-workspace-tenant">
+          <p className={INV_WS.tenant}>
             <Building2 size={14} aria-hidden="true" />
             {data.tenant.name}
           </p>
         )}
       </div>
-      <div className="inv-workspace-header-actions">
+      <div className={INV_WS.headerActions}>
         {showDataActions && data && (
           <button
             type="button"
@@ -90,7 +91,7 @@ export function InventoryWorkspaceHeader({
         {data && page !== 'channels' && (
           <button
             type="button"
-            className="button button-secondary inv-workspace-reload"
+            className={INV_WS.reloadBtn}
             aria-label={t('Tải lại', 'Reload')}
             title={t('Tải lại', 'Reload')}
             disabled={controller.busy || controller.loading}

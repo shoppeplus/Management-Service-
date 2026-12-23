@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
+import { MemoryRouter } from 'react-router-dom'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nContext } from '../../i18n/context'
@@ -19,6 +20,7 @@ const renderChannelBar = (mode: 'demo' | 'live') =>
     >
       <ChannelBar channel="all" onChannel={vi.fn()} mode={mode} onConnections={vi.fn()} />
     </I18nContext.Provider>,
+    { wrapper: MemoryRouter },
   )
 
 describe('ChannelBar', () => {
@@ -26,6 +28,7 @@ describe('ChannelBar', () => {
     renderChannelBar('demo')
 
     const brand = screen.getByText('Ommi-X')
+    expect(screen.getByRole('button', { name: /^Notifications/ })).toBeInTheDocument()
     expect(brand).toBeInTheDocument()
     expect(brand.closest('.workspace-brand')?.querySelector('img')).toHaveAttribute(
       'src',

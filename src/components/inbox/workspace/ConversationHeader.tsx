@@ -20,6 +20,8 @@ import { useI18n } from '../../../i18n'
 import { AiAssistantBar } from '../AiAssistantBar'
 import { CustomerClassificationBadges } from '../../CustomerClassification'
 import type { ConversationHeaderProps } from './workspaceTypes'
+import { INBOX_HEADER } from '../../inboxListClasses'
+import { INBOX_WS } from '../../inboxWorkspaceClasses'
 
 export function ConversationHeader({
   conversation: c,
@@ -64,30 +66,32 @@ export function ConversationHeader({
   }
   return (
     <>
-      <header className="conversation-header">
+      <header className={INBOX_HEADER.header}>
         <button
-          className="icon-button mobile-back"
+          className={INBOX_HEADER.mobileBack}
           onClick={onBack}
           aria-label={t('Quay lại danh sách hội thoại', 'Back to conversations')}
         >
           <ArrowLeft size={20} />
         </button>
         <Avatar customer={customer} size="small" />
-        <div className="contact-heading">
+        <div className={INBOX_HEADER.contactHeading}>
           <h2>
-            <span className="contact-name">{customer.name}</span>
-            <span className="contact-verified">
+            <span className={INBOX_HEADER.contactName}>{customer.name}</span>
+            <span className={INBOX_HEADER.contactVerified}>
               <Check size={9} strokeWidth={3} />
             </span>
           </h2>
-          <div className="contact-subheading">
-            <span className="contact-channel-label">
+          <div className={INBOX_HEADER.contactSubheading}>
+            <span className={INBOX_HEADER.contactChannelLabel}>
               <ChannelIcon channel={c.channel} size={12} />
               {label(CHANNELS.find((item) => item.id === c.channel)?.label || '')}
             </span>
-            <span className="contact-dot">·</span>
-            <span className="contact-online">{t('Khách hàng', 'Customer')}</span>
-            <span className="contact-dot">·</span>
+            <span className={`${INBOX_HEADER.contactDot} max-[480px]:hidden`}>·</span>
+            <span className={`${INBOX_HEADER.contactOnline} max-[480px]:hidden`}>
+              {t('Khách hàng', 'Customer')}
+            </span>
+            <span className={INBOX_HEADER.contactDot}>·</span>
             <CustomerClassificationBadges
               compact
               firstInboundAt={customer.firstInboundAt}
@@ -96,7 +100,7 @@ export function ConversationHeader({
             />
           </div>
         </div>
-        <div className="header-actions">
+        <div className={INBOX_HEADER.actions}>
           {AI_ASSISTANT_ENABLED && (canMessage || assistant.canConfigure) && (
             <AiAssistantBar
               assistant={assistant}
@@ -109,7 +113,7 @@ export function ConversationHeader({
           )}
           {canManage && (
             <button
-              className={`icon-button priority-button ${c.priority === 'high' || c.priority === 'urgent' ? 'is-priority' : ''}`}
+              className={INBOX_HEADER.priorityBtn(c.priority === 'high' || c.priority === 'urgent')}
               aria-label={t('Bật hoặc tắt ưu tiên cao', 'Toggle high priority')}
               title={t('Bật hoặc tắt ưu tiên cao', 'Toggle high priority')}
               disabled={busy}
@@ -139,7 +143,7 @@ export function ConversationHeader({
             {detailsOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
           </button>
           {canManage && (
-            <div className="dropdown-anchor" ref={menuRef}>
+            <div className={INBOX_HEADER.dropdownAnchor} ref={menuRef}>
               <button
                 className="icon-button"
                 aria-label={t('Thao tác hội thoại khác', 'More conversation actions')}
@@ -149,7 +153,7 @@ export function ConversationHeader({
                 <MoreHorizontal size={20} />
               </button>
               {menu && (
-                <div className="dropdown-menu">
+                <div className={INBOX_HEADER.dropdownMenu}>
                   <button
                     onClick={() => {
                       void update({ unread: 1 })
@@ -199,10 +203,11 @@ export function ConversationHeader({
         </div>
       </header>
       {canManage && (
-        <div className="conversation-toolbar">
-          <label className={`status-control status-${c.status}`}>
+        <div className={INBOX_WS.toolbar}>
+          <label className={INBOX_WS.statusControl(c.status)}>
             <CircleCheck size={14} />
             <select
+              data-no-native-arrow
               disabled={busy}
               aria-label={t('Đổi trạng thái hội thoại', 'Change conversation status')}
               value={c.status}

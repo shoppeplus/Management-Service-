@@ -14,19 +14,18 @@ import {
   waitFor,
   within,
   type InventorySnapshot,
-} from './InventoryPage.testing'
+} from '../../test-utils/InventoryPage.testing'
 
 vi.mock('./service', async (importOriginal) => {
   const original = await importOriginal<typeof import('./service')>()
   return {
     ...original,
+    workspaceService: { load: vi.fn(), command: vi.fn() },
     inventoryService: {
-      load: vi.fn(),
       checkSession: vi.fn(),
       login: vi.fn(),
       register: vi.fn(),
       logout: vi.fn(),
-      command: vi.fn(),
       warrantyAging: vi.fn(),
     },
   }
@@ -36,6 +35,38 @@ beforeEach(resetInventoryMocks)
 afterEach(cleanupInventoryPage)
 
 describe('Inventory workspace', () => {
+  it('WMS-03 shows held units separately from on-hand stock', async () => {
+    const data = snapshot()
+    data.ledger = [
+      {
+        id: 'hold-entry',
+        sequence: 2,
+        warehouseId: 'warehouse-a',
+        locationId: null,
+        skuId: 'sku-a',
+        documentId: null,
+        countId: null,
+        kind: 'reserved',
+        quantity: 0,
+        valueChange: 0,
+        onHandAfter: 8,
+        reservationId: 'hold-01',
+        reservedDelta: 3,
+        reservedAfter: 5,
+        createdAt: '2026-11-01T00:00:00Z',
+      },
+    ]
+    vi.mocked(inventoryService.load).mockResolvedValue(data)
+    const user = userEvent.setup()
+    render(<InventoryPage />)
+    await screen.findByText('Công ty A')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Trang kho' }), 'audit')
+    await user.click(screen.getByRole('button', { name: 'Sổ cái & Nhật ký' }))
+    const row = screen.getByRole('row', { name: /Giữ hàng.*hold-01/ })
+    expect(within(row).getByText('Giữ: +3')).toBeInTheDocument()
+    expect(within(row).getByText('Đang giữ: 5')).toBeInTheDocument()
+    expect(within(row).getByText('8')).toBeInTheDocument()
+  })
   it('tracks partial receipts only after the linked receiving document is posted', async () => {
     const approved = purchaseOrderFixture('approved')
     let value: InventorySnapshot = {

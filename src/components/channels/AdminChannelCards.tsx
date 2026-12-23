@@ -5,6 +5,7 @@ import type {
   DistributionPerson,
 } from '../../services/channelDistribution'
 import { ChannelIcon } from '../shared'
+import { CH, channelBrandClass } from './classes'
 
 const platformName = (
   channel: AdminDistributionChannel['channel'],
@@ -35,8 +36,8 @@ export default function AdminChannelCards({
   const { t } = useI18n()
   if (!connections.length) {
     return (
-      <div className="channel-empty-state">
-        <span className="channel-empty-icon">
+      <div className={CH.emptyState}>
+        <span className={CH.emptyIcon}>
           <CircleAlert size={22} />
         </span>
         <h3>
@@ -56,7 +57,7 @@ export default function AdminChannelCards({
               )}
         </p>
         {hasFilters && (
-          <button type="button" className="channel-text-button" onClick={onClearFilters}>
+          <button type="button" className={CH.textBtn} onClick={onClearFilters}>
             {t('Xóa bộ lọc', 'Clear filters')}
           </button>
         )}
@@ -64,7 +65,7 @@ export default function AdminChannelCards({
     )
   }
   return (
-    <div className="channel-distribution-grid">
+    <div className={CH.grid}>
       {connections.map((connection) => {
         const configured = connection.categories.length > 0 && connection.leaderIds.length > 0
         const leaderNames = connection.leaderIds.map(
@@ -76,23 +77,23 @@ export default function AdminChannelCards({
             ? t('Chưa gán danh mục', 'Category needed')
             : t('Đã cấu hình', 'Configured')
         return (
-          <article className="channel-distribution-card channel-card-summary" key={connection.id}>
-            <header className="channel-card-header">
-              <span className={`channel-platform-icon channel-brand-${connection.channel}`}>
+          <article className={CH.card} key={connection.id}>
+            <header className={CH.cardHeader}>
+              <span className={channelBrandClass(connection.channel)}>
                 <ChannelIcon channel={connection.channel} size={19} />
               </span>
-              <span className="channel-card-title">
+              <span className={CH.cardTitle}>
                 <strong title={connection.accountName}>{connection.accountName}</strong>
                 <small>{platformName(connection.channel, t)}</small>
               </span>
               <span
-                className={`channel-status-pill ${configured ? 'is-configured' : 'needs-setup'}`}
+                className={`${CH.statusPill} ${configured ? CH.statusConfigured : CH.statusNeedsSetup}`}
               >
                 {configured ? <CheckCircle2 size={13} /> : <CircleAlert size={13} />}
                 {status}
               </span>
             </header>
-            <div className="channel-card-summary-body">
+            <div className={CH.cardSummaryBody}>
               <div>
                 <small>{t('Danh mục', 'Categories')}</small>
                 <span title={connection.categories.join(', ')}>
@@ -110,14 +111,14 @@ export default function AdminChannelCards({
                 </span>
               </div>
             </div>
-            <footer className="channel-card-footer">
-              <span className={`channel-draft-state ${configured ? '' : 'is-dirty'}`}>
+            <footer className={CH.cardFooter}>
+              <span className={configured ? CH.draftState : CH.draftStateDirty}>
                 <span />
                 {configured ? t('Đã đồng bộ', 'Synced') : t('Cần cấu hình', 'Setup needed')}
               </span>
               <button
                 type="button"
-                className="channel-button-primary"
+                className={CH.btnPrimary}
                 aria-label={t(
                   `Phân công ${connection.accountName}`,
                   `Assign ${connection.accountName}`,

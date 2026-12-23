@@ -1,6 +1,7 @@
+import { WarrantyLinePicker } from './WarrantyLinePicker'
 import { useState } from 'react'
 import { useI18n } from '../../../../i18n'
-import type { InventorySnapshot } from '../../types'
+import type { WorkspaceData } from '../../service'
 import { SimpleCommandForm, type Field, type FormKind, type RunCommand } from './SimpleForms'
 import { ProductForm } from './ProductForm'
 
@@ -12,7 +13,7 @@ export function SetupForm({
   onClose,
 }: {
   kind: Exclude<FormKind, 'document'>
-  data: InventorySnapshot
+  data: WorkspaceData
   recordId?: string
   run: RunCommand
   onClose: () => void
@@ -213,6 +214,9 @@ export function SetupForm({
           type: 'select',
           required: false,
           options: warrantyLineOptions,
+          control: data.workspace ? (
+            <WarrantyLinePicker key="salesOrderLineId" data={data} />
+          ) : undefined,
         },
         {
           name: 'quantity',

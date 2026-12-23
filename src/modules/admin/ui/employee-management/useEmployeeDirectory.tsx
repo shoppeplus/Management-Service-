@@ -159,7 +159,9 @@ export function useEmployeeDirectory({
   }, [loadUsers])
 
   useEffect(() => {
-    const interval = window.setInterval(() => setCurrentTime(Date.now()), 30_000)
+    const interval = window.setInterval(() => {
+      if (!document.hidden) setCurrentTime(Date.now())
+    }, 30_000)
     return () => window.clearInterval(interval)
   }, [])
 

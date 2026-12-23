@@ -3,8 +3,11 @@ import type { FormEvent } from 'react'
 import { ChevronDown, KeyRound, LogOut } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useI18n } from '../i18n'
+import { useAppAccess } from '../lib/access'
+import { STANDALONE_DEMO } from '../lib/featureFlags'
 import { InventoryApiError, inventoryService } from '../services/inventory'
 import type { InventoryAccountSession } from '../services/inventory'
+import { ACCT } from './navigationClasses'
 
 const roleLabel = (role: string, t: (vi: string, en: string) => string) =>
   ({
@@ -81,8 +84,10 @@ type AccountMenuProps = { expanded?: boolean; onOpenChange?: (open: boolean) => 
 
 export default function AccountMenu({ expanded = false, onOpenChange }: AccountMenuProps) {
   const { t } = useI18n()
+  const { permissions } = useAppAccess()
   const navigate = useNavigate()
   const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const [session, setSession] = useState<InventoryAccountSession | null>(null)
   const [checked, setChecked] = useState(false)
   const [open, setOpen] = useState(false)
@@ -94,9 +99,10 @@ export default function AccountMenu({ expanded = false, onOpenChange }: AccountM
   useEffect(() => onOpenChange?.(open), [onOpenChange, open])
 
   useEffect(() => {
+    if (STANDALONE_DEMO) return
     let active = true
     void inventoryService
-      .checkSession()
+      .checkSession(permissions)
       .then((value) => {
         if (active) setSession(value)
       })
@@ -116,7 +122,7 @@ export default function AccountMenu({ expanded = false, onOpenChange }: AccountM
     return () => {
       active = false
     }
-  }, [t])
+  }, [permissions, t])
 
   useEffect(() => {
     if (!open) return
@@ -124,7 +130,9 @@ export default function AccountMenu({ expanded = false, onOpenChange }: AccountM
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false)
     }
     const closeEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      if (root.current?.contains(document.activeElement)) trigger.current?.focus()
     }
     document.addEventListener('pointerdown', closeOutside)
     document.addEventListener('keydown', closeEscape)
@@ -188,24 +196,25 @@ export default function AccountMenu({ expanded = false, onOpenChange }: AccountM
     }
   }
 
+  if (STANDALONE_DEMO) return null
   if (!checked || !session)
     return (
-      <div className="account-menu">
+      <div className={ACCT.root(expanded)}>
         <Link
           to="/login"
-          className={`sidebar-account-trigger ${expanded ? 'sidebar-profile-card' : ''}`}
+          className={ACCT.trigger(expanded)}
           aria-label={t('Đăng nhập hoặc đăng ký tài khoản', 'Sign in or create an account')}
           title={sessionError || t('Tài khoản kho', 'Inventory account')}
         >
-          <span className="user-avatar" aria-hidden="true">
+          <span className={ACCT.avatar} aria-hidden="true">
             ?
           </span>
           {expanded && (
-            <span className="sidebar-profile-meta">
-              <strong>{t('Tài khoản', 'Account')}</strong>
-              <span className="sidebar-profile-role">
-                {t('Đăng nhập để tiếp tục', 'Sign in to continue')}
-              </span>
+            <span className={ACCT.meta}>
+              <strong className="truncate text-[12.5px] text-[#1f2230]">
+                {t('Tài khoản', 'Account')}
+              </strong>
+              <span className={ACCT.role}>{t('Đăng nhập để tiếp tục', 'Sign in to continue')}</span>
             </span>
           )}
         </Link>
@@ -213,10 +222,11 @@ export default function AccountMenu({ expanded = false, onOpenChange }: AccountM
     )
 
   return (
-    <div className="account-menu" ref={root}>
+    <div className={ACCT.root(expanded)} ref={root}>
       <button
+        ref={trigger}
         type="button"
-        className={`sidebar-account-trigger ${expanded ? 'sidebar-profile-card' : ''}`}
+        className={ACCT.trigger(expanded)}
         aria-label={t(`Tài khoản ${session.user.name}`, `Account for ${session.user.name}`)}
         aria-expanded={open}
         aria-controls="signed-in-account"
@@ -226,43 +236,37 @@ export default function AccountMenu({ expanded = false, onOpenChange }: AccountM
           setOpen((value) => !value)
         }}
       >
-        <span className="user-avatar" aria-hidden="true">
+        <span className={ACCT.avatar} aria-hidden="true">
           {initials(session.user.name)}
-          <span className="user-avatar-status" />
+          <span className={ACCT.avatarStatus} />
         </span>
         {expanded && (
-          <span className="sidebar-profile-meta">
-            <span className="sidebar-profile-name-row">
+          <span className={ACCT.meta}>
+            <span className={ACCT.nameRow}>
               <strong>{session.user.name}</strong>
-              <span className="sidebar-role-badge">{roleTier(session.user.role)}</span>
+              <span className={ACCT.roleBadge}>{roleTier(session.user.role)}</span>
             </span>
-            <span className="sidebar-profile-role">{roleLabel(session.user.role, t)}</span>
-            <small className="sidebar-profile-scope">{session.tenant.name}</small>
+            <span className={`${ACCT.role} truncate`}>{roleLabel(session.user.role, t)}</span>
+            <small className={ACCT.scope}>{session.tenant.name}</small>
           </span>
         )}
-        {expanded && (
-          <ChevronDown
-            className={`sidebar-profile-chevron ${open ? 'is-open' : ''}`}
-            size={15}
-            aria-hidden="true"
-          />
-        )}
+        {expanded && <ChevronDown className={ACCT.chevron(open)} size={15} aria-hidden="true" />}
       </button>
       {open && (
         <section
           id="signed-in-account"
-          className="account-popover"
+          className={ACCT.popover}
           role="dialog"
           aria-label={t('Thông tin tài khoản', 'Account information')}
         >
-          <header className="account-popover-heading">
-            <div className="account-avatar-large">{initials(session.user.name)}</div>
+          <header className={ACCT.popoverHeading}>
+            <div className={ACCT.avatarLarge}>{initials(session.user.name)}</div>
             <div>
               <strong>{session.user.name}</strong>
               <span>{roleLabel(session.user.role, t)}</span>
             </div>
           </header>
-          <dl className="account-details">
+          <dl className={ACCT.details}>
             <div>
               <dt>{t('Email', 'Email')}</dt>
               <dd>{session.user.email || '—'}</dd>
@@ -278,7 +282,7 @@ export default function AccountMenu({ expanded = false, onOpenChange }: AccountM
           </dl>
           <button
             type="button"
-            className="account-password-toggle"
+            className={ACCT.passwordToggle}
             aria-expanded={passwordOpen}
             onClick={() => {
               setError('')
@@ -290,10 +294,7 @@ export default function AccountMenu({ expanded = false, onOpenChange }: AccountM
             {t('Đổi mật khẩu', 'Change password')}
           </button>
           {passwordOpen && (
-            <form
-              className="account-password-form"
-              onSubmit={(event) => void changePassword(event)}
-            >
+            <form className={ACCT.passwordForm} onSubmit={(event) => void changePassword(event)}>
               <label>
                 {t('Mật khẩu hiện tại', 'Current password')}
                 <input
@@ -333,7 +334,7 @@ export default function AccountMenu({ expanded = false, onOpenChange }: AccountM
               </button>
             </form>
           )}
-          <details className="account-permissions">
+          <details className={ACCT.permissions}>
             <summary>
               {t('Quyền được cấp', 'Assigned permissions')} ({session.permissions.length})
             </summary>
@@ -348,18 +349,18 @@ export default function AccountMenu({ expanded = false, onOpenChange }: AccountM
             )}
           </details>
           {error && (
-            <p className="account-error" role="alert">
+            <p className={ACCT.error} role="alert">
               {error}
             </p>
           )}
           {notice && (
-            <p className="account-success" role="status">
+            <p className={ACCT.success} role="status">
               {notice}
             </p>
           )}
           <button
             type="button"
-            className="account-signout"
+            className={ACCT.signout}
             disabled={busy}
             onClick={() => void signOut()}
           >

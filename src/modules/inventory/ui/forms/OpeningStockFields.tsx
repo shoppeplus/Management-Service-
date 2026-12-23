@@ -1,9 +1,10 @@
 import { useI18n } from '../../../../i18n'
 import type { InventorySnapshot } from '../../types'
+import { INV } from '../../../../components/inventoryShellClasses'
 export function OpeningStockFields({ data }: { data: InventorySnapshot }) {
   const { t } = useI18n()
   return (
-    <section className="inv-product-section">
+    <section className={INV.productSection}>
       <header>
         <span>04</span>
         <div>
@@ -16,7 +17,7 @@ export function OpeningStockFields({ data }: { data: InventorySnapshot }) {
           </p>
         </div>
       </header>
-      <div className="inv-product-grid">
+      <div className={INV.productGrid}>
         <label>
           <span>{t('Kho nhập', 'Receiving warehouse')}</span>
           <select

@@ -1,4 +1,5 @@
 import type { InboxData } from '../../types/inbox'
+import { demoCustomerIds } from '../../data/demo'
 import type {
   OperationsData,
   Order,
@@ -9,7 +10,7 @@ import type {
   Ticket,
   TicketStatus,
 } from './types'
-import { trackingDescription } from '../logistics/service'
+import { trackingDescription } from '../../lib/demoCarriers'
 
 type ProductMetadata = Required<Pick<Product, 'imageUrl' | 'description' | 'unit' | 'category'>>
 
@@ -64,6 +65,8 @@ const at = (day: number, hour = 9) =>
   ).toISOString()
 
 export function createOperationsDemoData(inbox: InboxData): OperationsData {
+  const contacts = demoCustomerIds.flatMap((id) => inbox.customers.filter((c) => c.id === id))
+  if (!contacts.length) throw new Error('Không tìm thấy khách hàng mẫu để khởi tạo đơn Demo.')
   const products: Product[] = [
     { id: 'prod-nordic', sku: 'CER-NOR-01', name: 'Bộ bình gốm Nordic', price: 650000, stock: 36 },
     { id: 'prod-mug', sku: 'CER-MUG-02', name: 'Cốc gốm màu kem', price: 180000, stock: 80 },
@@ -87,7 +90,7 @@ export function createOperationsDemoData(inbox: InboxData): OperationsData {
     'confirmed',
   ]
   const orders: Order[] = statusList.map((status, index) => {
-    const customer = inbox.customers[index % inbox.customers.length]
+    const customer = contacts[index % contacts.length]
     const product = products[index % products.length]
     const quantity = (index % 3) + 1
     const discount = index === 4 ? 50000 : 0
@@ -238,35 +241,39 @@ export function createOperationsDemoData(inbox: InboxData): OperationsData {
   return {
     schemaVersion: 1,
     newCustomerWindowDays: inbox.newCustomerWindowDays,
-    customerProfiles: inbox.customers.map((customer, index) => ({
-      customerId: customer.id,
-      firstInboundAt: customer.firstInboundAt,
-      tenure: customer.tenure,
-      daysSinceFirstInbound: customer.daysSinceFirstInbound,
-      potentialStatus: customer.potentialStatus,
-      potentialUpdatedBy: customer.potentialUpdatedBy,
-      potentialUpdatedAt: customer.potentialUpdatedAt,
-      status: index === 3 ? 'lead' : index === 7 ? 'inactive' : 'active',
-      ownerId: inbox.agents[index % inbox.agents.length]?.id ?? null,
-      source:
-        inbox.conversations.find((conversation) => conversation.customerId === customer.id)
-          ?.channel ?? 'manual',
-      tags:
-        index === 0 ? ['Khách thân thiết', 'Quà tặng'] : index % 3 === 0 ? ['Tiềm năng B2B'] : [],
-      notes:
-        index === 0
-          ? [
-              {
-                id: 'customer-note-seed-001',
-                text: 'Ưu tiên tư vấn các bộ sưu tập gốm thủ công. Khách thường mua quà tặng.',
-                createdAt: at(16, 10),
-                authorId: 'agent-linh',
-              },
-            ]
-          : [],
-      createdAt: at(1 + index, 9),
-      updatedAt: at(17, 9),
-    })),
+    customerProfiles: inbox.customers.map((customer) => {
+      const index = contacts.indexOf(customer)
+      const created = index < 0
+      return {
+        customerId: customer.id,
+        firstInboundAt: customer.firstInboundAt,
+        tenure: customer.tenure,
+        daysSinceFirstInbound: customer.daysSinceFirstInbound,
+        potentialStatus: customer.potentialStatus,
+        potentialUpdatedBy: customer.potentialUpdatedBy,
+        potentialUpdatedAt: customer.potentialUpdatedAt,
+        status: created || index === 3 ? 'lead' : index === 7 ? 'inactive' : 'active',
+        ownerId: created ? null : (inbox.agents[index % inbox.agents.length]?.id ?? null),
+        source:
+          inbox.conversations.find((conversation) => conversation.customerId === customer.id)
+            ?.channel ?? 'manual',
+        tags:
+          index === 0 ? ['Khách thân thiết', 'Quà tặng'] : index % 3 === 0 ? ['Tiềm năng B2B'] : [],
+        notes:
+          index === 0
+            ? [
+                {
+                  id: 'customer-note-seed-001',
+                  text: 'Ưu tiên tư vấn các bộ sưu tập gốm thủ công. Khách thường mua quà tặng.',
+                  createdAt: at(16, 10),
+                  authorId: 'agent-linh',
+                },
+              ]
+            : [],
+        createdAt: at(created ? 17 : 1 + index, 9),
+        updatedAt: at(17, 9),
+      }
+    }),
     products,
     orders,
     shipments,

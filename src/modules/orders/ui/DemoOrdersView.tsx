@@ -17,6 +17,7 @@ import {
   StatusBadge,
 } from '../../../components/OperationsUI'
 import DemoOrderCreateModal from './DemoOrderCreateModal'
+import { OPS } from '../../../components/operationsClasses'
 
 const ORDER_STATUSES: OrderStatus[] = [
   'draft',
@@ -88,7 +89,7 @@ export default function DemoOrdersView() {
   }
 
   return (
-    <main className="ops-page orders-page" aria-label={t('Đơn hàng', 'Orders')}>
+    <main className={`${OPS.page} orders-page`} aria-label={t('Đơn hàng', 'Orders')}>
       <ModulePageHeader
         eyebrow="SMARTSALES / ORDERS"
         title={t('Đơn hàng', 'Orders')}
@@ -127,14 +128,15 @@ export default function DemoOrdersView() {
           },
         ]}
       />
-      <div className={`ops-split ${selected ? 'has-detail' : ''}`}>
-        <section className="ops-card" aria-label={t('Danh sách đơn hàng', 'Order list')}>
+      <div className={selected ? OPS.splitWithDetail : OPS.split}>
+        <section className={OPS.card} aria-label={t('Danh sách đơn hàng', 'Order list')}>
           <SearchToolbar
             value={search}
             onChange={setSearch}
             placeholder={t('Tìm mã đơn, khách hàng, SĐT…', 'Search order, customer or phone…')}
           >
             <select
+              className={OPS.filterSelect}
               aria-label={t('Lọc trạng thái đơn hàng', 'Filter order status')}
               value={status}
               onChange={(event) => setStatus(event.target.value as OrderStatus | 'all')}
@@ -147,12 +149,12 @@ export default function DemoOrdersView() {
               ))}
             </select>
           </SearchToolbar>
-          <div className="ops-record-count">
+          <div className={OPS.recordCount}>
             {t(`${filtered.length} đơn hàng`, `${filtered.length} orders`)}
           </div>
           {filtered.length ? (
-            <div className="ops-table-wrap">
-              <table className="ops-table">
+            <div className={OPS.tableWrap}>
+              <table className={OPS.table}>
                 <thead>
                   <tr>
                     <th>{t('Mã đơn', 'Order')}</th>
@@ -169,7 +171,7 @@ export default function DemoOrdersView() {
                       <tr key={order.id} className={selected?.id === order.id ? 'selected' : ''}>
                         <td>
                           <button
-                            className="ops-row-button"
+                            className={OPS.rowButton}
                             aria-label={order.number}
                             onClick={() => setParams({ id: order.id })}
                           >
@@ -204,8 +206,8 @@ export default function DemoOrdersView() {
             subtitle={selectedCustomer?.name || selected.recipientName}
             onClose={() => setParams({})}
           >
-            <section className="ops-detail-section">
-              <div className="ops-badges">
+            <section className={OPS.detailSection}>
+              <div className={OPS.badges}>
                 <StatusBadge value={selected.status} />
                 <StatusBadge value={selected.paymentStatus} />
               </div>
@@ -214,7 +216,7 @@ export default function DemoOrdersView() {
                   {selectedCustomer.name}
                 </RecordLink>
               )}
-              <dl className="ops-dl">
+              <dl className={OPS.detailList}>
                 <div>
                   <dt>{t('Người nhận', 'Recipient')}</dt>
                   <dd>{selected.recipientName}</dd>
@@ -232,7 +234,7 @@ export default function DemoOrdersView() {
                   <dd>{money(selected.total, locale)}</dd>
                 </div>
               </dl>
-              <div className="ops-record-actions">
+              <div className={OPS.recordActions}>
                 {selected.status === 'draft' && (
                   <button
                     className="button button-primary"
@@ -276,9 +278,9 @@ export default function DemoOrdersView() {
                 </Link>
               </div>
             </section>
-            <section className="ops-detail-section">
+            <section className={OPS.detailSection}>
               <h3>{t('Sản phẩm trong đơn', 'Order items')}</h3>
-              <ul className="ops-line-list">
+              <ul className={OPS.lineList}>
                 {selected.items.map((line) => (
                   <li key={line.productId}>
                     <span>
@@ -289,7 +291,7 @@ export default function DemoOrdersView() {
                 ))}
               </ul>
             </section>
-            <section className="ops-detail-section">
+            <section className={OPS.detailSection}>
               <h3>{t('Lịch sử xử lý', 'Activity history')}</h3>
               <ActivityTimeline
                 events={data.auditEvents.filter(

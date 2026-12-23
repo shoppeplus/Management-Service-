@@ -1,4 +1,3 @@
-import '../team-assignments.css'
 import { useTeamJobsPageModel } from './jobs/useTeamJobsPageModel'
 import { renderTeamJobsPage } from './jobs/renderTeamJobsPage'
 

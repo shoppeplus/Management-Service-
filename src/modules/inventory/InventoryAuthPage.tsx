@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { useI18n } from '../../i18n'
+import { OPS } from '../../components/operationsClasses'
+import { INV } from '../../components/inventoryShellClasses'
+import { STANDALONE_DEMO } from '../../lib/featureFlags'
+import { LiveOnlyNotice } from '../../components/LiveOnlyNotice'
 import { InventoryApiError, inventoryService } from './service'
 import InventoryLogin from './InventoryLogin'
-import './inventory.css'
 
 const requestedPath = (state: unknown): string => {
   if (!state || typeof state !== 'object' || Array.isArray(state)) return '/dashboard'
@@ -36,11 +39,20 @@ const requestedPath = (state: unknown): string => {
 }
 
 export default function InventoryAuthPage() {
+  return STANDALONE_DEMO ? <LiveOnlyNotice area="account" /> : <AccountForm />
+}
+
+function AccountForm() {
   const { pathname, state } = useLocation()
   const navigate = useNavigate()
   const { t } = useI18n()
   const mode = pathname === '/register' ? 'register' : 'login'
   const returnTo = requestedPath(state)
+  const navigationType = useNavigationType()
+  // The shell replaces the protected route on expiry. A reload may carry the same state.
+  const redirected =
+    navigationType === 'REPLACE' && mode === 'login' && typeof state?.from === 'string'
+  const [awaitingRetry, setAwaitingRetry] = useState(false)
   const [checking, setChecking] = useState(true)
   const [busy, setBusy] = useState(false)
   const [connectionFailed, setConnectionFailed] = useState(false)
@@ -52,7 +64,9 @@ export default function InventoryAuthPage() {
     setConnectionFailed(false)
     try {
       await inventoryService.checkSession()
-      navigate(returnTo, { replace: true })
+      // A feature can return 401 even when the account session is still valid.
+      if (redirected) setAwaitingRetry(true)
+      else navigate(returnTo, { replace: true })
       return true
     } catch (cause) {
       if (!(cause instanceof InventoryApiError && cause.status === 401)) {
@@ -65,7 +79,7 @@ export default function InventoryAuthPage() {
     } finally {
       setChecking(false)
     }
-  }, [navigate, returnTo])
+  }, [navigate, redirected, returnTo])
 
   useEffect(() => {
     void checkSession()
@@ -104,11 +118,33 @@ export default function InventoryAuthPage() {
     }
   }
 
+  if (awaitingRetry && redirected)
+    return (
+      <main className={OPS.loading} role="alert">
+        <h2>{t('Không thể mở trang', 'Unable to open this page')}</h2>
+        <p>
+          {t(
+            'Phiên đăng nhập vẫn còn hiệu lực. Hãy thử lại hoặc liên hệ quản trị viên nếu lỗi tiếp diễn.',
+            'Your session is still active. Try again or contact your administrator if the issue persists.',
+          )}
+        </p>
+        <button
+          className="button button-primary"
+          onClick={() => navigate(returnTo, { replace: true })}
+        >
+          {t('Thử lại', 'Try again')}
+        </button>
+      </main>
+    )
+
   return (
-    <main className="inventory-auth-page" aria-label={t('Tài khoản Ommi-X', 'Ommi-X account')}>
-      <div className="inventory-auth-content">
+    <main
+      className="grid h-dvh min-h-dvh content-center overflow-y-auto bg-[#f6f7fb] p-6 max-[600px]:p-3"
+      aria-label={t('Tài khoản Ommi-X', 'Ommi-X account')}
+    >
+      <div className="mx-auto w-[min(480px,100%)]">
         {error && (
-          <div className="inv-error" role="alert">
+          <div className={INV.error} role="alert">
             {error}
           </div>
         )}

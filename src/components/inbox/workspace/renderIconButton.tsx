@@ -1,6 +1,7 @@
 import { FileText, ImagePlus, Smile, X } from 'lucide-react'
 import { QUICK_REPLIES } from '../../../lib/inboxReplies'
 import type { MessageComposerViewState } from './useMessageComposerModel'
+import { INBOX_COMPOSER } from '../../inboxWorkspaceClasses'
 
 export function renderIconButton(model: MessageComposerViewState) {
   const { t, setText, quick, setQuick, setSlashRange, input, textarea, disabled } = model
@@ -32,8 +33,8 @@ export function renderIconButton(model: MessageComposerViewState) {
       >
         <Smile size={17} />
       </button>
-      <span className="tool-separator" />
-      <div className="quick-reply-anchor">
+      <span className={INBOX_COMPOSER.toolSeparator} />
+      <div className={INBOX_COMPOSER.quickReplyAnchor}>
         <button
           className={`icon-button ${quick ? 'selected' : ''}`}
           aria-label={t('Mẫu trả lời nhanh', 'Quick replies')}
@@ -45,7 +46,7 @@ export function renderIconButton(model: MessageComposerViewState) {
           <FileText size={17} />
         </button>
         {quick && (
-          <div className="quick-replies">
+          <div className={INBOX_COMPOSER.quickReplies}>
             <div>
               <strong>{t('Mẫu trả lời nhanh', 'Quick replies')}</strong>
               <button

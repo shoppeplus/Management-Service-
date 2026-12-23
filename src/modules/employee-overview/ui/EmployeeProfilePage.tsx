@@ -14,7 +14,8 @@ import { ProfileAccessTab } from './ProfileAccessTab'
 import { ProfileActivityTab } from './ProfileActivityTab'
 import { ProfileOverviewTab } from './ProfileOverviewTab'
 import { ProfileWorkTab } from './ProfileWorkTab'
-import '../employee-overview.css'
+import { EO } from '../../../components/employee-overview/classes'
+import { PROF } from './profileClasses'
 
 function actionError(cause: unknown, fallback: string) {
   return cause instanceof Error ? cause.message : fallback
@@ -187,8 +188,8 @@ export default function EmployeeProfilePage() {
 
   if (loading && !data)
     return (
-      <main className="employee-overview-page">
-        <div className="employee-profile-loading" role="status">
+      <main className={EO.page}>
+        <div className={PROF.loading} role="status">
           <RefreshCw size={18} className="spin" />
           {t('Đang tải hồ sơ nhân viên…', 'Loading employee profile…')}
         </div>
@@ -197,17 +198,17 @@ export default function EmployeeProfilePage() {
 
   if (!data)
     return (
-      <main className="employee-overview-page">
-        <div className="employee-profile-state" role="alert">
+      <main className={EO.page}>
+        <div className={PROF.state} role="alert">
           <p>{error || t('Không thể tải hồ sơ nhân viên.', 'Unable to load employee profile.')}</p>
           <button
             type="button"
-            className="employee-profile-button is-primary"
+            className={PROF.btnPrimary}
             onClick={() => setReloadToken((value) => value + 1)}
           >
             {t('Thử lại', 'Retry')}
           </button>
-          <Link className="employee-profile-back" to="/admin/employees">
+          <Link className={PROF.back} to="/admin/employees">
             <ArrowLeft size={15} />
             {t('Về danh sách nhân viên', 'Back to employees')}
           </Link>
@@ -216,14 +217,14 @@ export default function EmployeeProfilePage() {
     )
 
   return (
-    <main className="employee-overview-page">
-      <div className="employee-profile">
-        <Link className="employee-profile-back" to="/admin/employees">
+    <main className={EO.page}>
+      <div className={PROF.root}>
+        <Link className={PROF.back} to="/admin/employees">
           <ArrowLeft size={15} />
           {t('Danh sách nhân viên', 'Employee list')}
         </Link>
         {error && (
-          <div className="employee-profile-alert is-error" role="alert">
+          <div className={PROF.alertError} role="alert">
             <span>{error}</span>
             <button
               type="button"
@@ -235,7 +236,7 @@ export default function EmployeeProfilePage() {
           </div>
         )}
         {notice && (
-          <div className="employee-profile-alert is-success" role="status">
+          <div className={PROF.alertSuccess} role="status">
             <Check size={16} />
             <span>{notice}</span>
             <button

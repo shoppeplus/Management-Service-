@@ -5,6 +5,7 @@ import { dateTime } from '../../lib/operationDomain'
 import { Panel, Table } from './ui/InventoryPrimitives'
 import type { useInventoryDerived } from './useInventoryDerived'
 import type { useInventoryPageController } from './useInventoryPageController'
+import { INV, INV_WS, invTagClass } from '../../components/inventoryShellClasses'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 type Derived = ReturnType<typeof useInventoryDerived>
@@ -54,6 +55,7 @@ export function StockAndDocumentsPanels({
                 t('Đang giữ', 'Reserved'),
                 t('Hàng hỏng', 'Damaged'),
                 t('Bảo hành', 'Warranty'),
+                t('Số lô', 'Open lots'),
                 t('Hạn BH gần nhất', 'Nearest warranty expiry'),
               ]}
               empty={!balances.length ? empty : undefined}
@@ -61,6 +63,10 @@ export function StockAndDocumentsPanels({
               {balances.map((balance) => {
                 const sku = data.skus.find((item) => item.id === balance.skuId)
                 const low = balance.available <= (sku?.reorderPoint ?? 0)
+                const lotCount =
+                  (balance as typeof balance & { lotCount?: number }).lotCount ??
+                  balance.lots?.length ??
+                  0
                 return (
                   <tr key={`${balance.warehouseId}-${balance.locationId}-${balance.skuId}`}>
                     <td>
@@ -75,14 +81,14 @@ export function StockAndDocumentsPanels({
                     </td>
                     <td>{balance.onHand}</td>
                     <td>
-                      <strong className={low ? 'inv-warning-text' : ''}>{balance.available}</strong>
+                      <strong className={low ? INV.warningText : ''}>{balance.available}</strong>
                     </td>
                     <td>{balance.reserved}</td>
                     <td>
                       {balance.damaged ?? 0}
                       {can('quality.reclassify') && (
                         <button
-                          className="inv-text-button"
+                          className={`${INV.cellTextButton} max-[740px]:mt-1 max-[740px]:!min-h-[32px]`}
                           disabled={busy || loading || !inventoryEnabled}
                           onClick={() => setQualityChange(balance)}
                         >
@@ -92,12 +98,15 @@ export function StockAndDocumentsPanels({
                     </td>
                     <td>{balance.warranty ?? 0}</td>
                     <td>
+                      <strong>{lotCount}</strong>
+                    </td>
+                    <td className="inv-stock-expiry">
                       {balance.nearestWarrantyEndsAt
                         ? dateTime(balance.nearestWarrantyEndsAt, locale)
                         : '—'}
-                      {!!balance.lots?.length && (
+                      {lotCount > 0 && (
                         <Link
-                          className="inv-lots-link"
+                          className="flex min-h-[36px] w-fit items-center gap-[5px] text-[13px] font-semibold text-brand-primary hover:underline hover:underline-offset-[3px] max-[740px]:min-h-[44px]"
                           to={{
                             pathname: stockLotsPath,
                             search: new URLSearchParams({
@@ -128,14 +137,14 @@ export function StockAndDocumentsPanels({
           )}
         >
           {orderId && (
-            <div className="inv-receipt-filter">
+            <div className={INV_WS.receiptFilter}>
               <strong>
                 {t('Phiếu nhận', 'Receipts')} · {order?.number ?? orderId} (
-                {visibleDocuments.length})
+                {data.workspace?.total ?? visibleDocuments.length})
               </strong>
               <button
                 type="button"
-                className="inv-text-button"
+                className={INV.textButton}
                 onClick={() => {
                   const next = new URLSearchParams(params)
                   next.delete('order')
@@ -161,7 +170,10 @@ export function StockAndDocumentsPanels({
             {visibleDocuments.map((document) => (
               <tr key={document.id}>
                 <td>
-                  <button className="inv-text-button" onClick={() => setSelectedDocument(document)}>
+                  <button
+                    className={INV.cellTextButton}
+                    onClick={() => setSelectedDocument(document)}
+                  >
                     {document.number}
                   </button>
                   <small>
@@ -175,14 +187,14 @@ export function StockAndDocumentsPanels({
                   )}
                 </td>
                 <td>
-                  <span className={`inv-tag inv-tag-${document.status}`}>
+                  <span className={invTagClass(document.status)}>
                     {statusName(document.status)}
                   </span>
                 </td>
                 <td>{document.lines.length}</td>
                 <td>{dateTime(document.createdAt, locale)}</td>
                 <td>
-                  <div className="inv-actions">
+                  <div className={INV.actions}>
                     {document.status === 'draft' && can('document.approve') && (
                       <button
                         className="button button-secondary"

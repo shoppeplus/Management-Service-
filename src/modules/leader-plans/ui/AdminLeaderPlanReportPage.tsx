@@ -9,7 +9,7 @@ import type {
   PlanPeriodType,
 } from '../../employee-overview/types'
 import { periodEndFor, periodStartFor, shiftPeriod } from '../domain'
-import '../leader-plans.css'
+import { LP, PRIORITY_TONES, STATUS_TONES } from './classes'
 
 function displayDate(value: string, locale: string) {
   return new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString(
@@ -73,10 +73,10 @@ export default function AdminLeaderPlanReportPage() {
   }
 
   return (
-    <main className="leader-plans-page admin-leader-plan-reports">
-      <header className="leader-plans-header">
+    <main className={LP.page}>
+      <header className={LP.header}>
         <div>
-          <span className="leader-plans-eyebrow">{t('BÁO CÁO QUẢN TRỊ', 'ADMIN REPORTING')}</span>
+          <span className={LP.eyebrow}>{t('BÁO CÁO QUẢN TRỊ', 'ADMIN REPORTING')}</span>
           <h1>{t('Báo cáo kế hoạch Leader', 'Leader plan reports')}</h1>
           <p>
             {t(
@@ -85,27 +85,27 @@ export default function AdminLeaderPlanReportPage() {
             )}
           </p>
         </div>
-        <Link className="leader-plans-secondary-link" to="/admin">
+        <Link className={LP.btnSecondary} to="/admin">
           <ArrowLeft size={16} />
           {t('Quản trị', 'Admin')}
         </Link>
       </header>
 
-      <section className="leader-plans-toolbar" aria-label={t('Bộ lọc báo cáo', 'Report filters')}>
-        <div className="leader-plans-period-toggle" role="group">
+      <section className={LP.toolbar} aria-label={t('Bộ lọc báo cáo', 'Report filters')}>
+        <div className={LP.periodToggle} role="group">
           {(['week', 'month'] as const).map((type) => (
             <button
               type="button"
               key={type}
               aria-pressed={periodType === type}
-              className={periodType === type ? 'is-active' : ''}
+              className={periodType === type ? LP.periodBtnActive : LP.periodBtn}
               onClick={() => changePeriodType(type)}
             >
               {type === 'week' ? t('Theo tuần', 'Weekly') : t('Theo tháng', 'Monthly')}
             </button>
           ))}
         </div>
-        <div className="leader-plans-period-nav">
+        <div className={LP.periodNav}>
           <button
             type="button"
             aria-label={t('Kỳ trước', 'Previous period')}
@@ -128,7 +128,7 @@ export default function AdminLeaderPlanReportPage() {
       </section>
 
       {error && (
-        <div className="leader-plans-alert" role="alert">
+        <div className={LP.alert} role="alert">
           <span>{error}</span>
           <button type="button" onClick={reload}>
             {t('Thử lại', 'Retry')}
@@ -136,22 +136,22 @@ export default function AdminLeaderPlanReportPage() {
         </div>
       )}
 
-      <section className="leader-plans-kpis" aria-label={t('Kết quả kỳ báo cáo', 'Period results')}>
+      <section className={LP.kpis} aria-label={t('Kết quả kỳ báo cáo', 'Period results')}>
         {[
           [t('Công việc trong kế hoạch', 'Planned jobs'), report?.summary.total ?? 0],
           [t('Đã hoàn thành', 'Completed'), report?.summary.completed ?? 0],
           [t('Chưa hoàn thành', 'Not completed'), report?.summary.notCompleted ?? 0],
           [t('Quá hạn', 'Overdue'), report?.summary.overdue ?? 0],
         ].map(([label, value]) => (
-          <article key={String(label)} className="leader-plans-kpi">
+          <article key={String(label)} className={LP.kpi}>
             <span>{label}</span>
             <strong>{loading ? '—' : value}</strong>
           </article>
         ))}
       </section>
 
-      <section className="leader-plans-list">
-        <div className="leader-plans-list-heading">
+      <section className={LP.surface}>
+        <div className={LP.sectionHeading}>
           <div>
             <h2>{t('Kế hoạch và kết quả thực tế', 'Plans and actual results')}</h2>
             <p>
@@ -161,20 +161,20 @@ export default function AdminLeaderPlanReportPage() {
               )}
             </p>
           </div>
-          <span>
+          <span className={LP.countBadge}>
             {report?.plans.length ?? 0} {t('kế hoạch', 'plans')}
           </span>
         </div>
         {loading ? (
-          <p className="leader-plans-empty">{t('Đang tải báo cáo…', 'Loading report…')}</p>
+          <p className={LP.empty}>{t('Đang tải báo cáo…', 'Loading report…')}</p>
         ) : report?.plans.length ? (
-          <div className="leader-plans-cards">
+          <div className={LP.cards}>
             {report.plans.map((plan) => (
               <ReportPlanCard key={plan.id} plan={plan} locale={locale} t={t} />
             ))}
           </div>
         ) : (
-          <div className="leader-plans-empty">
+          <div className={LP.empty}>
             <ClipboardCheck size={22} />
             <strong>{t('Không có kế hoạch trong kỳ này', 'No plans for this period')}</strong>
             <span>
@@ -200,10 +200,10 @@ function ReportPlanCard({
   t: (vi: string, en: string) => string
 }) {
   return (
-    <article className="leader-plan-card">
+    <article className={LP.card}>
       <header>
         <div>
-          <span className="leader-plan-period-tag">
+          <span className={LP.periodTag}>
             {plan.periodType === 'week' ? t('TUẦN', 'WEEK') : t('THÁNG', 'MONTH')}
           </span>
           <h3>{plan.title}</h3>
@@ -211,15 +211,15 @@ function ReportPlanCard({
             {displayDate(plan.periodStart, locale)} – {displayDate(plan.periodEnd, locale)}
           </p>
         </div>
-        <span className="leader-plan-leader-name">{plan.leaderName}</span>
+        <span className={LP.leaderName}>{plan.leaderName}</span>
       </header>
-      {plan.note && <p className="leader-plan-note">{plan.note}</p>}
-      <div className="leader-plan-progress">
+      {plan.note && <p className={LP.planNote}>{plan.note}</p>}
+      <div className={LP.progress}>
         <div>
           <span>{t('Tỷ lệ hoàn thành', 'Completion rate')}</span>
           <strong>{plan.summary.completionRate}%</strong>
         </div>
-        <div className="leader-plan-progress-track">
+        <div className={LP.progressTrack}>
           <span style={{ width: `${plan.summary.completionRate}%` }} />
         </div>
         <small>
@@ -230,21 +230,21 @@ function ReportPlanCard({
         </small>
       </div>
       {plan.tasks.length ? (
-        <div className="leader-plan-task-list">
+        <div className={LP.reportTaskList}>
           {plan.tasks.map((task) => (
-            <div className="leader-plan-task" key={`${plan.id}-${task.jobId}`}>
+            <div className={LP.reportTask} key={`${plan.id}-${task.jobId}`}>
               <div>
                 <strong>{task.jobTitle}</strong>
                 <span>{task.assigneeName}</span>
                 {task.reportNote && <p>{task.reportNote}</p>}
               </div>
-              <div className="leader-plan-task-meta">
+              <div className={LP.reportTaskMeta}>
                 {task.priority && (
-                  <span className={`leader-plan-priority priority-${task.priority}`}>
+                  <span className={`${LP.priorityPill} ${PRIORITY_TONES[task.priority] ?? ''}`}>
                     {t(priorityNames[task.priority][0], priorityNames[task.priority][1])}
                   </span>
                 )}
-                <span className={`leader-plan-status status-${task.status}`}>
+                <span className={`${LP.statusPill} ${STATUS_TONES[task.status] ?? ''}`}>
                   {task.status === 'completed'
                     ? t('Hoàn thành', 'Completed')
                     : task.status === 'in_progress'
@@ -259,7 +259,7 @@ function ReportPlanCard({
           ))}
         </div>
       ) : (
-        <p className="leader-plan-empty-tasks">
+        <p className={LP.emptyTasks}>
           {t('Chưa có công việc thực tế được liên kết.', 'No actual jobs are linked yet.')}
         </p>
       )}

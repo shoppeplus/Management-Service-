@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { AUTH_SESSION_EXPIRED_EVENT } from './authSession'
 import { createFacebookMessengerService } from './facebookMessenger'
 
 const createService = (body: unknown, status = 200) => {
@@ -20,6 +21,25 @@ const createService = (body: unknown, status = 200) => {
 }
 
 describe('Facebook Messenger API service', () => {
+  it.each([
+    [401, 'UNAUTHENTICATED', 1],
+    [502, 'UNAUTHENTICATED', 1],
+    [401, 'FACEBOOK_REAUTH_REQUIRED', 0],
+    [502, 'FACEBOOK_API_FAILED', 0],
+  ] as const)('handles disconnect HTTP %i / %s', async (status, code, count) => {
+    const expired = vi.fn()
+    const target = new EventTarget()
+    target.addEventListener(AUTH_SESSION_EXPIRED_EVENT, expired)
+    vi.stubGlobal('window', target)
+    try {
+      const { service } = createService({ error: { code, message: 'Rejected' } }, status)
+      await expect(service.disconnectPage('123')).rejects.toThrow('Rejected')
+      expect(expired).toHaveBeenCalledTimes(count)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('starts OAuth with a validated Facebook URL and callback origin', async () => {
     const { calls, service } = createService({
       authorizationUrl: 'https://www.facebook.com/v27.0/dialog/oauth?state=opaque',

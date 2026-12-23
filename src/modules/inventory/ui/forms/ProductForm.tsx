@@ -7,6 +7,7 @@ import { Modal } from '../../../../components/shared'
 import { useI18n } from '../../../../i18n'
 import type { InventorySnapshot } from '../../types'
 import type { RunCommand } from './SimpleForms'
+import { INV } from '../../../../components/inventoryShellClasses'
 
 export function ProductForm({
   record,
@@ -117,16 +118,16 @@ export function ProductForm({
     <Modal
       title={record ? t('Chỉnh sửa sản phẩm', 'Edit product') : t('Thêm sản phẩm', 'Add product')}
       wide
-      className="modal-product"
+      className={INV.modalProduct}
       onClose={() => {
         if (!busy) onClose()
       }}
     >
       <form
-        className="inv-form inv-product-form modal-body"
+        className={`${INV.form} gap-3.5! [&_fieldset]:gap-3.5!`}
         onSubmit={(event) => void submit(event)}
       >
-        <p className="inv-product-intro">
+        <p className={INV.productIntro}>
           {t(
             'Thông tin này được dùng trong danh mục, nhập kho và đơn bán. Tồn thực tế chỉ thay đổi qua chứng từ kho.',
             'Product details are used in the catalog, receipts and sales orders. On-hand stock changes only through inventory documents.',
@@ -141,7 +142,7 @@ export function ProductForm({
           </p>
         )}
         <fieldset disabled={busy || !!catalog.error}>
-          <section className="inv-product-section">
+          <section className={INV.productSection}>
             <header>
               <span>01</span>
               <div>
@@ -154,7 +155,7 @@ export function ProductForm({
                 </p>
               </div>
             </header>
-            <div className="inv-product-grid">
+            <div className={INV.productGrid}>
               <label>
                 <span>SKU *</span>
                 <input
@@ -184,7 +185,7 @@ export function ProductForm({
                   defaultValue={record?.unit ?? t('Cái', 'Item')}
                 />
               </label>
-              <label className="inv-product-price">
+              <label className={INV.productPrice}>
                 <span>{t('Giá bán (VND)', 'Selling price (VND)')}</span>
                 <input
                   name="price"
@@ -203,7 +204,7 @@ export function ProductForm({
               </label>
             </div>
           </section>
-          <section className="inv-product-section">
+          <section className={INV.productSection}>
             <header>
               <span>02</span>
               <div>
@@ -216,7 +217,7 @@ export function ProductForm({
                 </p>
               </div>
             </header>
-            <div className="inv-product-grid">
+            <div className={INV.productGrid}>
               <label>
                 <span>{t('Mức tồn tối thiểu', 'Minimum stock')} *</span>
                 <input
@@ -264,7 +265,7 @@ export function ProductForm({
                   {t('Bảo hành tính từ ngày nhập kho.', 'Warranty starts from stock receipt date.')}
                 </small>
               </label>
-              <label className="inv-product-toggle">
+              <label className={INV.productToggle}>
                 <input
                   name="serialTracked"
                   type="checkbox"
@@ -273,14 +274,14 @@ export function ProductForm({
                 <span>{t('Theo dõi từng Serial Number', 'Track individual serial numbers')}</span>
               </label>
               {record && (
-                <label className="inv-product-toggle">
+                <label className={INV.productToggle}>
                   <input name="active" type="checkbox" defaultChecked={Boolean(record.active)} />
                   <span>{t('Đang kinh doanh', 'Available for sale')}</span>
                 </label>
               )}
             </div>
           </section>
-          <section className="inv-product-section">
+          <section className={INV.productSection}>
             <header>
               <span>03</span>
               <div>
@@ -293,8 +294,8 @@ export function ProductForm({
                 </p>
               </div>
             </header>
-            <div className="inv-product-grid">
-              <label className="inv-product-wide">
+            <div className={INV.productGrid}>
+              <label className={INV.productWide}>
                 <span>{t('Mô tả sản phẩm', 'Product description')}</span>
                 <textarea
                   name="description"
@@ -303,7 +304,7 @@ export function ProductForm({
                   defaultValue={record?.metadata?.description ?? ''}
                 />
               </label>
-              <label className="inv-product-wide">
+              <label className={INV.productWide}>
                 <span>
                   {t(
                     'Thông số (mỗi dòng: Tên: Giá trị, tối đa 12 dòng)',
@@ -348,11 +349,11 @@ export function ProductForm({
           {!record && data.permissions.includes('sku.import') && <OpeningStockFields data={data} />}
         </fieldset>
         {error && (
-          <p className="inv-error" role="alert">
+          <p className={INV.formError} role="alert">
             {error}
           </p>
         )}
-        <div className="inv-actions">
+        <div className={`${INV.formActions} pt-4!`}>
           <button
             type="button"
             className="button button-secondary"

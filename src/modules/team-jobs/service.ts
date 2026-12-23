@@ -1,2 +1,2 @@
 export * from './client'
-export { default as TeamScopeManager } from './ui/TeamScopeManager'
+export { hierarchyTierForRole } from './domain'

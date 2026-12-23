@@ -1,3 +1,4 @@
+import { CatalogDialog } from './CatalogDialog'
 import { useCallback, useMemo, useState } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Check, RefreshCw } from 'lucide-react'
@@ -19,13 +20,13 @@ import { ImportApprovalQueue } from '../../components/catalog-import/ImportAppro
 import { MarketplaceInventoryPanel } from './MarketplaceInventoryPanel'
 import { WarrantyAgingPanel } from './WarrantyAgingPanel'
 import { InventoryLotsPage } from './InventoryLotsPage'
+import { OPS } from '../../components/operationsClasses'
+import { INV, INV_WS } from '../../components/inventoryShellClasses'
 import { canAccessInventoryPage, getInventoryPage, stockLotsPath } from './InventoryWorkspaceRoutes'
 import { useInventoryDerived } from './useInventoryDerived'
 import type { InventoryPanel } from './useInventoryPageController'
 import type { useInventoryPageController } from './useInventoryPageController'
 import type { WarrantyAgingSummary } from '../../types/inventory'
-import './inventory.css'
-import './inventory-workspace.css'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 
@@ -108,7 +109,10 @@ export function InventoryWorkspace({ controller }: { controller: Controller }) {
   }
 
   return (
-    <main className="ops-page inventory-page" aria-label={t('Quản lý kho', 'Inventory management')}>
+    <main
+      className={`${OPS.page} ${INV.page}`}
+      aria-label={t('Quản lý kho', 'Inventory management')}
+    >
       <InventoryWorkspaceHeader
         page={page}
         controller={controller}
@@ -123,31 +127,31 @@ export function InventoryWorkspace({ controller }: { controller: Controller }) {
         </>
       )}
       {controller.error && (
-        <div className="inv-error" role="alert">
+        <div className={INV.error} role="alert">
           <AlertTriangle size={17} />
           <span>{controller.error}</span>
         </div>
       )}
       {controller.notice && (
-        <div className="inv-success" role="status">
+        <div className={INV.success} role="status">
           <Check size={17} />
           <span>{controller.notice}</span>
         </div>
       )}
       {controller.loading && data && (
-        <p className="inv-note" role="status">
+        <p className={INV.note} role="status">
           {t('Đang tải từ máy chủ kho…', 'Loading from inventory server…')}
         </p>
       )}
       {!data ? (
-        <section className="inv-panel inv-unavailable">
+        <section className={`${INV.panel} p-5`}>
           {controller.loading ? (
-            <p className="inv-note" role="status">
+            <p className={INV.note} role="status">
               {t('Đang kiểm tra phiên đăng nhập…', 'Checking your session…')}
             </p>
           ) : (
             <>
-              <p className="inv-note">
+              <p className={INV.note}>
                 {t('Chưa thể tải dữ liệu kho.', 'Inventory data could not be loaded.')}
               </p>
               {controller.connectionFailed && (
@@ -166,7 +170,10 @@ export function InventoryWorkspace({ controller }: { controller: Controller }) {
       ) : (
         <>
           {page === 'audit' && (
-            <nav className="inv-segmented" aria-label={t('Đối soát kho', 'Stock audit sections')}>
+            <nav
+              className={INV_WS.segmented}
+              aria-label={t('Đối soát kho', 'Stock audit sections')}
+            >
               {auditTabs.map((tab) => (
                 <button
                   key={tab}
@@ -245,19 +252,50 @@ export function InventoryWorkspace({ controller }: { controller: Controller }) {
               <OperationalPanels controller={viewController} derived={derived} />
             ))}
           {page === 'settings' && <SetupPanels controller={viewController} derived={derived} />}
+          {data.workspace?.page && data.workspace.pages && data.workspace.pages > 1 && (
+            <nav className={INV.pagination} aria-label={t('Phân trang', 'Pagination')}>
+              <button
+                className="button button-secondary"
+                disabled={controller.busy || controller.loading || data.workspace.page === 1}
+                onClick={() => controller.setPage((data.workspace?.page ?? 1) - 1)}
+              >
+                {t('Trang trước', 'Previous')}
+              </button>
+              <span aria-live="polite">
+                {t('Trang', 'Page')} {data.workspace.page} / {data.workspace.pages} ·{' '}
+                {data.workspace.total} {t('kết quả', 'results')}
+              </span>
+              <button
+                className="button button-secondary"
+                disabled={
+                  controller.busy ||
+                  controller.loading ||
+                  data.workspace.page >= data.workspace.pages
+                }
+                onClick={() => controller.setPage((data.workspace?.page ?? 1) + 1)}
+              >
+                {t('Trang sau', 'Next')}
+              </button>
+            </nav>
+          )}
           <InventoryDialogs controller={controller} derived={derived} categories={categories} />
           {exportOpen && (
-            <InventoryExportModal
-              data={data}
-              initialFilters={{
-                warehouseId: controller.warehouseFilter,
-                category: page === 'stock' ? controller.categoryFilter : '',
-                search: page === 'stock' ? controller.search : '',
-                fromDate: '',
-                toDate: '',
-              }}
-              close={() => setExportOpen(false)}
-            />
+            <CatalogDialog data={data} close={() => setExportOpen(false)}>
+              {(catalog) => (
+                <InventoryExportModal
+                  data={catalog}
+                  categories={categories}
+                  initialFilters={{
+                    warehouseId: controller.warehouseFilter,
+                    category: page === 'stock' ? controller.categoryFilter : '',
+                    search: page === 'stock' ? controller.search : '',
+                    fromDate: '',
+                    toDate: '',
+                  }}
+                  close={() => setExportOpen(false)}
+                />
+              )}
+            </CatalogDialog>
           )}
         </>
       )}

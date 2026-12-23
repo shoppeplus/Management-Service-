@@ -74,6 +74,7 @@ describe('ImportApprovalQueue', () => {
     await user.click(toggle)
     expect(await screen.findByRole('table')).toBeInTheDocument()
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.queryByRole('button', { name: 'Phê duyệt và ghi sổ' })).not.toBeInTheDocument()
 
     await user.click(toggle)
 

@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n'
 import { money } from '../../lib/operationDomain'
 import { purchaseValue } from '../../lib/purchaseValue'
 import type { InventorySnapshot, PurchaseOrder } from '../../types/inventory'
+import { ACC, RPT } from './classes'
 
 const formatDate = (value: string, locale: string) =>
   new Date(value).toLocaleDateString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
@@ -53,11 +54,11 @@ export default function PurchaseApprovals({
 
   return (
     <section
-      className="accountant-approvals"
+      className={ACC.approvals}
       aria-label={t('Đơn mua chờ duyệt', 'Purchase orders awaiting approval')}
     >
       {unlinkedDraftReceipts.length > 0 && (
-        <div className="accountant-receipt-warning" role="note">
+        <div className={ACC.receiptWarning} role="note">
           <AlertTriangle size={17} />
           <div>
             <strong>
@@ -79,7 +80,7 @@ export default function PurchaseApprovals({
           </div>
         </div>
       )}
-      <div className="accountant-section-heading">
+      <div className={ACC.sectionHeading}>
         <div>
           <h2>{t('Đề xuất mua hàng', 'Purchase proposals')}</h2>
           <p>
@@ -91,7 +92,7 @@ export default function PurchaseApprovals({
         </div>
         <button
           type="button"
-          className="accounting-secondary-button"
+          className={RPT.secondaryButton}
           onClick={() => void load()}
           disabled={loading || Boolean(busyOrder)}
         >
@@ -101,12 +102,12 @@ export default function PurchaseApprovals({
       </div>
 
       {loading && (
-        <p className="accountant-empty">
+        <p className={ACC.empty}>
           {t('Đang tải đề xuất mua hàng…', 'Loading purchase proposals…')}
         </p>
       )}
       {!loading && pendingOrders.length === 0 && !error && (
-        <div className="accountant-empty">
+        <div className={ACC.empty}>
           <BadgeCheck size={26} />
           <strong>{t('Không có đơn mua chờ duyệt', 'No purchase orders need review')}</strong>
           <span>
@@ -119,22 +120,20 @@ export default function PurchaseApprovals({
       )}
 
       {!loading && pendingOrders.length > 0 && (
-        <div className="accountant-order-list">
+        <div className={ACC.orderList}>
           {pendingOrders.map((order) => {
             const total = purchaseValue(order.lines)
             return (
-              <article className="accountant-order-card" key={order.id}>
-                <div className="accountant-order-main">
-                  <div className="accountant-order-title">
+              <article className={ACC.orderCard} key={order.id}>
+                <div className={ACC.orderMain}>
+                  <div className={ACC.orderTitle}>
                     <div>
-                      <span className="accountant-order-number">{order.number}</span>
-                      <span className="accountant-pending-tag">
-                        {t('Chờ duyệt', 'Pending review')}
-                      </span>
+                      <span className={ACC.orderNumber}>{order.number}</span>
+                      <span className={ACC.pendingTag}>{t('Chờ duyệt', 'Pending review')}</span>
                     </div>
                     <strong>{money(total, locale)}</strong>
                   </div>
-                  <div className="accountant-order-meta">
+                  <div className={ACC.orderMeta}>
                     <span>
                       <small>{t('Nhà cung cấp', 'Supplier')}</small>
                       {supplierName(order)}
@@ -153,14 +152,14 @@ export default function PurchaseApprovals({
                     </span>
                   </div>
                   {order.reference && (
-                    <p className="accountant-order-reference">
+                    <p className={ACC.orderReference}>
                       {t('Tham chiếu', 'Reference')}: {order.reference}
                     </p>
                   )}
-                  {order.note && <p className="accountant-order-note">{order.note}</p>}
-                  <details className="accountant-order-details">
+                  {order.note && <p className={ACC.orderNote}>{order.note}</p>}
+                  <details className={ACC.orderDetails}>
                     <summary>{t('Kiểm tra chi tiết mặt hàng', 'Review line-item details')}</summary>
-                    <div className="accountant-line-list">
+                    <div className={ACC.lineList}>
                       {order.lines.map((line) => (
                         <div key={line.id}>
                           <span>
@@ -176,14 +175,14 @@ export default function PurchaseApprovals({
                         </div>
                       ))}
                     </div>
-                    <small className="accountant-created-by">
+                    <small className={ACC.createdBy}>
                       {t('Người lập', 'Prepared by')}: {order.createdBy}
                     </small>
                   </details>
                 </div>
                 <button
                   type="button"
-                  className="accountant-approve-button"
+                  className={ACC.approveButton}
                   disabled={Boolean(busyOrder)}
                   onClick={() => void approveOrder(order)}
                 >

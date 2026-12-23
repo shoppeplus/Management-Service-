@@ -6,7 +6,7 @@ import { useI18n } from '../../../i18n'
 import { periodStartFor } from '../domain'
 import { employeeOverviewService } from '../service'
 import type { EmployeeOverview } from '../types'
-import '../employee-overview.css'
+import { ADMIN_EO, ADMIN_EO_STAT_TONES } from '../../../components/employee-overview/classes'
 
 function roleLabel(role: string, t: (vi: string, en: string) => string) {
   if (role === 'manager') return t('Leader', 'Leader')
@@ -123,15 +123,16 @@ export default function AdminEmployeeOverview({
     setSearch(event.currentTarget.value)
   }
 
+  const Heading = compact ? 'h2' : 'h1'
   return (
-    <section className={`admin-employee-overview${compact ? ' is-compact' : ''}`}>
-      <header className="admin-employee-overview-header">
-        <div>
-          <span className="admin-employee-overview-eyebrow">
+    <section className={compact ? ADMIN_EO.rootCompact : ADMIN_EO.root}>
+      <header className={ADMIN_EO.header}>
+        <div className="min-w-0">
+          <span className={ADMIN_EO.eyebrow}>
             <Users size={14} />
             {t('NHÂN SỰ', 'PEOPLE')}
           </span>
-          <h2>{t('Tổng quan nhân viên', 'Employee overview')}</h2>
+          <Heading>{t('Tổng quan nhân viên', 'Employee overview')}</Heading>
           <p>
             {t(
               'Thống kê toàn bộ công việc được giao trong doanh nghiệp.',
@@ -139,14 +140,14 @@ export default function AdminEmployeeOverview({
             )}
           </p>
         </div>
-        <div className="admin-employee-overview-header-actions">
+        <div className={ADMIN_EO.headerActions}>
           {backHref && (
-            <Link to={backHref} className="admin-employee-overview-back">
+            <Link to={backHref} className={ADMIN_EO.backLink}>
               {t('Quay lại', 'Back')}
             </Link>
           )}
           {compact && (
-            <Link to="/admin/employees" className="admin-employee-overview-open">
+            <Link to="/admin/employees" className={ADMIN_EO.openLink}>
               {t('Mở bảng đầy đủ', 'Open full table')}
               <ArrowRight size={15} />
             </Link>
@@ -154,13 +155,13 @@ export default function AdminEmployeeOverview({
         </div>
       </header>
 
-      <div className="admin-employee-overview-stats">
+      <div className={ADMIN_EO.stats}>
         {stats.map(({ label, value, icon: Icon, tone }) => (
-          <article className={`admin-employee-overview-stat tone-${tone}`} key={label}>
-            <span className="admin-employee-overview-stat-icon">
+          <article className={ADMIN_EO.stat} key={label}>
+            <span className={`${ADMIN_EO.statIcon} ${ADMIN_EO_STAT_TONES[tone] ?? ''}`}>
               <Icon size={17} />
             </span>
-            <div>
+            <div className="min-w-0">
               <p>{label}</p>
               <strong>
                 {loading || !overview
@@ -172,7 +173,7 @@ export default function AdminEmployeeOverview({
         ))}
       </div>
 
-      <div className="admin-employee-overview-table-heading">
+      <div className={ADMIN_EO.tableHeading}>
         <div>
           <h3>{t('Danh sách nhân viên', 'Employee list')}</h3>
           <p>
@@ -182,7 +183,7 @@ export default function AdminEmployeeOverview({
             )}
           </p>
         </div>
-        <label className="admin-employee-overview-search">
+        <label className={ADMIN_EO.search}>
           <Search size={16} aria-hidden="true" />
           <span className="sr-only">{t('Tìm nhân viên', 'Search employees')}</span>
           <input
@@ -195,7 +196,7 @@ export default function AdminEmployeeOverview({
       </div>
 
       {error && (
-        <div className="admin-employee-overview-error" role="alert">
+        <div className={ADMIN_EO.error} role="alert">
           <span>{error}</span>
           <button type="button" onClick={() => setReloadToken((token) => token + 1)}>
             {t('Thử lại', 'Retry')}
@@ -203,123 +204,136 @@ export default function AdminEmployeeOverview({
         </div>
       )}
 
-      <div className="admin-employee-overview-table-wrap">
-        <table className="admin-employee-overview-table">
+      <div className={ADMIN_EO.tableWrap}>
+        <table className={ADMIN_EO.table}>
           <thead>
             <tr>
               <th>{t('Nhân viên', 'Employee')}</th>
               <th>{t('Trưởng nhóm', 'Team leader')}</th>
-              <th className="is-numeric">{t('Tổng việc', 'Total jobs')}</th>
-              <th className="is-numeric">{t('Đang làm', 'In progress')}</th>
-              <th className="is-numeric">{t('Hoàn thành', 'Completed')}</th>
-              <th className="is-numeric">{t('Chưa hoàn thành', 'Not completed')}</th>
-              <th className="is-numeric">{t('Tiến độ', 'Progress')}</th>
+              <th className="text-right">{t('Tổng việc', 'Total jobs')}</th>
+              <th className="text-right">{t('Đang làm', 'In progress')}</th>
+              <th className="text-right">{t('Hoàn thành', 'Completed')}</th>
+              <th className="text-right">{t('Chưa hoàn thành', 'Not completed')}</th>
+              <th className="text-right">{t('Tiến độ', 'Progress')}</th>
             </tr>
           </thead>
           <tbody>
-            {visibleEmployees.map((employee) => (
-              <tr key={employee.userId}>
-                <td>
-                  <div className="admin-employee-overview-person">
-                    <span className="admin-employee-overview-avatar" aria-hidden="true">
-                      {initials(employee.userName)}
-                    </span>
-                    <div className="admin-employee-overview-identity">
-                      <Link
-                        to={`/admin/employees/${encodeURIComponent(employee.userId)}`}
-                        className="admin-employee-overview-employee"
-                        aria-label={t(
-                          `Xem chi tiết ${employee.userName}`,
-                          `View details for ${employee.userName}`,
-                        )}
-                      >
-                        <span className="admin-employee-overview-name">{employee.userName}</span>
-                        <span className="admin-employee-overview-profile-link">
-                          {t('Xem chi tiết', 'View details')}
-                          <ArrowRight size={13} aria-hidden="true" />
-                        </span>
-                      </Link>
-                      <div className="admin-employee-overview-badges">
-                        <span className="admin-employee-overview-role">
-                          {roleLabel(employee.role, t)}
-                        </span>
-                        {!employee.active && (
-                          <span className="admin-employee-overview-inactive">
-                            {t('Đã khóa', 'Inactive')}
+            {visibleEmployees.map((employee) => {
+              const progressTone =
+                employee.completionRate === 0
+                  ? 'is-empty'
+                  : employee.completionRate === 100
+                    ? 'is-complete'
+                    : 'is-progress'
+              const valueTone =
+                employee.completionRate === 0
+                  ? 'text-[#738096]'
+                  : employee.completionRate === 100
+                    ? 'text-[#047857]'
+                    : 'text-[#5145bd]'
+              const barTone =
+                employee.completionRate === 0
+                  ? 'bg-[#aab4c3]'
+                  : employee.completionRate === 100
+                    ? 'bg-gradient-to-r from-[#10a878] to-[#35bd8e]'
+                    : 'bg-gradient-to-r from-[#7168c9] to-[#8b83df]'
+              return (
+                <tr key={employee.userId}>
+                  <td>
+                    <div className={ADMIN_EO.person}>
+                      <span className={ADMIN_EO.avatar} aria-hidden="true">
+                        {initials(employee.userName)}
+                      </span>
+                      <div className={ADMIN_EO.identity}>
+                        <Link
+                          to={`/admin/employees/${encodeURIComponent(employee.userId)}`}
+                          className={ADMIN_EO.empLink}
+                          aria-label={t(
+                            `Xem chi tiết ${employee.userName}`,
+                            `View details for ${employee.userName}`,
+                          )}
+                        >
+                          <span className="min-w-0 truncate">{employee.userName}</span>
+                          <span className={ADMIN_EO.profileLink}>
+                            {t('Xem chi tiết', 'View details')}
+                            <ArrowRight size={13} aria-hidden="true" />
                           </span>
-                        )}
+                        </Link>
+                        <div className="flex flex-wrap gap-1.5">
+                          <span className={ADMIN_EO.rolePill}>{roleLabel(employee.role, t)}</span>
+                          {!employee.active && (
+                            <span className={ADMIN_EO.inactivePill}>
+                              {t('Đã khóa', 'Inactive')}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </td>
-                <td>
-                  {employee.role === 'manager' ? (
-                    <span className="admin-employee-overview-no-leader">—</span>
-                  ) : employee.leaderName ? (
-                    <span className="admin-employee-overview-leader">
-                      <span className="admin-employee-overview-avatar is-leader" aria-hidden="true">
-                        {initials(employee.leaderName)}
+                  </td>
+                  <td>
+                    {employee.role === 'manager' ? (
+                      <span className="text-[11px] text-[#8a94a5]">—</span>
+                    ) : employee.leaderName ? (
+                      <span className={ADMIN_EO.leader}>
+                        <span className={ADMIN_EO.avatarLeader} aria-hidden="true">
+                          {initials(employee.leaderName)}
+                        </span>
+                        <span>{employee.leaderName}</span>
                       </span>
-                      <span>{employee.leaderName}</span>
-                    </span>
-                  ) : (
-                    <span className="admin-employee-overview-unassigned">
-                      {t('Chưa phân nhóm', 'Unassigned')}
-                    </span>
-                  )}
-                </td>
-                <td className="is-numeric">
-                  <span className="admin-employee-overview-number">{employee.total}</span>
-                </td>
-                <td className="is-numeric">
-                  <span className="admin-employee-overview-number">{employee.inProgress}</span>
-                </td>
-                <td className="is-numeric">
-                  <span className="admin-employee-overview-number">{employee.completed}</span>
-                </td>
-                <td className="is-numeric">
-                  <span className="admin-employee-overview-number">{employee.notCompleted}</span>
-                </td>
-                <td className="is-numeric">
-                  <div
-                    className={`admin-employee-overview-progress ${
-                      employee.completionRate === 0
-                        ? 'is-empty'
-                        : employee.completionRate === 100
-                          ? 'is-complete'
-                          : 'is-progress'
-                    }`}
-                  >
-                    <span className="admin-employee-overview-progress-value">
-                      {employee.completionRate}%
-                    </span>
-                    <span
-                      className="admin-employee-overview-progress-track"
-                      role="progressbar"
-                      aria-label={t(
-                        `Tiến độ hoàn thành của ${employee.userName}`,
-                        `Completion progress for ${employee.userName}`,
-                      )}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={employee.completionRate}
-                    >
-                      <span style={{ width: `${employee.completionRate}%` }} />
-                    </span>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                    ) : (
+                      <span className="truncate text-[11px] text-[#8a94a5]">
+                        {t('Chưa phân nhóm', 'Unassigned')}
+                      </span>
+                    )}
+                  </td>
+                  <td className="text-right tabular-nums">
+                    <span className={ADMIN_EO.number}>{employee.total}</span>
+                  </td>
+                  <td className="text-right tabular-nums">
+                    <span className={ADMIN_EO.number}>{employee.inProgress}</span>
+                  </td>
+                  <td className="text-right tabular-nums">
+                    <span className={ADMIN_EO.number}>{employee.completed}</span>
+                  </td>
+                  <td className="text-right tabular-nums">
+                    <span className={ADMIN_EO.number}>{employee.notCompleted}</span>
+                  </td>
+                  <td className="text-right tabular-nums">
+                    <div className={`${ADMIN_EO.progressWrap} ${progressTone}`}>
+                      <span className={`text-[11px] font-extrabold tabular-nums ${valueTone}`}>
+                        {employee.completionRate}%
+                      </span>
+                      <span
+                        className={ADMIN_EO.progressTrack}
+                        role="progressbar"
+                        aria-label={t(
+                          `Tiến độ hoàn thành của ${employee.userName}`,
+                          `Completion progress for ${employee.userName}`,
+                        )}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={employee.completionRate}
+                      >
+                        <span
+                          className={`block h-full rounded-full transition-[width] duration-180 ${barTone}`}
+                          style={{ width: `${employee.completionRate}%` }}
+                        />
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
             {loading && !employees.length && (
               <tr>
-                <td className="admin-employee-overview-empty" colSpan={7}>
+                <td className={ADMIN_EO.emptyCell} colSpan={7}>
                   {t('Đang tải thống kê nhân viên…', 'Loading employee statistics…')}
                 </td>
               </tr>
             )}
             {!loading && !error && !visibleEmployees.length && (
               <tr>
-                <td className="admin-employee-overview-empty" colSpan={7}>
+                <td className={ADMIN_EO.emptyCell} colSpan={7}>
                   {search
                     ? t('Không tìm thấy nhân viên phù hợp.', 'No employees match your search.')
                     : t('Chưa có nhân viên trong phạm vi doanh nghiệp.', 'No employees found.')}
@@ -330,7 +344,7 @@ export default function AdminEmployeeOverview({
         </table>
       </div>
       {compact && filteredEmployees.length > visibleEmployees.length && (
-        <p className="admin-employee-overview-preview-note">
+        <p className={ADMIN_EO.previewNote}>
           {t(
             `Đang hiển thị ${visibleEmployees.length} trên ${filteredEmployees.length} nhân viên.`,
             `Showing ${visibleEmployees.length} of ${filteredEmployees.length} employees.`,

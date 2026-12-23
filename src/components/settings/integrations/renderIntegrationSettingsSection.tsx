@@ -1,7 +1,8 @@
-import { Bot, ExternalLink, ShieldCheck } from 'lucide-react'
+import { ExternalLink, ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { APP_MODE } from '../../../services/inboxService'
-import { ProviderState } from '../MarketplaceCredentialForm'
+import { INT } from './classes'
+import { DisconnectButton } from './DisconnectButton'
 import type { IntegrationSettingsPanelViewState } from './useIntegrationSettingsPanelModel'
 
 export function renderIntegrationSettingsSection(model: IntegrationSettingsPanelViewState) {
@@ -19,50 +20,42 @@ export function renderIntegrationSettingsSection(model: IntegrationSettingsPanel
     sourceLabel,
   } = model
   return (
-    <section className="integration-settings-section">
-      <header>
-        <span className="integration-section-icon ai">
-          <Bot size={17} aria-hidden="true" />
-        </span>
-        <div>
-          <h4>{t('AI và phân tích thị trường', 'AI and market intelligence')}</h4>
-          <p>
-            {t(
-              'Gemini tự tìm kiếm trên web và tạo bản phân tích tóm tắt.',
-              'Gemini searches the web and produces a concise analysis.',
-            )}
-          </p>
-        </div>
-      </header>
-      <div className="integration-provider-grid">
-        <div className="integration-provider-row">
-          <div>
-            <strong>Google Gemini</strong>
-            <small>{settingsStatus?.providers.gemini.model ?? 'GEMINI_MODEL'}</small>
-          </div>
-          <div>
-            <ProviderState configured={settingsStatus?.providers.gemini.configured ?? null} />
-            <small>{sourceLabel('gemini')}</small>
-          </div>
-        </div>
-      </div>
-      <p className="integration-security-note">
+    <section className={INT.section}>
+      {settingsStatus?.providers.gemini.configured && (
+        <p className="flex flex-wrap items-center justify-between gap-2">
+          {sourceLabel('gemini')}
+          <strong>{settingsStatus.providers.gemini.model}</strong>
+        </p>
+      )}
+      <p className={INT.securityNote}>
         <ShieldCheck size={15} aria-hidden="true" />
         {t(
-          'Nhập API key tại đây để kiểm tra và lưu mã hóa phía máy chủ. Khóa không được đọc lại hoặc lưu trong trình duyệt.',
+          'Khóa được mã hóa trên máy chủ và không hiển thị lại sau khi lưu.',
           'Enter API keys here to test and save them encrypted on the server. Keys are never revealed or stored in the browser.',
         )}
       </p>
       {APP_MODE === 'live' && canManageIntegrations && (
-        <div className="integration-credential-grid">
-          <div className="integration-credential-card">
-            <div>
-              <strong>Google Gemini</strong>
-              <small>{sourceLabel('gemini')}</small>
+        <div className={INT.credentialGrid}>
+          <div className={INT.credentialCard}>
+            <div className={INT.credentialHeading}>
+              <strong>{t('Cấu hình mô hình', 'Model settings')}</strong>
+              <small>
+                {settingsStatus?.providers.gemini.source === 'workspace'
+                  ? t(
+                      'Để trống khóa nếu chỉ đổi mô hình.',
+                      'Leave the key blank to update only the model.',
+                    )
+                  : t(
+                      'Nhập khóa API để kiểm tra hoặc lưu cấu hình mới.',
+                      'Enter an API key to test or save new settings.',
+                    )}
+              </small>
             </div>
-            <label>
+            <label className={INT.fieldLabel}>
               {t('Gemini API key', 'Gemini API key')}
               <input
+                className={INT.fieldInput}
+                disabled={credentialBusy !== null}
                 type="password"
                 autoComplete="new-password"
                 value={drafts.geminiKey}
@@ -76,9 +69,11 @@ export function renderIntegrationSettingsSection(model: IntegrationSettingsPanel
                 }
               />
             </label>
-            <label>
+            <label className={INT.fieldLabel}>
               {t('Tên mô hình Gemini', 'Gemini model')}
               <input
+                className={INT.fieldInput}
+                disabled={credentialBusy !== null}
                 value={drafts.geminiModel}
                 onChange={(event) =>
                   setDrafts((current) => ({ ...current, geminiModel: event.target.value }))
@@ -86,14 +81,16 @@ export function renderIntegrationSettingsSection(model: IntegrationSettingsPanel
                 placeholder="gemini-3.8-flash"
               />
             </label>
-            <div className="integration-credential-actions">
+            <div className={INT.credentialActions}>
               <button
                 className="button button-secondary"
                 type="button"
-                disabled={credentialBusy !== null || !drafts.geminiKey.trim()}
+                disabled={
+                  credentialBusy !== null || !drafts.geminiKey.trim() || !drafts.geminiModel.trim()
+                }
                 onClick={() => void testCredentials('gemini')}
               >
-                {credentialBusy === 'gemini'
+                {credentialBusy === 'test'
                   ? t('Đang kiểm tra…', 'Testing…')
                   : t('Kiểm tra kết nối', 'Test connection')}
               </button>
@@ -103,35 +100,37 @@ export function renderIntegrationSettingsSection(model: IntegrationSettingsPanel
                 disabled={credentialBusy !== null || !canSaveGemini}
                 onClick={() => void saveCredentials('gemini')}
               >
-                {t('Lưu cấu hình', 'Save configuration')}
+                {credentialBusy === 'save'
+                  ? t('Đang lưu…', 'Saving…')
+                  : t('Lưu cấu hình', 'Save configuration')}
               </button>
               {settingsStatus?.providers.gemini.source === 'workspace' && (
-                <button
-                  className="button button-secondary"
-                  type="button"
+                <DisconnectButton
+                  name="Google Gemini"
                   disabled={credentialBusy !== null}
-                  onClick={() => void removeCredentials('gemini')}
-                >
-                  {t('Ngắt kết nối', 'Disconnect')}
-                </button>
+                  onConfirm={() => void removeCredentials('gemini')}
+                />
               )}
             </div>
           </div>
         </div>
       )}
       {APP_MODE === 'demo' && (
-        <p className="integration-capability-note">
+        <p className={INT.capabilityNote}>
           {t(
             'Chuyển sang Live để nhập và lưu API key thật. Demo không kết nối dịch vụ bên ngoài.',
             'Switch to Live to enter and save real API keys. Demo does not connect to external services.',
           )}
         </p>
       )}
-      <div className="integration-actions">
-        <span>
+      <div className={INT.actions}>
+        <details>
+          <summary className="cursor-pointer text-(--secondary-text)">
+            {t('Biến môi trường', 'Environment variables')}
+          </summary>
           <code>GEMINI_API_KEY</code>
           <code>GEMINI_MODEL</code>
-        </span>
+        </details>
         <Link className="button button-secondary" to="/market-intelligence">
           {t('Mở phân tích AI', 'Open AI analysis')}
           <ExternalLink size={14} aria-hidden="true" />

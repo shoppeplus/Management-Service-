@@ -5,6 +5,7 @@ import { Modal } from '../../../components/shared'
 import { useI18n } from '../../../i18n'
 import type { InventorySnapshot, StockRestockRequest } from '../types'
 import type { RunCommand } from '../InventoryForms'
+import { INV } from '../../../components/inventoryShellClasses'
 interface PurchaseOrderLineInput {
   key: number
   skuId: string
@@ -121,14 +122,14 @@ export function PurchaseOrderCreateForm({
         if (!busy) onClose()
       }}
     >
-      <form className="inv-form modal-body" onSubmit={(event) => void submit(event)}>
-        <p className="inv-note">
+      <form className={INV.form} onSubmit={(event) => void submit(event)}>
+        <p className={INV.formNote}>
           {t(
             'Đơn mua ở trạng thái nháp không làm thay đổi tồn kho. Tồn kho chỉ cập nhật sau khi phiếu nhận hàng được duyệt và ghi sổ.',
             'A draft purchase order does not change stock. Inventory updates only after its receiving document is approved and posted.',
           )}
         </p>
-        <fieldset disabled={busy} className="inv-form-grid">
+        <fieldset disabled={busy} className={INV.formGrid}>
           <label>
             <span>{t('Kho nhận', 'Receiving warehouse')}</span>
             <select
@@ -184,11 +185,11 @@ export function PurchaseOrderCreateForm({
           </label>
         </fieldset>
         {lines.map((line, index) => (
-          <fieldset key={line.key} disabled={busy} className="inv-document-line">
+          <fieldset key={line.key} disabled={busy} className={INV.documentLine}>
             <legend>
               {t('Dòng hàng', 'Line')} {index + 1}
             </legend>
-            <div className="inv-form-grid">
+            <div className={INV.formGrid}>
               <label>
                 <span>SKU {index + 1}</span>
                 <select
@@ -277,11 +278,11 @@ export function PurchaseOrderCreateForm({
           {t('Thêm dòng hàng', 'Add line')}
         </button>
         {error && (
-          <p className="inv-error" role="alert">
+          <p className={INV.formError} role="alert">
             {error}
           </p>
         )}
-        <div className="inv-actions">
+        <div className={INV.formActions}>
           <button
             type="button"
             className="button button-secondary"

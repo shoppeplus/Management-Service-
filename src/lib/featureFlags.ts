@@ -18,5 +18,10 @@ export function resolveFeatureFlags(env: FeatureFlagEnv) {
 }
 
 const flags = resolveFeatureFlags(import.meta.env)
+// The static Vercel build has no API. Local development can still use the warehouse server.
+export const STANDALONE_DEMO =
+  import.meta.env.MODE === 'demo' &&
+  !import.meta.env.VITE_INVENTORY_API_BASE_URL &&
+  !import.meta.env.VITE_API_BASE_URL
 export const AI_ASSISTANT_ENABLED = flags.aiAssistantEnabled
 export const LEADER_PLANS_ENABLED = flags.leaderPlansEnabled

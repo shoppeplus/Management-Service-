@@ -3,6 +3,7 @@ import { money } from '../../lib/operationDomain'
 import { Panel, Table } from './ui/InventoryPrimitives'
 import type { useInventoryDerived } from './useInventoryDerived'
 import type { useInventoryPageController } from './useInventoryPageController'
+import { INV } from '../../components/inventoryShellClasses'
 
 type Controller = ReturnType<typeof useInventoryPageController>
 type Derived = ReturnType<typeof useInventoryDerived>
@@ -23,7 +24,7 @@ export function HistoryPanels({
         <>
           <Panel title={t('Sổ biến động tồn kho', 'Stock movement ledger')}>
             {data.pagination?.nextBeforeSequence && (
-              <p className="inv-note inv-panel-note">
+              <p className={INV.panelNote}>
                 {data.ledger.length}{' '}
                 {t(
                   'dòng đã tải. Bộ lọc chỉ áp dụng cho các dòng đã tải.',
@@ -48,24 +49,40 @@ export function HistoryPanels({
                 <tr key={entry.id}>
                   <td>{entry.sequence}</td>
                   <td>{dateTime(entry.createdAt, locale)}</td>
-                  <td>{typeName(entry.kind)}</td>
+                  <td>
+                    {typeName(entry.kind)}
+                    {entry.reservationId && <small>{entry.reservationId}</small>}
+                  </td>
                   <td>
                     {skuName(entry.skuId)}
                     <small>
                       {warehouseName(entry.warehouseId)} · {locationName(entry.locationId)}
                     </small>
                   </td>
-                  <td className={entry.quantity < 0 ? 'inv-warning-text' : ''}>
+                  <td className={entry.quantity < 0 ? INV.warningText : ''}>
                     {entry.quantity > 0 ? '+' : ''}
                     {entry.quantity}
+                    {entry.reservationId && entry.reservedDelta != null && (
+                      <small>
+                        {t('Giữ', 'Held')}: {entry.reservedDelta > 0 ? '+' : ''}
+                        {entry.reservedDelta}
+                      </small>
+                    )}
                   </td>
-                  <td>{entry.onHandAfter}</td>
+                  <td>
+                    {entry.onHandAfter}
+                    {entry.reservedAfter != null && (
+                      <small>
+                        {t('Đang giữ', 'Reserved')}: {entry.reservedAfter}
+                      </small>
+                    )}
+                  </td>
                   <td>{money(entry.valueChange, locale)}</td>
                 </tr>
               ))}
             </Table>
             {data.pagination?.nextBeforeSequence && (
-              <div className="inv-pagination">
+              <div className={INV.pagination}>
                 <button
                   className="button button-secondary"
                   disabled={busy || loading || ledgerLoading}

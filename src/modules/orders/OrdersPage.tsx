@@ -1,5 +1,3 @@
-import './orders.css'
-import '../../components/panels/inventory.css'
 import { useLiveOrdersWorkspaceModel } from './ui/workspace/useLiveOrdersWorkspaceModel'
 import { renderOpsPage } from './ui/workspace/renderOpsPage'
 

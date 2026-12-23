@@ -3,6 +3,7 @@ import { BarChart3, BriefcaseBusiness, Headphones, ShoppingBag, Truck } from 'lu
 import { useLocation } from 'react-router-dom'
 import { useI18n } from '../../../../i18n'
 import { APP_MODE } from '../../../../services/inboxService'
+import { STANDALONE_DEMO } from '../../../../lib/featureFlags'
 import { useOperations } from '../../../../lib/operationsContext'
 import { money } from '../../../../lib/operationDomain'
 import { operationLabel } from '../../../../lib/operationLabels'
@@ -12,6 +13,7 @@ import type { DashboardCustomRange, DashboardPeriod } from '../../../../lib/dash
 import { employeeOverviewService, periodStartFor } from '../../../employee-overview/service'
 import type { EmployeeOverview } from '../../../employee-overview/types'
 import type { AdminSection } from './AdminSection'
+import { ADM } from '../../../../components/adminReportClasses'
 
 export function useAdminPageModel() {
   const { t, locale } = useI18n()
@@ -89,12 +91,14 @@ export function useAdminPageModel() {
     },
   }
   const departmentState = (needsAttention: boolean) => (
-    <span className={`admin-health-pill ${needsAttention ? 'needs-follow-up' : 'all-clear'}`}>
+    <span
+      className={`${ADM.healthPill} ${needsAttention ? ADM.healthFollowUp : ADM.healthAllClear}`}
+    >
       {needsAttention ? t('Cần theo dõi', 'Needs follow-up') : t('Ổn định', 'On track')}
     </span>
   )
   const refreshData = useCallback(async () => {
-    if (refreshLock.current) return
+    if (refreshLock.current) return true
     refreshLock.current = true
     setRefreshing(true)
     setRefreshError('')
@@ -104,12 +108,14 @@ export function useAdminPageModel() {
       setNow(current)
       setUpdatedAt(current)
       setEmployeeReloadToken((token) => token + 1)
+      return true
     } catch (cause) {
       setRefreshError(
         cause instanceof Error
           ? cause.message
           : t('Không thể cập nhật số liệu quản trị.', 'Unable to refresh admin data.'),
       )
+      return false
     } finally {
       refreshLock.current = false
       setRefreshing(false)
@@ -117,6 +123,7 @@ export function useAdminPageModel() {
   }, [refresh, t])
 
   useEffect(() => {
+    if (STANDALONE_DEMO) return
     let active = true
     setEmployeeError('')
     void employeeOverviewService
@@ -140,10 +147,32 @@ export function useAdminPageModel() {
   }, [employeeReloadToken, t])
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      if (!document.hidden) void refreshData()
-    }, 30_000)
-    return () => clearInterval(timer)
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let failureCount = 0
+    const schedule = (delay: number) => {
+      if (active && !document.hidden) timer = setTimeout(() => void tick(), delay)
+    }
+    const tick = async () => {
+      if (!active || document.hidden) return
+      const ok = await refreshData()
+      failureCount = ok ? 0 : Math.min(failureCount + 1, 3)
+      schedule(Math.min(30_000 * 2 ** failureCount, 240_000))
+    }
+    const onVisibilityChange = () => {
+      if (document.hidden && timer) clearTimeout(timer)
+      if (!document.hidden && active) {
+        if (timer) clearTimeout(timer)
+        schedule(30_000)
+      }
+    }
+    schedule(30_000)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      active = false
+      if (timer) clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
   }, [refreshData])
 
   const comparison = (current: number, previous: number) => {
@@ -181,7 +210,7 @@ export function useAdminPageModel() {
       })
       .join(' ')
     return (
-      <svg className="admin-sparkline" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+      <svg className={ADM.sparkline} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
         <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" />
       </svg>
     )
@@ -239,13 +268,15 @@ export function useAdminPageModel() {
     },
     {
       title: t('Công việc quá hạn', 'Overdue work'),
-      value: count(overdueJobs),
-      detail: employeeError
-        ? t('Chưa tải được dữ liệu nhân sự', 'Employee data unavailable')
-        : t(
-            `${employeeCompletionRate}% công việc hoàn thành`,
-            `${employeeCompletionRate}% work completed`,
-          ),
+      value: STANDALONE_DEMO ? '—' : count(overdueJobs),
+      detail: STANDALONE_DEMO
+        ? t('Cần phiên bản Live', 'Requires Live mode')
+        : employeeError
+          ? t('Chưa tải được dữ liệu nhân sự', 'Employee data unavailable')
+          : t(
+              `${employeeCompletionRate}% công việc hoàn thành`,
+              `${employeeCompletionRate}% work completed`,
+            ),
       icon: BriefcaseBusiness,
       tone: 'amber',
       href: '/team-jobs',

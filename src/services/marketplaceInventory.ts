@@ -1,3 +1,4 @@
+import { notifyAuthenticationExpired } from './authSession'
 import { z } from 'zod'
 import { APP_MODE } from './inboxService'
 
@@ -71,6 +72,7 @@ async function request(path: string, method = 'GET', body?: unknown) {
   })
   const value: unknown = await response.json().catch(() => null)
   if (!response.ok) {
+    if (response.status === 401) notifyAuthenticationExpired()
     const parsed = apiError.safeParse(value)
     throw new Error(
       parsed.success

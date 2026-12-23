@@ -13,19 +13,18 @@ import {
   userEvent,
   waitFor,
   within,
-} from './InventoryPage.testing'
+} from '../../test-utils/InventoryPage.testing'
 
 vi.mock('./service', async (importOriginal) => {
   const original = await importOriginal<typeof import('./service')>()
   return {
     ...original,
+    workspaceService: { load: vi.fn(), command: vi.fn() },
     inventoryService: {
-      load: vi.fn(),
       checkSession: vi.fn(),
       login: vi.fn(),
       register: vi.fn(),
       logout: vi.fn(),
-      command: vi.fn(),
       warrantyAging: vi.fn(),
     },
   }

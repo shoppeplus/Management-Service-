@@ -2,6 +2,8 @@ import { EmptyState, SearchToolbar } from '../../../../components/OperationsUI'
 import type { LiveOrdersWorkspaceViewState } from './useLiveOrdersWorkspaceModel'
 import { renderOrdersProductCell } from './renderOrdersProductCell'
 import type { OrderStatus } from './orderTypes'
+import { OPS } from '../../../../components/operationsClasses'
+import { INV } from '../../../../components/inventoryShellClasses'
 
 export function renderOpsCard(model: LiveOrdersWorkspaceViewState) {
   const {
@@ -17,14 +19,13 @@ export function renderOpsCard(model: LiveOrdersWorkspaceViewState) {
     statusLabel,
   } = model
   if (!data) return null
+  const { page = 1, pages = 1, total = orders.length } = data.workspace ?? {}
   return (
-    <section className="ops-card orders-card">
-      <div className="ops-card-heading">
+    <section className={`${OPS.card} orders-card`}>
+      <div className={OPS.cardHeading}>
         <div>
           <h2>{t('Danh sách đơn hàng', 'Order list')}</h2>
-          <span className="ops-muted">
-            {t(`${orders.length} đơn hàng`, `${orders.length} orders`)}
-          </span>
+          <span className={OPS.muted}>{t(`${total} đơn hàng`, `${total} orders`)}</span>
         </div>
       </div>
       <SearchToolbar
@@ -33,7 +34,7 @@ export function renderOpsCard(model: LiveOrdersWorkspaceViewState) {
         placeholder={t('Tìm mã đơn, khách hàng, SKU…', 'Search order, customer or SKU…')}
       >
         <select
-          className="ops-filter-select"
+          className={OPS.filterSelect}
           aria-label={t('Lọc kho', 'Filter warehouse')}
           value={warehouseFilter}
           onChange={(event) => setWarehouseFilter(event.target.value)}
@@ -46,7 +47,7 @@ export function renderOpsCard(model: LiveOrdersWorkspaceViewState) {
           ))}
         </select>
         <select
-          className="ops-filter-select"
+          className={OPS.filterSelect}
           aria-label={t('Lọc trạng thái đơn hàng', 'Filter order status')}
           value={statusFilter}
           onChange={(event) => setStatusFilter(event.target.value as OrderStatus | 'all')}
@@ -62,8 +63,8 @@ export function renderOpsCard(model: LiveOrdersWorkspaceViewState) {
         </select>
       </SearchToolbar>
       {orders.length ? (
-        <div className="ops-table-wrap">
-          <table className="ops-table">
+        <div className={OPS.tableWrap}>
+          <table className={OPS.table}>
             <thead>
               <tr>
                 <th>{t('Mã đơn', 'Order')}</th>
@@ -87,6 +88,27 @@ export function renderOpsCard(model: LiveOrdersWorkspaceViewState) {
             setStatusFilter('all')
           }}
         />
+      )}
+      {pages > 1 && (
+        <nav className={INV.pagination} aria-label={t('Phân trang đơn hàng', 'Order pagination')}>
+          <button
+            className="button button-secondary"
+            disabled={model.busy || model.loading || page === 1}
+            onClick={() => model.setPage(page - 1)}
+          >
+            {t('Trang trước', 'Previous')}
+          </button>
+          <span aria-live="polite">
+            {t('Trang', 'Page')} {page} / {pages}
+          </span>
+          <button
+            className="button button-secondary"
+            disabled={model.busy || model.loading || page >= pages}
+            onClick={() => model.setPage(page + 1)}
+          >
+            {t('Trang sau', 'Next')}
+          </button>
+        </nav>
       )}
     </section>
   )

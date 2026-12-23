@@ -1,10 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Layers3, Search, X } from 'lucide-react'
 import { useI18n } from '../../i18n'
+import type { AdminDistributionChannel } from '../../services/channelDistribution'
+import { RemovalWarning } from './RemovalWarning'
 import type { BulkAssignmentStrategy } from './channelDistributionTypes'
+import { CH } from './classes'
 
 export default function BulkAssignmentBar({
   selectedCount,
+  connections,
   categories,
   leads,
   busy,
@@ -12,6 +16,7 @@ export default function BulkAssignmentBar({
   onApply,
 }: {
   selectedCount: number
+  connections: AdminDistributionChannel[]
   categories: string[]
   leads: Array<{ id: string; name: string }>
   busy: boolean
@@ -29,6 +34,57 @@ export default function BulkAssignmentBar({
   const [strategy, setStrategy] = useState<BulkAssignmentStrategy>('replace')
   const [categoryQuery, setCategoryQuery] = useState('')
   const [leadQuery, setLeadQuery] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const emptyCategories = !selectedCategories.length
+  const emptyLeads = !selectedLeads.length
+  const needsConfirmation =
+    strategy === 'replace' &&
+    (emptyCategories ||
+      emptyLeads ||
+      connections.some((row) => row.leaderIds.some((id) => !selectedLeads.includes(id))))
+  const disabled = busy || (strategy === 'append' && emptyCategories && emptyLeads)
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const target = busy ? dialog : confirming ? cancel : closeButton
+    target.current?.focus()
+  }, [open, confirming, busy])
+
+  const close = () => {
+    if (busy) return
+    setOpen(false)
+    setConfirming(false)
+    setSelectedCategories([])
+    setSelectedLeads([])
+    setStrategy('replace')
+    setCategoryQuery('')
+    setLeadQuery('')
+    trigger.current?.focus()
+  }
+
+  const handleKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      close()
+    }
+    if (event.key !== 'Tab') return
+    const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')
+    const first = buttons[0]
+    const last = buttons[buttons.length - 1]
+    if (
+      busy ||
+      (event.shiftKey
+        ? event.target === first || event.target === event.currentTarget
+        : event.target === last)
+    ) {
+      event.preventDefault()
+      if (!busy) (event.shiftKey ? last : first)?.focus()
+    }
+  }
   const filteredCategories = useMemo(
     () =>
       categories.filter((value) =>
@@ -46,41 +102,60 @@ export default function BulkAssignmentBar({
   const toggle = (values: string[], value: string, checked: boolean) =>
     checked ? [...values, value] : values.filter((item) => item !== value)
   const submit = async () => {
+    if (disabled) return
+    if (needsConfirmation && !confirming) {
+      setConfirming(true)
+      return
+    }
     await onApply(selectedCategories, selectedLeads, strategy)
-    setOpen(false)
-    setSelectedCategories([])
-    setSelectedLeads([])
+    close()
   }
   if (!selectedCount) return null
   return (
     <>
       <div
-        className="channel-bulk-bar"
+        className={CH.bulkBar}
         role="region"
         aria-label={t('Thao tác hàng loạt', 'Bulk actions')}
       >
-        <span className="channel-bulk-count">
+        <span className={CH.bulkCount}>
           <Layers3 size={16} />
-          {t(`Đã chọn ${selectedCount} kênh`, `${selectedCount} channels selected`)}
+          {t(
+            `Đã chọn ${selectedCount} kênh`,
+            `${selectedCount} channel${selectedCount === 1 ? '' : 's'} selected`,
+          )}
         </span>
         <div>
-          <button type="button" className="channel-button-secondary" onClick={onClear}>
+          <button type="button" className={CH.btnSecondary} onClick={onClear}>
             {t('Bỏ chọn', 'Clear selection')}
           </button>
-          <button type="button" className="channel-button-primary" onClick={() => setOpen(true)}>
+          <button
+            ref={trigger}
+            type="button"
+            className={CH.btnPrimary}
+            disabled={busy}
+            onClick={() => setOpen(true)}
+          >
             {t('Gán hàng loạt', 'Bulk assign')}
           </button>
         </div>
       </div>
       {open && (
         <div
-          className="channel-bulk-backdrop"
+          className={CH.bulkBackdrop}
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !busy) setOpen(false)
+            if (event.target === event.currentTarget) {
+              event.preventDefault()
+              close()
+            }
           }}
         >
           <section
-            className="channel-bulk-dialog"
+            className={CH.bulkDialog}
+            ref={dialog}
+            tabIndex={-1}
+            onKeyDown={handleKey}
+            aria-busy={busy}
             role="dialog"
             aria-modal="true"
             aria-labelledby="channel-bulk-title"
@@ -91,24 +166,33 @@ export default function BulkAssignmentBar({
                 <p>
                   {t(
                     `Cập nhật ${selectedCount} kênh đã chọn.`,
-                    `Update ${selectedCount} selected channels.`,
+                    `Update ${selectedCount} selected channel${selectedCount === 1 ? '' : 's'}.`,
                   )}
                 </p>
               </div>
               <button
                 type="button"
+                className={CH.closeBtn}
                 aria-label={t('Đóng', 'Close')}
                 disabled={busy}
-                onClick={() => setOpen(false)}
+                ref={closeButton}
+                onClick={close}
               >
                 <X size={18} />
               </button>
             </header>
-            <div className="channel-bulk-content">
-              <fieldset>
+            {confirming && (
+              <RemovalWarning
+                connections={connections}
+                leaderIds={selectedLeads}
+                emptyCategories={emptyCategories}
+              />
+            )}
+            <div className={CH.bulkContent} hidden={confirming}>
+              <fieldset disabled={busy || confirming}>
                 <legend>{t('Danh mục sản phẩm', 'Product categories')}</legend>
                 {categories.length > 6 && (
-                  <label className="channel-drawer-search">
+                  <label className={CH.drawerSearch}>
                     <Search size={14} />
                     <input
                       value={categoryQuery}
@@ -118,7 +202,7 @@ export default function BulkAssignmentBar({
                     />
                   </label>
                 )}
-                <div className="channel-bulk-options">
+                <div className={CH.bulkOptions}>
                   {filteredCategories.map((category) => (
                     <label key={category}>
                       <input
@@ -138,10 +222,10 @@ export default function BulkAssignmentBar({
                   )}
                 </div>
               </fieldset>
-              <fieldset>
+              <fieldset disabled={busy || confirming}>
                 <legend>{t('Lead phụ trách', 'Assigned Leads')}</legend>
                 {leads.length > 4 && (
-                  <label className="channel-drawer-search">
+                  <label className={CH.drawerSearch}>
                     <Search size={14} />
                     <input
                       value={leadQuery}
@@ -151,7 +235,7 @@ export default function BulkAssignmentBar({
                     />
                   </label>
                 )}
-                <div className="channel-bulk-options">
+                <div className={CH.bulkOptions}>
                   {filteredLeads.map((lead) => (
                     <label key={lead.id}>
                       <input
@@ -171,7 +255,7 @@ export default function BulkAssignmentBar({
                   )}
                 </div>
               </fieldset>
-              <fieldset className="channel-bulk-strategy">
+              <fieldset disabled={busy || confirming} className={CH.bulkStrategy}>
                 <legend>{t('Cách áp dụng', 'Assignment strategy')}</legend>
                 <label>
                   <input
@@ -196,19 +280,24 @@ export default function BulkAssignmentBar({
             <footer>
               <button
                 type="button"
-                className="channel-button-secondary"
+                className={CH.btnSecondary}
                 disabled={busy}
-                onClick={() => setOpen(false)}
+                ref={cancel}
+                onClick={close}
               >
                 {t('Hủy', 'Cancel')}
               </button>
               <button
                 type="button"
-                className="channel-button-primary"
-                disabled={busy || !selectedCount}
+                className={CH.btnPrimary}
+                disabled={disabled}
                 onClick={() => void submit()}
               >
-                {busy ? t('Đang cập nhật…', 'Updating…') : t('Cập nhật kênh', 'Update channels')}
+                {busy
+                  ? t('Đang cập nhật…', 'Updating…')
+                  : confirming
+                    ? t('Xác nhận gỡ', 'Confirm removal')
+                    : t('Cập nhật kênh', 'Update channels')}
               </button>
             </footer>
           </section>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Check, ChevronDown, Search } from 'lucide-react'
 import { useI18n } from '../../i18n'
+import { CH } from './classes'
 
 export interface ChannelFilterOption {
   value: string
@@ -82,23 +83,23 @@ export default function ChannelFilterDropdown({
   }
 
   return (
-    <div className="channel-filter-dropdown" ref={rootRef}>
+    <div className={CH.dropdown} ref={rootRef}>
       <button
         ref={triggerRef}
         type="button"
-        className="channel-filter-trigger"
+        className={CH.dropdownTrigger}
         aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
       >
-        <span className="channel-filter-trigger-label">{selected?.label}</span>
+        <span className={CH.dropdownLabel}>{selected?.label}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </button>
       {open && (
-        <div className="channel-filter-menu" ref={menuRef}>
+        <div className={CH.dropdownMenu} ref={menuRef}>
           {searchable && options.length > 6 && (
-            <label className="channel-filter-menu-search">
+            <label className={CH.dropdownSearch}>
               <Search size={14} aria-hidden="true" />
               <input
                 type="search"
@@ -110,7 +111,7 @@ export default function ChannelFilterDropdown({
             </label>
           )}
           <div
-            className="channel-filter-menu-options"
+            className={CH.dropdownOptions}
             role="listbox"
             aria-label={label}
             onKeyDown={handleOptionKeyDown}
@@ -121,6 +122,7 @@ export default function ChannelFilterDropdown({
                 <button
                   type="button"
                   role="option"
+                  className={CH.dropdownOption}
                   aria-selected={isSelected}
                   aria-label={
                     option.count === undefined
@@ -136,7 +138,7 @@ export default function ChannelFilterDropdown({
                 >
                   <span>{option.label}</span>
                   {option.count !== undefined && (
-                    <small className="channel-filter-option-count">{option.count}</small>
+                    <small className={CH.dropdownCount}>{option.count}</small>
                   )}
                   {isSelected && <Check size={15} aria-hidden="true" />}
                 </button>

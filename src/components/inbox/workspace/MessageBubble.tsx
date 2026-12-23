@@ -4,22 +4,23 @@ import { formatTime } from '../../../lib/inbox'
 import { Avatar } from '../../shared'
 import { useI18n } from '../../../i18n'
 import { AttachmentPreview } from './AttachmentPreview'
+import { INBOX_MSG } from '../../inboxWorkspaceClasses'
 
 export function MessageBubble({ message, customer }: { message: Message; customer: Customer }) {
   const { locale, t } = useI18n()
   return (
-    <article className={`message-row message-${message.type}`}>
+    <article className={INBOX_MSG.row(message.type)}>
       {message.type === 'incoming' && <Avatar customer={customer} size="small" />}
-      <div className="message-content">
+      <div className={INBOX_MSG.content(message.type)}>
         {message.type === 'note' && (
-          <span className="note-label">
+          <span className={INBOX_MSG.noteLabel}>
             <LockKeyhole size={11} /> {t('Ghi chú nội bộ', 'Internal note')} ·{' '}
             {message.authorName || 'Linh Nguyễn'}
           </span>
         )}
-        {message.type === 'incoming' && <span className="message-author">{customer.name}</span>}
+        {message.type === 'incoming' && <span className={INBOX_MSG.author}>{customer.name}</span>}
         {message.type === 'outgoing' && message.origin === 'ai' && (
-          <span className="message-author ai-message-label">
+          <span className={INBOX_MSG.aiAuthor}>
             <Sparkles size={12} />
             {t('Trợ lý AI đã gửi', 'AI assistant sent')} · {formatTime(message.sentAt, locale)} -{' '}
             {new Date(message.sentAt).toLocaleDateString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
@@ -28,13 +29,13 @@ export function MessageBubble({ message, customer }: { message: Message; custome
             })}
           </span>
         )}
-        <div className="message-bubble">
+        <div className={INBOX_MSG.bubble(message.type)}>
           {message.text && <p>{message.text}</p>}
           {message.attachments?.map((a) => (
             <AttachmentPreview key={a.id} attachment={a} />
           ))}
         </div>
-        <span className="message-time">
+        <span className={INBOX_MSG.time(message.type)}>
           <time dateTime={message.sentAt}>{formatTime(message.sentAt, locale)}</time>
           {message.type === 'outgoing' && (
             <span
@@ -66,7 +67,7 @@ export function MessageBubble({ message, customer }: { message: Message; custome
               ) : message.deliveryStatus === 'failed' ? (
                 <AlertCircle size={13} className="text-red-600" />
               ) : message.delivery === 'read' ? (
-                <CheckCheck size={13} className="read-receipt" />
+                <CheckCheck size={13} className={INBOX_MSG.readReceipt} />
               ) : message.delivery === 'delivered' ? (
                 <CheckCheck size={13} />
               ) : (
@@ -76,7 +77,7 @@ export function MessageBubble({ message, customer }: { message: Message; custome
           )}
         </span>
       </div>
-      {message.type === 'outgoing' && <span className="message-agent-avatar">LN</span>}
+      {message.type === 'outgoing' && <span className={INBOX_MSG.agentAvatar}>LN</span>}
     </article>
   )
 }

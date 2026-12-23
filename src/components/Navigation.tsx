@@ -26,6 +26,7 @@ import { useI18n } from '../i18n'
 import { canAccessModule, getDefaultRoute, useAppAccess } from '../lib/access'
 import { inventoryService } from '../services/inventory'
 import { InventorySidebarSubmenu } from './navigation/InventorySidebarSubmenu'
+import { NAV } from './navigationClasses'
 
 export { ChannelBar } from './navigation/ChannelBar'
 export { InboxSidebar } from './navigation/InboxSidebar'
@@ -63,7 +64,7 @@ export function MainSidebar({
   topbarNavigation?: boolean
 }) {
   const { t, label } = useI18n()
-  const [warrantyBadge, setWarrantyBadge] = useState(0)
+  const [warrantyBadge, setWarrantyBadge] = useState<number | null>(0)
   useEffect(() => {
     if (mode !== 'live') return
     let mounted = true
@@ -73,7 +74,7 @@ export function MainSidebar({
         if (mounted) setWarrantyBadge(result.summary.badgeCount)
       })
       .catch(() => {
-        if (mounted) setWarrantyBadge(0)
+        if (mounted) setWarrantyBadge(null)
       })
     return () => {
       mounted = false
@@ -116,7 +117,7 @@ export function MainSidebar({
   const visibleAdminLinks = ADMIN_NAV_LINKS.filter(({ path }) => TASK_SCOPE_ADMIN_LINKS.has(path))
   return (
     <nav
-      className={`main-sidebar ${isExpanded ? 'main-sidebar-expanded' : ''}`}
+      className={NAV.sidebar(isExpanded)}
       data-pinned={pinned}
       aria-label={t('Điều hướng chính', 'Main navigation')}
       onMouseEnter={() => {
@@ -126,6 +127,13 @@ export function MainSidebar({
       }}
       onMouseLeave={scheduleCollapse}
       onFocusCapture={(event) => {
+        // Returning from a popover should not cancel a pending mouse-leave collapse.
+        if (
+          event.relatedTarget instanceof Element &&
+          event.relatedTarget.closest('[role="dialog"]')?.id ===
+            event.target.getAttribute('aria-controls')
+        )
+          return
         if (
           window.innerWidth <= 640 ||
           !(event.target instanceof HTMLElement) ||
@@ -145,22 +153,22 @@ export function MainSidebar({
         setExpanded(false)
       }}
     >
-      <div className="main-sidebar-top">
+      <div className={NAV.top(isExpanded)}>
         <Link
           to={adminMode ? '/admin' : getDefaultRoute(access)}
-          className="brand-mark"
+          className={NAV.brandMark(isExpanded)}
           aria-label="Ommi-X"
           title="Ommi-X"
         >
           <span className="ommi-logo-frame" aria-hidden="true">
             <img src="/ommi-x-mark.png" alt="" />
           </span>
-          <span>Ommi-X</span>
+          <span className={NAV.brandText(isExpanded)}>Ommi-X</span>
         </Link>
         {isExpanded && (
           <button
             type="button"
-            className="sidebar-pin"
+            className={NAV.pinButton}
             aria-pressed={pinned}
             aria-label={t('Ghim menu', 'Pin sidebar')}
             title={pinned ? t('Bỏ ghim menu', 'Unpin sidebar') : t('Ghim menu', 'Pin sidebar')}
@@ -170,7 +178,7 @@ export function MainSidebar({
           </button>
         )}
       </div>
-      <div className="module-navigation">
+      <div className={NAV.moduleNav(isExpanded)}>
         {adminMode
           ? visibleAdminLinks.map(({ path, label: names, icon: Icon }) => (
               <NavLink
@@ -179,7 +187,7 @@ export function MainSidebar({
                 end
                 aria-label={t(names[0], names[1])}
                 title={t(names[0], names[1])}
-                className={({ isActive }) => `module-link ${isActive ? 'active' : ''}`}
+                className={({ isActive }) => NAV.moduleLink(isExpanded, isActive)}
               >
                 <Icon size={18} />
                 <span>{t(names[0], names[1])}</span>
@@ -199,7 +207,7 @@ export function MainSidebar({
                     }}
                     icon={Icon}
                     permissions={access.permissions}
-                    warrantyBadge={warrantyBadge}
+                    warrantyBadge={mode === 'live' ? warrantyBadge : 0}
                   />
                 )
               }
@@ -211,14 +219,14 @@ export function MainSidebar({
                     : activeModule === name || pathname === path
               const moduleLabel = label(name)
               return (
-                <div key={name} className="module-link-wrapper">
+                <div key={name} className={NAV.moduleLinkWrapper}>
                   <NavLink
                     to={path}
                     end={name !== 'Admin'}
                     aria-label={moduleLabel}
                     title={moduleLabel}
                     aria-current={active ? 'page' : undefined}
-                    className={`module-link ${active ? 'active' : ''}`}
+                    className={NAV.moduleLink(isExpanded, active)}
                     onClick={(event) => {
                       if (name === 'Inbox' && pathname === path) {
                         event.preventDefault()
@@ -233,9 +241,9 @@ export function MainSidebar({
               )
             })}
       </div>
-      <div className="nav-bottom">
+      <div className={NAV.navBottom(isExpanded)}>
         <button
-          className="module-link nav-action"
+          className={`${NAV.moduleLink(isExpanded, false, false)} font-[inherit]`}
           aria-label={t('Trợ giúp và phím tắt', 'Help and shortcuts')}
           title={t('Trợ giúp', 'Help')}
           onClick={onHelp}
@@ -245,7 +253,7 @@ export function MainSidebar({
         </button>
         {canAccessModule('Admin', access) && (
           <button
-            className="module-link nav-action"
+            className={`${NAV.moduleLink(isExpanded, false, false)} font-[inherit]`}
             aria-label={label('Settings')}
             title={label('Settings')}
             onClick={() => onModule('Settings')}

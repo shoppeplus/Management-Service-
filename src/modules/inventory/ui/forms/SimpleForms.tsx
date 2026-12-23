@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Modal } from '../../../../components/shared'
 import { useI18n } from '../../../../i18n'
 import type { InventorySnapshot, StockCount } from '../../types'
+import { INV } from '../../../../components/inventoryShellClasses'
 
 export type RunCommand = (
   action: string,
@@ -15,6 +16,7 @@ export interface Field {
   name: string
   label: string
   type?: 'text' | 'number' | 'email' | 'checkbox' | 'textarea' | 'select'
+  control?: React.ReactNode
   options?: { value: string; label: string }[]
   required?: boolean
   min?: number
@@ -79,63 +81,68 @@ export function SimpleCommandForm({
         if (!busy) onClose()
       }}
     >
-      <form className="inv-form modal-body" onSubmit={(event) => void submit(event)}>
+      <form className={INV.form} onSubmit={(event) => void submit(event)}>
         <fieldset disabled={busy}>
-          {fields.map((field) => (
-            <label key={field.name} className={field.type === 'checkbox' ? 'inv-checkbox' : ''}>
-              <span>
-                {field.label}
-                {field.required ? ' *' : ''}
-              </span>
-              {field.type === 'select' ? (
-                <select
-                  key={`${field.name}-${field.options?.map((option) => option.value).join(',')}`}
-                  name={field.name}
-                  required={field.required}
-                  defaultValue={typeof field.initial === 'boolean' ? '' : (field.initial ?? '')}
-                  onChange={(event) => field.onChange?.(event.target.value)}
-                >
-                  <option value="">{t('Chọn…', 'Select…')}</option>
-                  {field.options?.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              ) : field.type === 'textarea' ? (
-                <textarea
-                  name={field.name}
-                  required={field.required}
-                  maxLength={field.maxLength ?? 2000}
-                  rows={3}
-                  defaultValue={typeof field.initial === 'string' ? field.initial : ''}
-                />
-              ) : (
-                <input
-                  name={field.name}
-                  type={field.type ?? 'text'}
-                  required={field.required}
-                  min={field.min}
-                  max={field.max}
-                  step={field.type === 'number' ? 1 : undefined}
-                  maxLength={field.type === 'number' ? undefined : (field.maxLength ?? 500)}
-                  defaultValue={
-                    field.type === 'checkbox'
-                      ? undefined
-                      : (field.initial as string | number | undefined)
-                  }
-                  defaultChecked={field.type === 'checkbox' ? Boolean(field.initial) : undefined}
-                />
-              )}
-            </label>
-          ))}
+          {fields.map(
+            (field) =>
+              field.control ?? (
+                <label key={field.name} className={field.type === 'checkbox' ? INV.checkbox : ''}>
+                  <span>
+                    {field.label}
+                    {field.required ? ' *' : ''}
+                  </span>
+                  {field.type === 'select' ? (
+                    <select
+                      key={`${field.name}-${field.options?.map((option) => option.value).join(',')}`}
+                      name={field.name}
+                      required={field.required}
+                      defaultValue={typeof field.initial === 'boolean' ? '' : (field.initial ?? '')}
+                      onChange={(event) => field.onChange?.(event.target.value)}
+                    >
+                      <option value="">{t('Chọn…', 'Select…')}</option>
+                      {field.options?.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : field.type === 'textarea' ? (
+                    <textarea
+                      name={field.name}
+                      required={field.required}
+                      maxLength={field.maxLength ?? 2000}
+                      rows={3}
+                      defaultValue={typeof field.initial === 'string' ? field.initial : ''}
+                    />
+                  ) : (
+                    <input
+                      name={field.name}
+                      type={field.type ?? 'text'}
+                      required={field.required}
+                      min={field.min}
+                      max={field.max}
+                      step={field.type === 'number' ? 1 : undefined}
+                      maxLength={field.type === 'number' ? undefined : (field.maxLength ?? 500)}
+                      defaultValue={
+                        field.type === 'checkbox'
+                          ? undefined
+                          : (field.initial as string | number | undefined)
+                      }
+                      defaultChecked={
+                        field.type === 'checkbox' ? Boolean(field.initial) : undefined
+                      }
+                    />
+                  )}
+                </label>
+              ),
+          )}
         </fieldset>
         {error && (
-          <p className="inv-error" role="alert">
+          <p className={INV.formError} role="alert">
             {error}
           </p>
         )}
-        <div className="inv-actions">
+        <div className={INV.formActions}>
           <button
             type="button"
             className="button button-secondary"

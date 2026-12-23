@@ -5,6 +5,7 @@ import { operationLabel } from '../../../../lib/operationLabels'
 import { StatusBadge } from '../../../../components/OperationsUI'
 import { canAccessModule } from '../../../../lib/access'
 import { NoData, Panel } from '../DashboardCharts'
+import { DB, DB_PAYMENT_TONES } from '../classes'
 import type { DashboardPageViewState } from './useDashboardPageModel'
 
 export function renderDashboardOrders(model: DashboardPageViewState) {
@@ -18,14 +19,14 @@ export function renderDashboardOrders(model: DashboardPageViewState) {
       )}
       className="dashboard-orders"
       action={
-        <Link className="dashboard-text-link" to="/orders">
+        <Link className={DB.textLink} to="/orders">
           {t('Tất cả đơn', 'All orders')}
           <ArrowRight size={14} />
         </Link>
       }
     >
       {overview.orders.length ? (
-        <div className="dashboard-table-scroll">
+        <div className={DB.tableScroll}>
           <table>
             <caption className="visually-hidden">
               {t('Đơn hàng gần đây trong kỳ', 'Recent orders in this period')}
@@ -44,7 +45,7 @@ export function renderDashboardOrders(model: DashboardPageViewState) {
                 <tr key={order.id}>
                   <td>
                     <Link
-                      className="dashboard-order-number"
+                      className={DB.orderNumber}
                       to={`/orders?id=${encodeURIComponent(order.id)}`}
                     >
                       {order.number}
@@ -52,29 +53,31 @@ export function renderDashboardOrders(model: DashboardPageViewState) {
                     </Link>
                     {canAccessModule('CRM', access) ? (
                       <Link
-                        className="dashboard-order-customer"
+                        className={DB.orderCustomer}
                         to={`/customers?id=${encodeURIComponent(order.customerId)}`}
                       >
                         {customers.get(order.customerId)?.name || order.recipientName}
                       </Link>
                     ) : (
-                      <span className="dashboard-order-customer">
+                      <span className={DB.orderCustomer}>
                         {customers.get(order.customerId)?.name || order.recipientName}
                       </span>
                     )}
                   </td>
-                  <td className="dashboard-nowrap">
+                  <td className="whitespace-nowrap">
                     <time dateTime={order.createdAt}>{dateTime(order.createdAt, locale)}</time>
                   </td>
                   <td>
                     <StatusBadge value={order.status} />
                   </td>
                   <td>
-                    <span className={`dashboard-payment is-${order.paymentStatus}`}>
+                    <span
+                      className={`text-[11px] whitespace-nowrap ${DB_PAYMENT_TONES[order.paymentStatus] ?? 'text-[#716b80]'}`}
+                    >
                       {operationLabel(order.paymentStatus, locale)}
                     </span>
                   </td>
-                  <td className="dashboard-order-total">{money(order.total, locale)}</td>
+                  <td className={DB.orderTotal}>{money(order.total, locale)}</td>
                 </tr>
               ))}
             </tbody>

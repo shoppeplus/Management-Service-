@@ -3,6 +3,7 @@ import { Modal } from '../../../components/shared'
 import { useI18n } from '../../../i18n'
 import type { Category, CategoryBranch } from '../types'
 import { productsService } from '../service'
+import { PC } from './classes'
 export function CategoryEditor({
   category,
   categories,
@@ -18,13 +19,13 @@ export function CategoryEditor({
   return (
     <Modal
       title={category ? t('Sửa danh mục', 'Edit category') : t('Thêm danh mục', 'New category')}
-      className="pc-category-modal"
+      className={PC.categoryModal}
       onClose={() => {
         if (!busy) close()
       }}
     >
       <form
-        className="pc-form"
+        className={PC.formBase}
         onSubmit={async (e) => {
           e.preventDefault()
           if (busy) return
@@ -73,7 +74,7 @@ export function CategoryEditor({
                 ))}
             </select>
           </label>
-          <label className="pc-check">
+          <label className={PC.checkLabel}>
             <input type="checkbox" name="active" defaultChecked={category?.active ?? true} />
             {t('Đang hiển thị', 'Visible')}
           </label>
@@ -83,7 +84,7 @@ export function CategoryEditor({
           <button type="button" onClick={close} disabled={busy}>
             {t('Hủy', 'Cancel')}
           </button>
-          <button className="pc-primary" disabled={busy}>
+          <button className={`pc-btn-p min-w-[124px] ${PC.primary}`} disabled={busy}>
             {error ? t('Thử lại', 'Retry') : t('Lưu danh mục', 'Save category')}
           </button>
         </footer>

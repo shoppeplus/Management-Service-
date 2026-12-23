@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import { Check, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { ProfileData, Translate } from './profile-types'
 import { permissionDomains, permissionLabel, roleLabel } from './profile-display'
+import { PROF } from './profileClasses'
 
 export function ProfileAccessTab({
   data,
@@ -41,29 +42,29 @@ export function ProfileAccessTab({
   )
 
   return (
-    <div className="employee-profile-access">
-      <section className="employee-profile-card">
-        <div className="employee-profile-section-heading">
+    <div className={PROF.content}>
+      <section className={PROF.card}>
+        <div className={PROF.sectionHeading}>
           <div>
-            <span className="employee-profile-section-icon">
+            <span className={PROF.sectionIcon}>
               <ShieldCheck size={16} />
             </span>
             <h2>{t('Vai trò & trạng thái', 'Role & account status')}</h2>
           </div>
         </div>
-        <div className="employee-profile-role-current">
+        <div className={PROF.roleCurrent}>
           <div>
             <span>{t('Vai trò hiện tại', 'Current role')}</span>
             <strong>{roleLabel(data.user.role, t)}</strong>
           </div>
           <span
-            className={`employee-profile-badge ${data.user.active ? 'is-active' : 'is-inactive'}`}
+            className={`${PROF.badge} ${data.user.active ? PROF.badgeActive : PROF.badgeInactive}`}
           >
             {data.user.active ? t('Đang hoạt động', 'Active') : t('Đã khóa', 'Locked')}
           </span>
         </div>
         {canManageTarget && (
-          <div className="employee-profile-role-editor">
+          <div className={PROF.roleEditor}>
             <label>
               <span>{t('Thay đổi vai trò', 'Change role')}</span>
               <select
@@ -83,7 +84,7 @@ export function ProfileAccessTab({
             </label>
             <button
               type="button"
-              className="employee-profile-button is-primary"
+              className={PROF.btnPrimary}
               disabled={Boolean(busyAction) || selectedRole === data.user.role}
               onClick={onSaveRole}
             >
@@ -94,7 +95,7 @@ export function ProfileAccessTab({
               )}
               {t('Lưu vai trò', 'Save role')}
             </button>
-            <p className="employee-profile-hint">
+            <p className={`col-span-full ${PROF.hint}`}>
               {t(
                 'Đổi vai trò sẽ khôi phục quyền mặc định của vai trò và thu hồi các phiên đăng nhập hiện tại.',
                 'Changing the role restores its default permissions and revokes current sessions.',
@@ -104,29 +105,29 @@ export function ProfileAccessTab({
         )}
       </section>
 
-      <section className="employee-profile-card">
-        <div className="employee-profile-section-heading">
+      <section className={PROF.card}>
+        <div className={PROF.sectionHeading}>
           <div>
-            <span className="employee-profile-section-icon">
+            <span className={PROF.sectionIcon}>
               <KeyRound size={16} />
             </span>
             <h2>{t('Quyền truy cập', 'Access permissions')}</h2>
           </div>
-          <span className="employee-profile-count">
+          <span className={PROF.count}>
             {(data.user.permissions ?? []).length} {t('quyền', 'permissions')}
           </span>
         </div>
-        <p className="employee-profile-hint">
+        <p className={PROF.hint}>
           {t(
             'Danh sách phản ánh quyền hiệu lực hiện tại. Quyền tùy chỉnh được kiểm tra và áp dụng tại máy chủ.',
             'This list shows effective permissions. Custom permissions are enforced by the server.',
           )}
         </p>
         {canManageTarget && (
-          <div className="employee-profile-permission-toolbar">
+          <div className={PROF.permToolbar}>
             <button
               type="button"
-              className="employee-profile-text-button"
+              className={PROF.textBtn}
               onClick={() =>
                 setSelectedPermissions(data.permissionCatalog.defaults[data.user.role] ?? [])
               }
@@ -135,7 +136,7 @@ export function ProfileAccessTab({
             </button>
             <button
               type="button"
-              className="employee-profile-button is-primary"
+              className={PROF.btnPrimary}
               disabled={Boolean(busyAction) || selectedRole !== data.user.role}
               onClick={onSavePermissions}
             >
@@ -148,7 +149,7 @@ export function ProfileAccessTab({
             </button>
           </div>
         )}
-        <div className="employee-profile-permission-groups">
+        <div className={PROF.permGroups}>
           {Object.entries(permissionGroups).map(([domain, permissions]) => {
             const [vi, en] = permissionDomains[domain] ?? [domain, domain]
             return (
@@ -159,7 +160,7 @@ export function ProfileAccessTab({
                 }
               >
                 <legend>{t(vi, en)}</legend>
-                <div className="employee-profile-permission-list">
+                <div className={PROF.permList}>
                   {permissions.map((permission) => (
                     <label key={permission}>
                       <input
@@ -182,12 +183,12 @@ export function ProfileAccessTab({
           })}
         </div>
         {canManageTarget && (
-          <details className="employee-profile-password">
+          <details className={PROF.password}>
             <summary>
               <KeyRound size={15} />
               {t('Đặt lại mật khẩu', 'Reset password')}
             </summary>
-            <form className="employee-profile-form" onSubmit={onSavePassword}>
+            <form className={PROF.passwordForm} onSubmit={onSavePassword}>
               <label>
                 <span>
                   {t('Mật khẩu mới (tối thiểu 10 ký tự)', 'New password (at least 10 characters)')}
@@ -201,10 +202,7 @@ export function ProfileAccessTab({
                   required
                 />
               </label>
-              <button
-                className="employee-profile-button is-secondary"
-                disabled={Boolean(busyAction)}
-              >
+              <button className={PROF.btnSecondary} disabled={Boolean(busyAction)}>
                 {busyAction === 'password' ? (
                   <RefreshCw size={15} className="spin" />
                 ) : (
@@ -216,7 +214,7 @@ export function ProfileAccessTab({
           </details>
         )}
         {!canManageTarget && (
-          <p className="employee-profile-readonly">
+          <p className={PROF.readonly}>
             {t(
               'Quyền chỉ xem. Tài khoản hiện tại không được phép chỉnh sửa thông tin quản trị của nhân viên này.',
               'Read-only. The current account cannot change this employee’s administrative settings.',

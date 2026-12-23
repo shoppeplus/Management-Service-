@@ -1,4 +1,6 @@
 import { lazy } from 'react'
+import { STANDALONE_DEMO } from '../../lib/featureFlags'
+import { LiveOnlyNotice } from '../../components/LiveOnlyNotice'
 import type { ModuleManifest } from '../../types/moduleManifest'
 
 const EmployeeOverviewPage = lazy(() => import('./ui/EmployeeOverviewPage'))
@@ -13,19 +15,23 @@ export const manifest: ModuleManifest = {
       path: '/admin/employees',
       layout: 'operations',
       moduleAccess: 'Admin',
-      element: <AdminEmployeeOverviewPage />,
+      element: STANDALONE_DEMO ? (
+        <LiveOnlyNotice area="employees" />
+      ) : (
+        <AdminEmployeeOverviewPage />
+      ),
     },
     {
       path: '/admin/employees/:employeeId',
       layout: 'operations',
       moduleAccess: 'Admin',
-      element: <EmployeeProfilePage />,
+      element: STANDALONE_DEMO ? <LiveOnlyNotice area="employees" /> : <EmployeeProfilePage />,
     },
     {
       path: '/employee-overview',
       layout: 'operations',
       moduleAccess: 'Team & Jobs',
-      element: <EmployeeOverviewPage />,
+      element: STANDALONE_DEMO ? <LiveOnlyNotice area="employees" /> : <EmployeeOverviewPage />,
     },
   ],
 }

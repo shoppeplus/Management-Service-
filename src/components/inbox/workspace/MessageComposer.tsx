@@ -5,6 +5,7 @@ import { ChannelIcon } from '../../shared'
 import { useMessageComposerModel } from './useMessageComposerModel'
 import { renderComposerInputArea } from './renderComposerInputArea'
 import { renderComposerActions } from './renderComposerActions'
+import { INBOX_COMPOSER } from '../../inboxWorkspaceClasses'
 
 export function MessageComposer({
   conversation,
@@ -51,24 +52,25 @@ export function MessageComposer({
     onAssistantSuggestionUsed,
   })
   const { t, label, type, setType, canEdit, canCompose, attachments, setAttachments } = model
+  const isNote = type === 'note'
   return (
-    <div className={`composer ${type === 'note' ? 'composer-note' : ''}`}>
+    <div className={INBOX_COMPOSER.root(isNote)}>
       {canCompose && (
-        <div className="composer-tabs">
+        <div className={INBOX_COMPOSER.tabs}>
           {canMessage && (
             <button
-              className={type === 'outgoing' ? 'active' : ''}
+              className={INBOX_COMPOSER.tab(type === 'outgoing', isNote)}
               onClick={() => setType('outgoing')}
             >
               <Send size={13} /> {t('Trả lời', 'Reply')}
             </button>
           )}
           {canManage && (
-            <button className={type === 'note' ? 'active' : ''} onClick={() => setType('note')}>
+            <button className={INBOX_COMPOSER.tab(isNote, isNote)} onClick={() => setType('note')}>
               <StickyNote size={13} /> {t('Ghi chú', 'Note')}
             </button>
           )}
-          <span className="composer-channel">
+          <span className={INBOX_COMPOSER.channel}>
             {type === 'note' ? (
               <>
                 <LockKeyhole size={11} />{' '}
@@ -85,7 +87,7 @@ export function MessageComposer({
       )}
       {canCompose && renderComposerInputArea(model)}
       {canCompose && attachments.length > 0 && (
-        <div className="pending-attachments">
+        <div className={INBOX_COMPOSER.pendingAttachments}>
           {attachments.map((a) => (
             <span key={a.id}>
               <Paperclip size={12} />

@@ -7,6 +7,7 @@ import { money } from '../lib/operationDomain'
 import type { RunCommand } from '../types/inventory'
 
 import type { InventorySnapshot } from '../types/inventory'
+import { SALES } from './inboxSalesClasses'
 
 type LineInput = {
   key: number
@@ -137,17 +138,17 @@ export function SalesOrderCreateForm({
       }}
     >
       <form
-        className={`inv-form modal-body ${formClassName}`}
+        className={`modal-body ${SALES.orderForm} ${formClassName}`}
         onSubmit={(event) => void submit(event)}
       >
-        <p className="inv-note">
+        <p className="m-0 text-xs leading-[1.6] text-[#777d91]">
           {t(
             'Sản phẩm và giá bán lấy từ danh mục kho. Xác nhận đơn sẽ giữ tồn; chỉ xuất kho mới ghi giảm tồn.',
             'Products and selling prices come from inventory. Confirming reserves stock; fulfillment posts the stock issue.',
           )}
         </p>
         <fieldset disabled={busy}>
-          <div className="conversation-sales-order-meta">
+          <div className={SALES.orderMeta}>
             <label>
               <span>{t('Kho xuất', 'Source warehouse')} *</span>
               <select
@@ -183,15 +184,15 @@ export function SalesOrderCreateForm({
             </label>
           </div>
           {!pricedSkus.length && (
-            <p className="inv-note" role="status">
+            <p className="m-0 text-[11px] leading-[1.6] text-[#777d91]" role="status">
               {t(
                 'Chưa có sản phẩm đang kinh doanh với giá bán đã thiết lập trong kho.',
                 'No active inventory products with a selling price are available.',
               )}
             </p>
           )}
-          <section className="conversation-sales-order-lines">
-            <div className="conversation-sales-order-lines-heading">
+          <section className={SALES.orderLines}>
+            <div className={SALES.orderLinesHeading}>
               <div>
                 <h3>{t('Sản phẩm trong đơn', 'Order items')}</h3>
                 <p>{t('Chọn SKU và số lượng cần bán.', 'Choose products and quantities.')}</p>
@@ -217,9 +218,9 @@ export function SalesOrderCreateForm({
                 {t('Thêm dòng hàng', 'Add order line')}
               </button>
             </div>
-            <div className="conversation-sales-order-line-list">
+            <div className={SALES.orderLineList}>
               {lines.map((line, index) => (
-                <section className="inv-document-line" key={line.key}>
+                <section className={SALES.orderDocLine} key={line.key}>
                   <label>
                     <span>
                       {t('SKU dòng', 'Line SKU')} {index + 1} *
@@ -290,7 +291,7 @@ export function SalesOrderCreateForm({
                       }
                     />
                   </label>
-                  <p className="inv-note">
+                  <p className={SALES.orderDocNote}>
                     {line.skuId
                       ? t(
                           `Giá bán: ${money(data.skus.find((sku) => sku.id === line.skuId)?.price ?? 0, locale)} · Khả dụng: ${available(line.skuId, line.locationId)}`,
@@ -338,17 +339,20 @@ export function SalesOrderCreateForm({
               ))}
             </div>
           </section>
-          <label className="conversation-sales-order-note">
+          <label className={SALES.orderNote}>
             <span>{t('Ghi chú', 'Note')}</span>
             <textarea name="note" maxLength={2000} rows={2} defaultValue={initialNote} />
           </label>
         </fieldset>
         {error && (
-          <p role="alert" className="inv-error">
+          <p
+            role="alert"
+            className="m-0 flex items-start gap-[9px] rounded-lg border border-[#f3d1c9] bg-[#fff2ef] px-4 py-[13px] text-xs leading-[1.6] break-words text-[#9e382b]"
+          >
             {error}
           </p>
         )}
-        <div className="inv-form-actions">
+        <div className={SALES.orderActions}>
           <button
             type="button"
             className="button button-secondary"

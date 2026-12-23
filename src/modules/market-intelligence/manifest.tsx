@@ -10,6 +10,7 @@ export const manifest: ModuleManifest = {
     {
       path: '/market-intelligence',
       layout: 'operations',
+      moduleAccess: 'Market Intelligence',
       element: <MarketIntelligencePage />,
     },
   ],

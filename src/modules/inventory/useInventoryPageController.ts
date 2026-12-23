@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useI18n } from '../../i18n'
-import { InventoryApiError, inventoryService } from './service'
+import { getInventoryPage, stockLotsPath } from './InventoryWorkspaceRoutes'
+import { InventoryApiError, workspaceService, type WorkspaceData } from './service'
 import type {
-  InventorySnapshot,
   PurchaseOrder,
   StockRestockRequest,
   StockBalance,
@@ -26,12 +26,12 @@ export type InventoryPanel =
 
 export function useInventoryPageController() {
   const { t, locale } = useI18n()
-  const { pathname } = useLocation()
+  const { pathname, search: routeSearch } = useLocation()
   const navigate = useNavigate()
   const navigateRef = useRef(navigate)
   navigateRef.current = navigate
   const pathnameRef = useRef(pathname)
-  const [data, setData] = useState<InventorySnapshot | null>(null)
+  const [snapshot, setData] = useState<WorkspaceData | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -62,6 +62,44 @@ export function useInventoryPageController() {
   const [search, setSearch] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
+  const params = new URLSearchParams(routeSearch)
+  const page = getInventoryPage(pathname)
+  const tabName = params.get('tab') ?? ''
+  const view =
+    pathname.replace(/\/+$/, '') === stockLotsPath
+      ? 'lots'
+      : page === 'audit'
+        ? ['history', 'serials', 'reservations'].includes(tabName)
+          ? tabName
+          : 'counts'
+        : (page ?? 'overview')
+  const [term, setTerm] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(search), 250)
+    return () => clearTimeout(timer)
+  }, [search])
+  const filters = new URLSearchParams({ view })
+  if (view === 'overview' && warehouseFilter) filters.set('warehouse', warehouseFilter)
+  if (view === 'stock') {
+    if (warehouseFilter) filters.set('warehouse', warehouseFilter)
+    if (categoryFilter) filters.set('category', categoryFilter)
+    if (term) filters.set('search', term)
+  }
+  if (view === 'documents') {
+    if (from) filters.set('from', from)
+    if (to) filters.set('to', to)
+    if (warehouseFilter) filters.set('warehouse', warehouseFilter)
+    const order = params.get('order')
+    if (order) filters.set('order', order)
+  }
+  if (view === 'lots')
+    for (const name of ['sku', 'warehouse', 'location']) filters.set(name, params.get(name) ?? '')
+  const filterKey = filters.toString()
+  const [position, setPosition] = useState({ filterKey, page: 1 })
+  const setPage = (page: number) => setPosition({ filterKey, page })
+  const query = filterKey + '&page=' + (position.filterKey === filterKey ? position.page : 1)
+  const data = snapshot?.workspace && snapshot.workspace.view !== view ? null : snapshot
+  const fullSnapshot = useRef(false)
   const mutation = useRef(false)
   const requestGeneration = useRef(0)
   const operationGeneration = useRef(0)
@@ -72,6 +110,7 @@ export function useInventoryPageController() {
   }, [pathname])
 
   const clearWorkspace = useCallback(() => {
+    fullSnapshot.current = false
     setData(null)
     setForm(null)
     setEditRecord(null)
@@ -121,8 +160,9 @@ export function useInventoryPageController() {
     setError('')
     setConnectionFailed(false)
     try {
-      const next = await inventoryService.load()
+      const next = await workspaceService.load({ query })
       if (generation === requestGeneration.current) {
+        fullSnapshot.current = !next.workspace
         setData(next)
         hadSession.current = true
       }
@@ -141,10 +181,10 @@ export function useInventoryPageController() {
     } finally {
       if (generation === requestGeneration.current) setLoading(false)
     }
-  }, [authExpired, clearWorkspace, redirectToLogin])
+  }, [authExpired, clearWorkspace, redirectToLogin, query])
   useEffect(() => {
     const generationRef = requestGeneration
-    void refresh()
+    if (!fullSnapshot.current) void refresh()
     return () => {
       generationRef.current++
     }
@@ -159,7 +199,11 @@ export function useInventoryPageController() {
     setBusy(true)
     setError('')
     try {
-      const page = await inventoryService.load({ ledgerLimit: 200, beforeSequence: cursor })
+      const page = await workspaceService.load(
+        data.workspace
+          ? { query: 'view=history&beforeSequence=' + cursor, scope: data }
+          : { ledgerLimit: 200, beforeSequence: cursor },
+      )
       if (
         generation !== requestGeneration.current ||
         `${page.tenant.id}:${page.actor.userId}` !== scope
@@ -171,6 +215,7 @@ export function useInventoryPageController() {
         for (const entry of page.ledger) byId.set(entry.id, entry)
         return {
           ...current,
+          skus: [...new Map([...current.skus, ...page.skus].map((s) => [s.id, s])).values()],
           ledger: [...byId.values()].sort((left, right) => right.sequence - left.sequence),
           pagination: page.pagination,
         }
@@ -204,7 +249,9 @@ export function useInventoryPageController() {
     setError('')
     setNotice('')
     try {
-      const next = await inventoryService.command(action, input)
+      const next = await (data?.workspace
+        ? workspaceService.command(action, input, { query, scope: data })
+        : workspaceService.command(action, input))
       if (generation !== requestGeneration.current)
         throw new Error(
           t(
@@ -248,6 +295,7 @@ export function useInventoryPageController() {
     connectionFailed,
     tab,
     setTab,
+    setPage,
     panel,
     setPanel,
     form,

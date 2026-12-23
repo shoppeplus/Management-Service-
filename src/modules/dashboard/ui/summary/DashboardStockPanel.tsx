@@ -1,5 +1,6 @@
 import { CheckCheck, Package } from 'lucide-react'
 import { Panel } from '../DashboardCharts'
+import { DB } from '../classes'
 import type { DashboardPageViewState } from './useDashboardPageModel'
 export function DashboardStockPanel({ model }: { model: DashboardPageViewState }) {
   const { t, overview } = model
@@ -13,7 +14,7 @@ export function DashboardStockPanel({ model }: { model: DashboardPageViewState }
       className="dashboard-stock"
       action={
         <span
-          className={`dashboard-stock-count ${overview.workload.lowStockProducts.length ? 'has-items' : ''}`}
+          className={`${DB.stockCount} ${overview.workload.lowStockProducts.length ? DB.stockCountHasItems : ''}`}
         >
           <Package size={15} />
           {overview.workload.lowStockProducts.length} {t('sản phẩm', 'products')}
@@ -22,11 +23,11 @@ export function DashboardStockPanel({ model }: { model: DashboardPageViewState }
     >
       {overview.workload.lowStockProducts.length ? (
         <>
-          <div className="dashboard-stock-grid">
+          <div className={DB.stockGrid}>
             {overview.workload.lowStockProducts.slice(0, 6).map((product) => (
               <article key={product.id}>
                 <span
-                  className={`dashboard-stock-indicator ${product.stock === 0 ? 'is-empty' : ''}`}
+                  className={`${DB.stockIndicator} ${product.stock === 0 ? DB.stockIndicatorEmpty : ''}`}
                 >
                   <Package size={18} />
                 </span>
@@ -34,7 +35,9 @@ export function DashboardStockPanel({ model }: { model: DashboardPageViewState }
                   <strong>{product.name}</strong>
                   <small>{product.sku}</small>
                 </div>
-                <span className={`dashboard-stock-value ${product.stock === 0 ? 'is-empty' : ''}`}>
+                <span
+                  className={`${DB.stockValue} ${product.stock === 0 ? DB.stockValueEmpty : ''}`}
+                >
                   {product.stock === 0
                     ? t('Hết hàng', 'Out of stock')
                     : `${product.stock} ${product.unit || t('đơn vị', 'units')}`}
@@ -43,7 +46,7 @@ export function DashboardStockPanel({ model }: { model: DashboardPageViewState }
             ))}
           </div>
           {overview.workload.lowStockProducts.length > 6 && (
-            <p className="dashboard-panel-note">
+            <p className={DB.panelNote}>
               {t(
                 `Và ${overview.workload.lowStockProducts.length - 6} sản phẩm khác cần kiểm tra tồn kho.`,
                 `And ${overview.workload.lowStockProducts.length - 6} more products need a stock check.`,
@@ -52,7 +55,7 @@ export function DashboardStockPanel({ model }: { model: DashboardPageViewState }
           )}
         </>
       ) : (
-        <div className="dashboard-stock-clear">
+        <div className={DB.stockClear}>
           <CheckCheck size={19} />
           <span>
             {t(

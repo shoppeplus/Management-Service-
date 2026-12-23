@@ -1,4 +1,7 @@
-import { Download, MoreHorizontal, Plus, RefreshCw, RotateCcw } from 'lucide-react'
+import { exportLedger } from './ledgerExport'
+import { JournalList } from './JournalList'
+import { JournalEntryForm } from './JournalEntryForm'
+import { Download, MoreHorizontal, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useI18n } from '../../i18n'
@@ -12,34 +15,8 @@ import type {
 } from './accountingService'
 
 export type AccountingLedgerTab = 'trial' | 'journals' | 'accounts'
-type JournalLineInput = { accountCode: string; debit: string; credit: string; description: string }
-
-const today = () => {
-  const date = new Date()
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
-const monthStart = () => `${today().slice(0, 7)}-01`
-const emptyLine = (): JournalLineInput => ({
-  accountCode: '',
-  debit: '',
-  credit: '',
-  description: '',
-})
-const money = (value: number, locale: string) =>
-  new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
-    maximumFractionDigits: 0,
-  }).format(value)
-const csvValue = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`
-const exportCsv = (filename: string, rows: unknown[][]) => {
-  const content = `\uFEFF${rows.map((row) => row.map(csvValue).join(',')).join('\r\n')}`
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
+import { type JournalLineInput, today, monthStart, emptyLine, money } from './ledgerFields'
+import { RPT } from './classes'
 export default function AccountingLedger({
   initialTab = 'trial',
   showViewSelect = true,
@@ -134,89 +111,19 @@ export default function AccountingLedger({
     }
   }
 
-  const exportCurrent = async () => {
-    if (tab === 'trial' && trial) {
-      exportCsv('bang-can-doi-thu.csv', [
-        [
-          'Mã tài khoản',
-          'Tên tài khoản',
-          'Loại',
-          'Số dư đầu kỳ',
-          'Phát sinh Nợ',
-          'Phát sinh Có',
-          'Dư Nợ cuối kỳ',
-          'Dư Có cuối kỳ',
-        ],
-        ...trial.accounts.map((row) => [
-          row.code,
-          row.name,
-          row.category,
-          row.openingBalance,
-          row.periodDebit,
-          row.periodCredit,
-          row.closingDebit,
-          row.closingCredit,
-        ]),
-      ])
-    } else if (tab === 'journals') {
-      setExporting(true)
-      setError('')
-      try {
-        const allJournals = [...journals]
-        let offset = nextOffset
-        while (offset !== null) {
-          const page = await accountingService.listJournals({ from, to, limit: 500, offset })
-          allJournals.push(...page.entries)
-          offset = page.nextOffset
-        }
-        exportCsv('so-nhat-ky.csv', [
-          [
-            'Số chứng từ',
-            'Ngày',
-            'Diễn giải',
-            'Loại nguồn',
-            'Mã nguồn',
-            'Tài khoản',
-            'Tên tài khoản',
-            'Nợ',
-            'Có',
-          ],
-          ...allJournals.flatMap((journal) =>
-            journal.lines.map((line) => [
-              journal.number,
-              journal.entryDate,
-              journal.memo,
-              journal.sourceType,
-              journal.sourceReference,
-              line.accountCode,
-              line.accountName,
-              line.debit,
-              line.credit,
-            ]),
-          ),
-        ])
-      } catch (cause) {
-        setError(
-          cause instanceof AccountingApiError
-            ? cause.message
-            : t('Không xuất được sổ nhật ký.', 'Unable to export journal entries.'),
-        )
-      } finally {
-        setExporting(false)
-      }
-    } else {
-      exportCsv('he-thong-tai-khoan.csv', [
-        ['Mã tài khoản', 'Tên tài khoản', 'Loại', 'Tính chất số dư', 'Tài khoản hệ thống'],
-        ...accounts.map((account) => [
-          account.code,
-          account.name,
-          account.category,
-          account.normalBalance,
-          account.isSystem ? 'Có' : 'Không',
-        ]),
-      ])
-    }
-  }
+  const exportCurrent = () =>
+    exportLedger({
+      tab,
+      trial,
+      journals,
+      accounts,
+      from,
+      to,
+      nextOffset,
+      setExporting,
+      setError,
+      t,
+    })
 
   const submitJournal = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -277,12 +184,10 @@ export default function AccountingLedger({
   }
 
   return (
-    <section className="accounting-ledger" aria-label={t('Sổ kế toán', 'Accounting ledger')}>
-      <header className="accounting-heading">
+    <section className={RPT.ledger} aria-label={t('Sổ kế toán', 'Accounting ledger')}>
+      <header className={RPT.heading}>
         <div>
-          <span className="accounting-eyebrow">
-            {t('NỀN TẢNG KẾ TOÁN', 'ACCOUNTING FOUNDATION')}
-          </span>
+          <span className={RPT.eyebrow}>{t('NỀN TẢNG KẾ TOÁN', 'ACCOUNTING FOUNDATION')}</span>
           <h1>{t('Sổ kế toán nội bộ', 'Internal accounting ledger')}</h1>
           <p>
             {t(
@@ -291,14 +196,14 @@ export default function AccountingLedger({
             )}
           </p>
         </div>
-        <details className="accounting-actions-menu">
+        <details className={RPT.actionsMenu}>
           <summary
             aria-label={t('Tác vụ khác', 'More actions')}
             title={t('Tác vụ khác', 'More actions')}
           >
             <MoreHorizontal size={19} />
           </summary>
-          <div className="accounting-actions-popover">
+          <div className={RPT.actionsPopover}>
             <button
               type="button"
               disabled={exporting}
@@ -325,7 +230,7 @@ export default function AccountingLedger({
         </details>
       </header>
 
-      <div className="accounting-filters">
+      <div className={RPT.filters}>
         <label>
           {t('Từ ngày', 'From')}
           <input
@@ -348,7 +253,7 @@ export default function AccountingLedger({
       </div>
 
       {showViewSelect && (
-        <label className="accounting-view-select">
+        <label className={RPT.viewSelect}>
           <span>{t('Xem', 'View')}</span>
           <select
             aria-label={t('Chế độ sổ kế toán', 'Accounting view')}
@@ -366,22 +271,20 @@ export default function AccountingLedger({
       )}
 
       {error && (
-        <div className="accounting-alert" role="alert">
+        <div className={RPT.alert} role="alert">
           {error}
         </div>
       )}
       {notice && (
-        <div className="accounting-notice" role="status">
+        <div className={RPT.notice} role="status">
           {notice}
         </div>
       )}
-      {loading && (
-        <p className="accounting-empty">{t('Đang tải sổ kế toán…', 'Loading ledger…')}</p>
-      )}
+      {loading && <p className={RPT.empty}>{t('Đang tải sổ kế toán…', 'Loading ledger…')}</p>}
 
       {!loading && !error && tab === 'trial' && trial && (
-        <div className="accounting-table-wrap">
-          <table className="accounting-table">
+        <div className={RPT.tableWrap}>
+          <table className={RPT.table}>
             <thead>
               <tr>
                 <th>{t('Tài khoản', 'Account')}</th>
@@ -422,118 +325,28 @@ export default function AccountingLedger({
       )}
 
       {!loading && !error && tab === 'journals' && (
-        <div className="accounting-journal-list">
-          {journals.length === 0 && (
-            <p className="accounting-empty">
-              {t('Chưa có chứng từ ghi sổ trong kỳ này.', 'No posted entries in this period.')}
-            </p>
-          )}
-          {journals.map((journal) => (
-            <article className="accounting-journal" key={journal.id}>
-              <div className="accounting-journal-heading">
-                <div>
-                  <strong>{journal.number}</strong>
-                  <span>
-                    {journal.entryDate} · {journal.memo}
-                  </span>
-                </div>
-                {canPost && !journal.reversalOfId && (
-                  <details className="accounting-entry-menu">
-                    <summary
-                      aria-label={t('Tác vụ chứng từ', 'Journal actions')}
-                      title={t('Tác vụ chứng từ', 'Journal actions')}
-                    >
-                      <MoreHorizontal size={18} />
-                    </summary>
-                    <div>
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          setReversingId(reversingId === journal.id ? '' : journal.id)
-                          setReverseReason('')
-                          event.currentTarget.closest('details')?.removeAttribute('open')
-                        }}
-                      >
-                        <RotateCcw size={14} />
-                        {t('Đảo bút toán', 'Reverse')}
-                      </button>
-                    </div>
-                  </details>
-                )}
-              </div>
-              <div className="accounting-table-wrap">
-                <table className="accounting-table accounting-line-table">
-                  <thead>
-                    <tr>
-                      <th>{t('Tài khoản', 'Account')}</th>
-                      <th>{t('Diễn giải', 'Description')}</th>
-                      <th>{t('Nợ', 'Debit')}</th>
-                      <th>{t('Có', 'Credit')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {journal.lines.map((line) => (
-                      <tr key={`${journal.id}-${line.lineNumber}`}>
-                        <td>
-                          <strong>{line.accountCode}</strong>
-                          <span>{line.accountName}</span>
-                        </td>
-                        <td>{line.description || '—'}</td>
-                        <td>{currency(line.debit)}</td>
-                        <td>{currency(line.credit)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {reversingId === journal.id && (
-                <form
-                  className="accounting-reversal-form"
-                  onSubmit={(event) => void submitReversal(event, journal)}
-                >
-                  <label>
-                    {t('Ngày đảo', 'Reversal date')}
-                    <input
-                      type="date"
-                      required
-                      value={reverseDate}
-                      onChange={(event) => setReverseDate(event.target.value)}
-                    />
-                  </label>
-                  <label>
-                    {t('Lý do', 'Reason')}
-                    <input
-                      required
-                      minLength={3}
-                      maxLength={1000}
-                      value={reverseReason}
-                      onChange={(event) => setReverseReason(event.target.value)}
-                    />
-                  </label>
-                  <button type="submit" disabled={saving}>
-                    {t('Xác nhận đảo', 'Confirm reversal')}
-                  </button>
-                </form>
-              )}
-            </article>
-          ))}
-          {nextOffset !== null && (
-            <button
-              type="button"
-              className="accounting-secondary-button accounting-load-more"
-              disabled={loadingMore}
-              onClick={() => void loadMore()}
-            >
-              {loadingMore
-                ? t('Đang tải…', 'Loading…')
-                : t('Tải thêm chứng từ', 'Load more entries')}
-            </button>
-          )}
-        </div>
+        <JournalList
+          {...{
+            journals,
+            canPost,
+            setReversingId,
+            reversingId,
+            setReverseReason,
+            currency,
+            submitReversal,
+            reverseDate,
+            setReverseDate,
+            reverseReason,
+            saving,
+            nextOffset,
+            loadingMore,
+            loadMore,
+          }}
+        />
       )}
 
       {!loading && !error && tab === 'accounts' && (
-        <div className="accounting-account-grid">
+        <div className={RPT.accountGrid}>
           {accounts.map((account) => (
             <article key={account.code}>
               <strong>{account.code}</strong>
@@ -550,140 +363,23 @@ export default function AccountingLedger({
       )}
 
       {canPost && tab === 'journals' && (
-        <details className="accounting-entry-panel">
-          <summary>
-            <Plus size={16} />
-            {t('Lập bút toán thủ công', 'Create manual journal entry')}
-          </summary>
-          <form onSubmit={(event) => void submitJournal(event)}>
-            <div className="accounting-entry-fields">
-              <label>
-                {t('Ngày hạch toán', 'Entry date')}
-                <input
-                  required
-                  type="date"
-                  value={entryDate}
-                  onChange={(event) => setEntryDate(event.target.value)}
-                />
-              </label>
-              <label>
-                {t('Diễn giải chứng từ', 'Journal memo')}
-                <input
-                  required
-                  minLength={1}
-                  maxLength={1000}
-                  value={memo}
-                  onChange={(event) => setMemo(event.target.value)}
-                />
-              </label>
-            </div>
-            <div className="accounting-entry-lines">
-              {lines.map((line, index) => (
-                <div className="accounting-entry-line" key={index}>
-                  <label>
-                    {t('Tài khoản', 'Account')}
-                    <select
-                      required
-                      value={line.accountCode}
-                      onChange={(event) =>
-                        setLines((current) =>
-                          current.map((item, lineIndex) =>
-                            lineIndex === index
-                              ? { ...item, accountCode: event.target.value }
-                              : item,
-                          ),
-                        )
-                      }
-                    >
-                      <option value="">{t('Chọn tài khoản', 'Select account')}</option>
-                      {accounts.map((account) => (
-                        <option key={account.code} value={account.code}>
-                          {account.code} — {account.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    {t('Nợ (VND)', 'Debit (VND)')}
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={line.debit}
-                      onChange={(event) =>
-                        setLines((current) =>
-                          current.map((item, lineIndex) =>
-                            lineIndex === index ? { ...item, debit: event.target.value } : item,
-                          ),
-                        )
-                      }
-                    />
-                  </label>
-                  <label>
-                    {t('Có (VND)', 'Credit (VND)')}
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={line.credit}
-                      onChange={(event) =>
-                        setLines((current) =>
-                          current.map((item, lineIndex) =>
-                            lineIndex === index ? { ...item, credit: event.target.value } : item,
-                          ),
-                        )
-                      }
-                    />
-                  </label>
-                  <label>
-                    {t('Diễn giải dòng', 'Line description')}
-                    <input
-                      maxLength={500}
-                      value={line.description}
-                      onChange={(event) =>
-                        setLines((current) =>
-                          current.map((item, lineIndex) =>
-                            lineIndex === index
-                              ? { ...item, description: event.target.value }
-                              : item,
-                          ),
-                        )
-                      }
-                    />
-                  </label>
-                  {lines.length > 2 && (
-                    <button
-                      className="accounting-remove-line"
-                      type="button"
-                      onClick={() =>
-                        setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))
-                      }
-                    >
-                      {t('Xóa dòng', 'Remove line')}
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-            <div className="accounting-entry-footer">
-              <button
-                type="button"
-                className="accounting-secondary-button"
-                onClick={() => setLines((current) => [...current, emptyLine()])}
-              >
-                <Plus size={14} />
-                {t('Thêm dòng', 'Add line')}
-              </button>
-              <button type="submit" disabled={saving || loading}>
-                {saving
-                  ? t('Đang ghi sổ…', 'Posting…')
-                  : t('Ghi sổ bút toán', 'Post journal entry')}
-              </button>
-            </div>
-          </form>
-        </details>
+        <JournalEntryForm
+          {...{
+            submitJournal,
+            entryDate,
+            setEntryDate,
+            memo,
+            setMemo,
+            lines,
+            setLines,
+            accounts,
+            emptyLine,
+            saving,
+            loading,
+          }}
+        />
       )}
-      <p className="accounting-disclaimer">
+      <p className={RPT.disclaimer}>
         {t(
           'Dữ liệu hiện chưa tự đồng bộ từ đơn hàng, thanh toán, thuế, mua hàng, chi phí hoặc biến động kho. Không dùng để kê khai hay lập báo cáo pháp định.',
           'Entries are not yet automatically sourced from orders, payments, tax, purchases, expenses or stock movements. Do not use for statutory reporting.',

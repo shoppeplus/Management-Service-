@@ -1,9 +1,34 @@
+import { useState } from 'react'
+import { useI18n } from '../../../i18n'
+import type { TikTokShopAccount } from '../../../services/integrationSettings'
+import { INT } from './classes'
+import { DisconnectButton } from './DisconnectButton'
 import { PRODUCT_CATEGORY_TREE } from '../../../lib/productCategories'
 import TikTokShopProductManager from '../TikTokShopProductManager'
 import TikTokShopSyncManager from '../TikTokShopSyncManager'
 import type { IntegrationSettingsPanelViewState } from './useIntegrationSettingsPanelModel'
 
-export function renderIntegrationTiktokshopAccounts(model: IntegrationSettingsPanelViewState) {
+function ShopSync({ account }: { account: TikTokShopAccount }) {
+  const { t } = useI18n()
+  const [opened, setOpened] = useState(false)
+  return (
+    <details
+      className="col-span-full min-w-0"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setOpened(true)
+      }}
+    >
+      <summary className="cursor-pointer font-semibold">
+        {t('Đồng bộ tin nhắn, sản phẩm và đơn hàng', 'Sync messages, products and orders')}
+      </summary>
+      {opened && (
+        <TikTokShopSyncManager shopId={account.shopId} accountName={account.accountName} />
+      )}
+    </details>
+  )
+}
+
+export function TikTokShopAccounts({ model }: { model: IntegrationSettingsPanelViewState }) {
   const {
     t,
     tiktokShopAccounts,
@@ -13,36 +38,31 @@ export function renderIntegrationTiktokshopAccounts(model: IntegrationSettingsPa
   } = model
   return (
     <section
-      className="integration-tiktokshop-accounts"
+      className={INT.tiktokAccounts}
       aria-label={t('Tài khoản TikTok Shop đã kết nối', 'Connected TikTok Shop accounts')}
     >
-      <h5>{t('Shop đã kết nối', 'Connected shops')}</h5>
+      <h5 className="text-[14px] font-semibold">
+        {t('Cửa hàng đã kết nối', 'Connected shops')} ({tiktokShopAccounts.length})
+      </h5>
       {tiktokShopAccounts.length === 0 ? (
-        <p>{t('Chưa có shop TikTok Shop nào.', 'No TikTok Shops connected.')}</p>
+        <p>{t('Chưa có cửa hàng nào được kết nối.', 'No TikTok Shops connected.')}</p>
       ) : (
-        <ul>
+        <ul className={INT.tiktokList}>
           {tiktokShopAccounts.map((account) => (
-            <li key={account.shopId}>
-              <div className="integration-tiktokshop-account-header">
+            <li className={INT.tiktokItem} key={account.shopId}>
+              <div className={INT.tiktokHeader}>
                 <span>
                   <strong>{account.accountName}</strong>
-                  <small>{account.shopId}</small>
+                  <small>Shop ID: {account.shopId}</small>
                 </span>
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  aria-label={t(
-                    `Ngắt kết nối ${account.accountName}`,
-                    `Disconnect ${account.accountName}`,
-                  )}
+                <DisconnectButton
+                  name={account.accountName}
                   disabled={credentialBusy !== null}
-                  onClick={() => void removeTikTokShopAccount(account.shopId)}
-                >
-                  {t('Ngắt kết nối', 'Disconnect')}
-                </button>
+                  onConfirm={() => void removeTikTokShopAccount(account.shopId)}
+                />
               </div>
-              <fieldset className="integration-tiktokshop-categories">
-                <legend>{t('Danh mục Shop', 'Shop categories')}</legend>
+              <fieldset className={INT.tiktokCategories}>
+                <legend>{t('Danh mục cửa hàng', 'Shop categories')}</legend>
                 {PRODUCT_CATEGORY_TREE.map((category) => (
                   <label key={category.id}>
                     <input
@@ -61,8 +81,16 @@ export function renderIntegrationTiktokshopAccounts(model: IntegrationSettingsPa
                   </label>
                 ))}
               </fieldset>
-              <TikTokShopProductManager shopId={account.shopId} accountName={account.accountName} />
-              <TikTokShopSyncManager shopId={account.shopId} accountName={account.accountName} />
+              <details open className="col-span-full min-w-0">
+                <summary className="cursor-pointer font-semibold">
+                  {t('Sản phẩm đã liên kết', 'Linked products')}
+                </summary>
+                <TikTokShopProductManager
+                  shopId={account.shopId}
+                  accountName={account.accountName}
+                />
+              </details>
+              <ShopSync account={account} />
             </li>
           ))}
         </ul>

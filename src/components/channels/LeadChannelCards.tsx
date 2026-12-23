@@ -5,6 +5,7 @@ import type {
   LeadDistributionSnapshot,
 } from '../../services/channelDistribution'
 import { ChannelIcon } from '../shared'
+import { CH, channelBrandClass } from './classes'
 
 const platformName = (
   channel: LeadDistributionChannel['channel'],
@@ -35,8 +36,8 @@ export default function LeadChannelCards({
   const { t } = useI18n()
   if (!connections.length) {
     return (
-      <div className="channel-empty-state">
-        <span className="channel-empty-icon">
+      <div className={CH.emptyState}>
+        <span className={CH.emptyIcon}>
           <Users size={22} />
         </span>
         <h3>
@@ -56,7 +57,7 @@ export default function LeadChannelCards({
               )}
         </p>
         {hasFilters && (
-          <button type="button" className="channel-text-button" onClick={onClearFilters}>
+          <button type="button" className={CH.textBtn} onClick={onClearFilters}>
             {t('Xóa bộ lọc', 'Clear filters')}
           </button>
         )}
@@ -64,22 +65,22 @@ export default function LeadChannelCards({
     )
   }
   return (
-    <div className="channel-distribution-grid">
+    <div className={CH.grid}>
       {connections.map((connection) => {
         const saleNames = connection.saleIds.map(
           (id) => snapshot.salesOptions.find((sale) => sale.id === id)?.name ?? id,
         )
         return (
-          <article className="channel-distribution-card channel-card-summary" key={connection.id}>
-            <header className="channel-card-header">
-              <span className={`channel-platform-icon channel-brand-${connection.channel}`}>
+          <article className={CH.card} key={connection.id}>
+            <header className={CH.cardHeader}>
+              <span className={channelBrandClass(connection.channel)}>
                 <ChannelIcon channel={connection.channel} size={19} />
               </span>
-              <span className="channel-card-title">
+              <span className={CH.cardTitle}>
                 <strong title={connection.accountName}>{connection.accountName}</strong>
                 <small>{platformName(connection.channel, t)}</small>
               </span>
-              <span className="channel-pending-pill">
+              <span className={`${CH.statusPill} ${CH.statusPending}`}>
                 <MessageSquareText size={14} />
                 {t(
                   `${connection.unassignedOpenCount} chờ gán`,
@@ -87,7 +88,7 @@ export default function LeadChannelCards({
                 )}
               </span>
             </header>
-            <div className="channel-card-summary-body">
+            <div className={CH.cardSummaryBody}>
               <div>
                 <small>{t('Danh mục', 'Categories')}</small>
                 <span title={connection.categories.join(', ')}>
@@ -105,14 +106,14 @@ export default function LeadChannelCards({
                 </span>
               </div>
             </div>
-            <footer className="channel-card-footer">
-              <span className="channel-draft-state">
+            <footer className={CH.cardFooter}>
+              <span className={CH.draftState}>
                 <span />
                 {t(`${saleNames.length} Sale được chọn`, `${saleNames.length} sales selected`)}
               </span>
               <button
                 type="button"
-                className="channel-button-primary"
+                className={CH.btnPrimary}
                 aria-label={t(
                   `Chia hội thoại ${connection.accountName}`,
                   `Distribute conversations for ${connection.accountName}`,

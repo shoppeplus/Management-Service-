@@ -2,6 +2,7 @@ import type { FormEvent } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { priorityNames } from './plan-display'
 import type { AvailableJobView, PlanPeriodType, PlanReportView, Translate } from './plan-ui-types'
+import { LP } from './classes'
 
 export function PlanEditor({
   editingPlan,
@@ -45,21 +46,23 @@ export function PlanEditor({
   t: Translate
 }) {
   return (
-    <form className="leader-plans-editor" onSubmit={onSubmit}>
-      <div className="leader-plans-editor-heading">
+    <form className={LP.editor} onSubmit={onSubmit}>
+      <div className={LP.editorHeading}>
         <div>
-          <span>{editingPlan ? t('CHỈNH SỬA', 'EDITING') : t('KẾ HOẠCH MỚI', 'NEW PLAN')}</span>
+          <span className={LP.eyebrow}>
+            {editingPlan ? t('CHỈNH SỬA', 'EDITING') : t('KẾ HOẠCH MỚI', 'NEW PLAN')}
+          </span>
           <h2>
             {periodType === 'week'
               ? t('Kế hoạch tuần', 'Weekly plan')
               : t('Kế hoạch tháng', 'Monthly plan')}
           </h2>
         </div>
-        <button type="button" className="leader-plans-text-button" onClick={onCancel}>
+        <button type="button" className={LP.textBtn} onClick={onCancel}>
           {t('Đóng', 'Close')}
         </button>
       </div>
-      <div className="leader-plans-editor-grid">
+      <div className={LP.editorGrid}>
         <label>
           <span>{t('Mục tiêu / tên kế hoạch', 'Plan objective / title')}</span>
           <input
@@ -83,7 +86,7 @@ export function PlanEditor({
             </select>
           </label>
         )}
-        <label className="leader-plans-notes">
+        <label className={LP.editorNotes}>
           <span>{t('Nội dung / ghi chú', 'Plan details / notes')}</span>
           <textarea
             rows={3}
@@ -94,15 +97,15 @@ export function PlanEditor({
         </label>
       </div>
       {periodType === 'week' && (
-        <fieldset className="leader-plans-job-picker">
+        <fieldset className={LP.jobPicker}>
           <legend>{t('Công việc được giao trong tuần', 'Jobs assigned for this week')}</legend>
           {taskChoices.length ? (
-            <div className="leader-plans-job-list">
+            <div className={LP.jobList}>
               {taskChoices.map((job) => {
                 const checked = Object.hasOwn(jobDueDates, job.id)
                 return (
-                  <div className="leader-plans-job-option" key={job.id}>
-                    <label className="leader-plans-job-choice">
+                  <div className={LP.jobOption} key={job.id}>
+                    <label className={LP.jobChoice}>
                       <input
                         type="checkbox"
                         checked={checked}
@@ -120,7 +123,7 @@ export function PlanEditor({
                       </span>
                     </label>
                     {checked && (
-                      <label className="leader-plans-due-date">
+                      <label className={LP.dueDate}>
                         <span>{t('Hạn', 'Due')}</span>
                         <input
                           type="date"
@@ -142,7 +145,7 @@ export function PlanEditor({
               })}
             </div>
           ) : (
-            <p className="leader-plans-empty-hint">
+            <p className={LP.emptyHint}>
               {t(
                 'Chưa có công việc chưa gắn kế hoạch. Hãy tạo và giao việc trong mục Công việc.',
                 'There are no unplanned jobs. Create and assign jobs in Team & Jobs.',
@@ -151,11 +154,11 @@ export function PlanEditor({
           )}
         </fieldset>
       )}
-      <div className="leader-plans-editor-actions">
-        <button type="button" className="leader-plans-secondary-button" onClick={onCancel}>
+      <div className={LP.editorActions}>
+        <button type="button" className={LP.btnSecondary} onClick={onCancel}>
           {t('Hủy', 'Cancel')}
         </button>
-        <button type="submit" className="leader-plans-primary" disabled={saving}>
+        <button type="submit" className={LP.btnPrimary} disabled={saving}>
           {saving ? t('Đang lưu…', 'Saving…') : t('Lưu kế hoạch', 'Save plan')}
         </button>
       </div>

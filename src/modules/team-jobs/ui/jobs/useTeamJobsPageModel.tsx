@@ -41,6 +41,11 @@ export function useTeamJobsPageModel() {
 
   const [statusFilter, setStatusFilter] = useState<JobStatus | 'all'>('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [activeTab, setActiveTab] = useState<'team' | 'jobs' | 'channels'>(() =>
+    allowTeamManage ? 'team' : 'jobs',
+  )
+  const [createModalOpen, setCreateModalOpen] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
 
   const [jobTitle, setJobTitle] = useState('')
   const [jobCategory, setJobCategory] = useState('')
@@ -56,7 +61,9 @@ export function useTeamJobsPageModel() {
     try {
       const [loadedScope, loadedJobs, loadedAssignments, loadedUsers] = await Promise.all([
         teamJobsService.getMyScope(),
-        access.permissions.includes('jobs.read') ? teamJobsService.listJobs() : Promise.resolve([]),
+        tier !== 'F0' && access.permissions.includes('jobs.read')
+          ? teamJobsService.listJobs()
+          : Promise.resolve([]),
         allowTeamRead ? teamJobsService.listAssignments() : Promise.resolve([]),
         allowTeamManage ? teamJobsService.listTenantUsers() : Promise.resolve([]),
       ])
@@ -73,7 +80,7 @@ export function useTeamJobsPageModel() {
     } finally {
       setLoading(false)
     }
-  }, [access.permissions, allowTeamManage, allowTeamRead, isLive, t])
+  }, [access.permissions, allowTeamManage, allowTeamRead, isLive, t, tier])
 
   useEffect(() => {
     void loadData()
@@ -133,6 +140,8 @@ export function useTeamJobsPageModel() {
       setJobAssigneeId('')
       setJobDescription('')
       setJobPriority('normal')
+      setCreateModalOpen(false)
+      setActiveTab('jobs')
       setNotice(t('Đã tạo và giao công việc mới.', 'Job assigned successfully.'))
       await loadData()
     } catch (cause) {
@@ -168,6 +177,14 @@ export function useTeamJobsPageModel() {
       )
     }
   }
+  const handleManualRefresh = async () => {
+    setRefreshKey((prev) => prev + 1)
+    await loadData()
+  }
+  const openJobsWithFilter = (nextStatus: JobStatus | 'all') => {
+    setStatusFilter(nextStatus)
+    setActiveTab('jobs')
+  }
   return {
     t,
     access,
@@ -188,6 +205,13 @@ export function useTeamJobsPageModel() {
     setStatusFilter,
     searchQuery,
     setSearchQuery,
+    activeTab,
+    setActiveTab,
+    createModalOpen,
+    setCreateModalOpen,
+    refreshKey,
+    handleManualRefresh,
+    openJobsWithFilter,
     jobTitle,
     setJobTitle,
     jobCategory,

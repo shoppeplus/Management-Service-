@@ -2,6 +2,7 @@ import { QuickTagBar } from '../QuickTagBar'
 import { SlashReplyMenu } from '../SlashReplyMenu'
 import { findSlashReplyRange } from '../../../lib/inboxReplies'
 import type { MessageComposerViewState } from './useMessageComposerModel'
+import { INBOX_COMPOSER } from '../../inboxWorkspaceClasses'
 
 export function renderComposerInputArea(model: MessageComposerViewState) {
   const {
@@ -20,7 +21,7 @@ export function renderComposerInputArea(model: MessageComposerViewState) {
     disabled,
   } = model
   return (
-    <div className="composer-input-area">
+    <div className={INBOX_COMPOSER.inputArea}>
       {canTagQuickTags && (
         <QuickTagBar
           tags={conversation.tags}
@@ -39,6 +40,7 @@ export function renderComposerInputArea(model: MessageComposerViewState) {
       )}
       <textarea
         ref={textarea}
+        className={INBOX_COMPOSER.textarea}
         aria-label={
           type === 'note'
             ? t('Ghi chú nội bộ', 'Internal note')

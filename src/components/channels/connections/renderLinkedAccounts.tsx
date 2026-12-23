@@ -1,10 +1,11 @@
 import { Megaphone, ShieldCheck, Trash2, Warehouse } from 'lucide-react'
 import type { ChannelConnectionsViewState } from './useChannelConnectionsModel'
+import { CONN, connectionStateClass } from '../../inboxSalesClasses'
 
 export function renderLinkedAccounts(model: ChannelConnectionsViewState) {
   const { t, embeddedShops, openTikTokAdsModal, handleRemoveTikTokShop } = model
   return (
-    <section className="connection-group">
+    <section className={CONN.group}>
       <div
         style={{
           display: 'flex',
@@ -21,12 +22,12 @@ export function renderLinkedAccounts(model: ChannelConnectionsViewState) {
           )}
         </h3>
       </div>
-      <div className="connection-platform">
+      <div className={CONN.platform}>
         {embeddedShops.map((s) => (
-          <div className="connection-account" key={s.shopId}>
+          <div className={CONN.account} key={s.shopId}>
             <div>
               <strong>{s.accountName}</strong>
-              <span className="connection-state state-connected">
+              <span className={connectionStateClass('connected')}>
                 {s.accountType === 'business'
                   ? t('TikTok Business · Đã kết nối', 'TikTok Business · Connected')
                   : t('TikTok Shop · Đã kết nối', 'TikTok Shop · Connected')}
@@ -49,7 +50,7 @@ export function renderLinkedAccounts(model: ChannelConnectionsViewState) {
               )}
             </div>
             <div
-              className="connection-actions"
+              className={CONN.actions}
               style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               {s.accountType === 'business' && (

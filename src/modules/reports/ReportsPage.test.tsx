@@ -17,7 +17,13 @@ vi.mock('../../services/inboxService', () => ({
   APP_MODE: 'live',
   inboxService: { load: vi.fn() },
 }))
-vi.mock('../operations/service', () => ({ operationsService: { load: vi.fn() } }))
+vi.mock('../operations/service', () => ({
+  operationsService: { load: vi.fn() },
+  loadLiveSnapshot: async () => {
+    const [inbox, operations] = await Promise.all([inboxService.load(), operationsService.load()])
+    return { inbox, operations }
+  },
+}))
 vi.mock('../inventory/service', async (importOriginal) => {
   const original = await importOriginal<typeof import('../inventory/service')>()
   return {

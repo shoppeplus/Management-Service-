@@ -10,13 +10,22 @@ export function filterProducts(
 ) {
   const search = foldCatalogText(query)
   return products.filter((product) => {
-    const branch = categoryOf(categories, product)
+    const branch = selected ? categoryOf(categories, product) : undefined
     return (
       (!selected || branch?.parent.id === selected || branch?.child?.id === selected) &&
-      foldCatalogText([product.sku, product.name, product.productId].join(' ')).includes(search)
+      (!search ||
+        foldCatalogText([product.sku, product.name, product.productId].join(' ')).includes(search))
     )
   })
 }
+export function stockLevel({
+  available,
+  reorderPoint,
+}: Pick<CatalogProduct, 'available' | 'reorderPoint'>) {
+  if (available <= 0) return 'out'
+  return available <= reorderPoint ? 'low' : 'ready'
+}
+
 export function groupVariants(products: CatalogProduct[]) {
   const groups = new Map<string, CatalogProduct[]>()
   for (const product of products) {
@@ -36,6 +45,12 @@ export function consultationText(product: CatalogProduct) {
   ]
     .filter(Boolean)
     .join('\n')
+}
+export const englishModeLabels = {
+  stocked: 'Stocked',
+  bundle: 'Bundle',
+  preorder: 'Pre-order',
+  gift: 'Gift',
 }
 export const modeLabels = {
   stocked: 'Hàng kho',

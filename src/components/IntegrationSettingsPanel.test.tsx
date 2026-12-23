@@ -31,6 +31,7 @@ describe('Integration settings', () => {
     ).toBeInTheDocument()
     expect(screen.queryByLabelText('Gemini API key')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Configure Google Gemini' }))
+    expect(screen.getByRole('button', { name: 'All integrations' })).toHaveFocus()
     expect(await screen.findByLabelText('Gemini API key')).toBeInTheDocument()
     expect(screen.getByText('Configured')).toBeInTheDocument()
     expect(screen.getByText('gemini-3.8-flash')).toBeInTheDocument()
@@ -42,6 +43,7 @@ describe('Integration settings', () => {
     )
 
     await user.click(screen.getByRole('button', { name: 'All integrations' }))
+    expect(screen.getByRole('button', { name: 'Configure Google Gemini' })).toHaveFocus()
     await user.click(screen.getByRole('button', { name: 'Configure Message sources' }))
     expect(screen.getAllByText('Connector not implemented').length).toBeGreaterThan(0)
     expect(
@@ -51,6 +53,38 @@ describe('Integration settings', () => {
     expect(
       screen.queryByRole('button', { name: 'Configure Telegram Bot API' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('shows every account and its status, including multiple Pages and marketplace sources', async () => {
+    const user = userEvent.setup()
+    const page = { channel: 'messenger' as const, lastSyncedAt: null, detail: '' }
+    vi.mocked(inboxService.listConnections).mockResolvedValue([
+      { ...page, id: 'one', accountName: 'First Page', status: 'connected' },
+      { ...page, id: 'two', accountName: 'Second Page', status: 'expired' },
+      { ...page, id: 'three', channel: 'tiktok', accountName: 'My shop', status: 'connected' },
+    ])
+    renderPanel()
+    await user.click(await screen.findByRole('button', { name: 'Configure Message sources' }))
+    expect(await screen.findByText('First Page')).toBeVisible()
+    expect(screen.getByText('Second Page')).toBeVisible()
+    expect(screen.getByText('Authorization expired')).toBeVisible()
+    expect(screen.getByText('My shop')).toBeVisible()
+    expect(screen.getByText('2 connected')).toBeVisible()
+  })
+
+  it('distinguishes a failed channel check from zero connected channels on refresh', async () => {
+    const user = userEvent.setup()
+    vi.mocked(inboxService.listConnections)
+      .mockRejectedValueOnce(new Error('Channel API offline'))
+      .mockResolvedValueOnce([])
+    renderPanel()
+    expect(await screen.findByText('Channel API offline')).toHaveAttribute('role', 'alert')
+    const sources = screen.getByRole('button', { name: 'Configure Message sources' })
+    expect(sources).toHaveAccessibleDescription('Unavailable')
+    await user.click(screen.getByRole('button', { name: 'Refresh status' }))
+    await screen.findByText('0 connected')
+    expect(sources).toHaveAccessibleDescription('0 connected')
+    expect(screen.queryByText('Channel API offline')).not.toBeInTheDocument()
   })
 
   it('tests and saves a Gemini key without leaving it visible in the form', async () => {
@@ -126,6 +160,8 @@ describe('Integration settings', () => {
     await user.click(await screen.findByRole('button', { name: 'Configure Google Gemini' }))
     await user.clear(await screen.findByLabelText('Gemini model'))
     await user.type(screen.getByLabelText('Gemini model'), 'gemini-3.8-flash')
+    await user.click(screen.getByRole('button', { name: 'Refresh status' }))
+    expect(screen.getByLabelText('Gemini model')).toHaveValue('gemini-3.8-flash')
     await user.click(screen.getAllByRole('button', { name: 'Save configuration' })[0])
 
     expect(integrationSettingsService.save).toHaveBeenCalledWith('gemini', {
@@ -157,7 +193,10 @@ describe('Integration settings', () => {
 
     renderPanel()
     await user.click(await screen.findByRole('button', { name: 'Configure Shopee' }))
-    await user.type(await screen.findByLabelText('Shopee Partner ID'), '12345')
+    expect(await screen.findByLabelText('Shopee Partner ID')).toBeRequired()
+    expect(screen.getByLabelText('Shopee refresh token')).not.toBeRequired()
+    expect(screen.getByRole('button', { name: 'Save Shopee connection' })).toBeDisabled()
+    await user.type(screen.getByLabelText('Shopee Partner ID'), '12345')
     await user.type(screen.getByLabelText('Shopee Partner Key'), 'partner-secret-value')
     await user.type(screen.getByLabelText('Shopee Shop ID'), '67890')
     await user.type(screen.getByLabelText('Shopee access token'), 'shop-access-token-value')

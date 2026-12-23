@@ -9,6 +9,7 @@ import { InventoryApiError } from '../../../services/inventory'
 import type { InventorySnapshot } from '../../../types/inventory'
 import type { InventorySalesOrder } from '../../../types/inventorySales'
 import { RestockRequestCreateForm } from '../../../components/RestockRequestCreateForm'
+import { INV } from '../../../components/inventoryShellClasses'
 export function SalesActionForm({
   data,
   order,
@@ -122,7 +123,7 @@ export function SalesActionForm({
         if (!busy) onClose()
       }}
     >
-      <form className="inv-form modal-body" onSubmit={(event) => void submit(event)}>
+      <form className={INV.form} onSubmit={(event) => void submit(event)}>
         <fieldset disabled={busy}>
           <p>
             {kind === 'confirm'
@@ -149,7 +150,7 @@ export function SalesActionForm({
             order.lines.map((line) => {
               const tracked = Boolean(data.skus.find((sku) => sku.id === line.skuId)?.serialTracked)
               return (
-                <section className="inv-document-line" key={line.id}>
+                <section className={INV.documentLine} key={line.id}>
                   <strong>
                     {line.sku} · {line.name}
                   </strong>
@@ -203,7 +204,7 @@ export function SalesActionForm({
           )}
         </fieldset>
         {error && (
-          <div className="inv-error" role="alert">
+          <div className={INV.formError} role="alert">
             <p>{error}</p>
             {stockInsufficient && (
               <button
@@ -218,7 +219,7 @@ export function SalesActionForm({
             )}
           </div>
         )}
-        <div className="inv-form-actions">
+        <div className={INV.formActions}>
           <button
             type="button"
             className="button button-secondary"

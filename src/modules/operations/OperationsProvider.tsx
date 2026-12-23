@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { MutableRefObject, ReactNode } from 'react'
-import { AlertCircle, CheckCircle2, LoaderCircle, RotateCcw, X } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { AlertCircle, LoaderCircle, RotateCcw } from 'lucide-react'
 import { APP_MODE, inboxService } from '../../services/inboxService'
 import { useI18n, translateMessage } from '../../i18n'
 import type { CustomerInput, InboxData } from '../../types/inbox'
 import type { OperationsData } from './types'
-import { loadTeamOperationsSnapshot, operationsService, operationsErrorMessage } from './service'
+import {
+  loadLiveSnapshot,
+  loadTeamOperationsSnapshot,
+  operationsService,
+  operationsErrorMessage,
+} from './service'
 import {
   OperationsActionsContext,
   OperationsContext,
@@ -13,53 +18,8 @@ import {
 } from '../../lib/operationsContext'
 import { Modal } from '../../components/shared'
 
-type NoticeHandler = (text: string, kind: 'success' | 'error') => void
-
-function ToastHost({ notifyRef }: { notifyRef: MutableRefObject<NoticeHandler> }) {
-  const { t } = useI18n()
-  const [notices, setNotices] = useState<{ id: number; text: string; kind: 'success' | 'error' }[]>(
-    [],
-  )
-  const ids = useRef(0)
-  const timeouts = useRef<ReturnType<typeof setTimeout>[]>([])
-
-  useEffect(() => {
-    notifyRef.current = (text: string, kind: 'success' | 'error' = 'success') => {
-      const id = ++ids.current
-      setNotices((old) => [...old.filter((n) => n.text !== text), { id, text, kind }].slice(-3))
-      timeouts.current.push(
-        setTimeout(() => setNotices((old) => old.filter((n) => n.id !== id)), 6000),
-      )
-    }
-    return () => {
-      timeouts.current.forEach(clearTimeout)
-      timeouts.current = []
-    }
-  }, [notifyRef])
-
-  return (
-    <div className="toast-container" aria-live="polite">
-      {notices.map((n) => (
-        <div
-          key={n.id}
-          className={`toast toast-${n.kind}`}
-          role={n.kind === 'error' ? 'alert' : 'status'}
-        >
-          {n.kind === 'error' ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}
-          <span>{n.text}</span>
-          <button
-            className="icon-button"
-            aria-label={t('Đóng thông báo', 'Dismiss notification')}
-            onClick={() => setNotices((old) => old.filter((item) => item.id !== n.id))}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      ))}
-    </div>
-  )
-}
-
+import { ToastHost, type NoticeHandler } from '../../components/ToastHost'
+import { OPS } from '../../components/operationsClasses'
 export default function OperationsProvider({
   children,
   teamScope = false,
@@ -80,8 +40,8 @@ export default function OperationsProvider({
     toastRef.current(text, kind)
   }, [])
   const refresh = useCallback(async () => {
-    if (teamScope && APP_MODE === 'live') {
-      const snapshot = await loadTeamOperationsSnapshot()
+    if (APP_MODE === 'live') {
+      const snapshot = await (teamScope ? loadTeamOperationsSnapshot() : loadLiveSnapshot())
       setInbox(snapshot.inbox)
       setData(snapshot.operations)
       return
@@ -205,16 +165,16 @@ export default function OperationsProvider({
   return (
     <>
       {loading ? (
-        <div className="ops-loading" role="status">
+        <div className={OPS.loading} role="status">
           <LoaderCircle className="spin" size={24} />
           <h2>{t('Đang tải dữ liệu vận hành…', 'Loading operations…')}</h2>
         </div>
       ) : error || !stateValue ? (
-        <div className="ops-load-error">
+        <div className={OPS.loading}>
           <AlertCircle size={34} />
           <h2>{t('Không thể tải phân hệ', 'Unable to load module')}</h2>
           <p>{operationsErrorMessage(error, locale)}</p>
-          <div className="ops-record-actions">
+          <div className={OPS.recordActions}>
             <button className="button button-primary" onClick={() => void load()}>
               {t('Thử lại', 'Try again')}
             </button>

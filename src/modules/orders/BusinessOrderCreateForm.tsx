@@ -8,6 +8,8 @@ import { money } from '../../lib/operationDomain'
 import type { CreateOrderInput, OperationsData } from '../operations/types'
 import { APP_MODE } from '../../services/inboxService'
 import type { InventorySnapshot } from '../inventory/types'
+import { OrderAvailability } from './OrderAvailability'
+import { OPS } from '../../components/operationsClasses'
 
 type OrderLineInput = { key: number; productId: string; quantity: string }
 
@@ -54,11 +56,6 @@ export default function BusinessOrderCreateForm({
     const quantity = Number(line.quantity)
     return sum + (Number.isSafeInteger(quantity) && quantity > 0 ? price * quantity : 0)
   }, 0)
-  const availableFor = (productId: string) =>
-    inventory.balances
-      .filter((balance) => balance.warehouseId === warehouseId && balance.skuId === productId)
-      .reduce((sum, balance) => sum + balance.available, 0)
-
   const chooseCustomer = (id: string) => {
     setCustomerId(id)
     const selected = inbox.customers.find((item) => item.id === id)
@@ -154,15 +151,15 @@ export default function BusinessOrderCreateForm({
         if (!busy) onClose()
       }}
     >
-      <form className="ops-form" onSubmit={(event) => void submit(event)}>
+      <form className={OPS.form} onSubmit={(event) => void submit(event)}>
         <div className="modal-body">
-          <p className="ops-inline-notice">
+          <p className={OPS.inlineNotice}>
             {t(
               'Đơn hàng dùng khách hàng chuẩn và sản phẩm, giá, tồn kho hiện có. Tạo đơn nháp chưa giữ hàng.',
               'Orders use canonical customers and current products, prices and stock. Draft creation does not reserve stock.',
             )}
           </p>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Khách hàng', 'Customer')}
             <select
               required
@@ -178,7 +175,7 @@ export default function BusinessOrderCreateForm({
               ))}
             </select>
           </label>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Kho xuất', 'Source warehouse')}
             <select
               required
@@ -197,8 +194,8 @@ export default function BusinessOrderCreateForm({
           {lines.map((line, index) => {
             const product = productById.get(line.productId)
             return (
-              <section className="ops-form-section" key={line.key}>
-                <label className="ops-field">
+              <section className={OPS.formSection} key={line.key}>
+                <label className={OPS.field}>
                   {t(`Sản phẩm ${index + 1}`, `Product ${index + 1}`)}
                   <select
                     required
@@ -214,7 +211,7 @@ export default function BusinessOrderCreateForm({
                     ))}
                   </select>
                 </label>
-                <label className="ops-field">
+                <label className={OPS.field}>
                   {t(`Số lượng ${index + 1}`, `Quantity ${index + 1}`)}
                   <input
                     required
@@ -228,9 +225,15 @@ export default function BusinessOrderCreateForm({
                   />
                 </label>
                 {product && (
-                  <p className="ops-form-hint">
+                  <p className={OPS.formHint}>
                     {money(product.price, locale)} ·{' '}
-                    {t('Khả dụng tại kho', 'Available at warehouse')}: {availableFor(product.id)}
+                    {t('Khả dụng tại kho', 'Available at warehouse')}:{' '}
+                    <OrderAvailability
+                      key={JSON.stringify([product.id, warehouseId])}
+                      inventory={inventory}
+                      productId={product.id}
+                      warehouseId={warehouseId}
+                    />
                   </p>
                 )}
                 {lines.length > 1 && (
@@ -263,11 +266,11 @@ export default function BusinessOrderCreateForm({
             <Plus size={14} />
             {t('Thêm sản phẩm', 'Add product')}
           </button>
-          <p className="ops-form-hint">
+          <p className={OPS.formHint}>
             {t('Tạm tính', 'Subtotal')}: {money(lineTotal, locale)}
           </p>
-          <div className="ops-form-grid">
-            <label className="ops-field">
+          <div className={`${OPS.fieldGrid} my-3.5`}>
+            <label className={OPS.fieldInGrid}>
               {t('Giảm giá (₫)', 'Discount (VND)')}
               <input
                 type="number"
@@ -278,7 +281,7 @@ export default function BusinessOrderCreateForm({
                 onChange={(event) => setDiscount(event.target.value)}
               />
             </label>
-            <label className="ops-field">
+            <label className={OPS.fieldInGrid}>
               {t('Phí giao hàng (₫)', 'Shipping fee (VND)')}
               <input
                 type="number"
@@ -290,7 +293,7 @@ export default function BusinessOrderCreateForm({
               />
             </label>
           </div>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Phương thức thanh toán', 'Payment method')}
             <select
               value={paymentMethod}
@@ -303,7 +306,7 @@ export default function BusinessOrderCreateForm({
               <option value="bank_transfer">{t('Chuyển khoản', 'Bank transfer')}</option>
             </select>
           </label>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Tên người nhận', 'Recipient name')}
             <input
               required
@@ -313,7 +316,7 @@ export default function BusinessOrderCreateForm({
               onChange={(event) => setRecipientName(event.target.value)}
             />
           </label>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Số điện thoại', 'Phone')}
             <input
               required
@@ -323,7 +326,7 @@ export default function BusinessOrderCreateForm({
               onChange={(event) => setRecipientPhone(event.target.value)}
             />
           </label>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Địa chỉ giao hàng', 'Shipping address')}
             <textarea
               required
@@ -333,7 +336,7 @@ export default function BusinessOrderCreateForm({
               onChange={(event) => setShippingAddress(event.target.value)}
             />
           </label>
-          <label className="ops-field">
+          <label className={OPS.field}>
             {t('Ghi chú', 'Note')}
             <textarea
               maxLength={5000}
@@ -343,7 +346,7 @@ export default function BusinessOrderCreateForm({
             />
           </label>
           {error && (
-            <p className="ops-form-error" role="alert">
+            <p className={OPS.formError} role="alert">
               {error}
             </p>
           )}

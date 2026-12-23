@@ -6,6 +6,7 @@ import type {
   LeadDistributionChannel,
 } from '../../services/channelDistribution'
 import { ChannelIcon } from '../shared'
+import { CH, channelBrandClass } from './classes'
 
 type Connection = AdminDistributionChannel | LeadDistributionChannel
 
@@ -24,11 +25,11 @@ function CompactPeople({ names }: { names: string[] }) {
   const shown = names.slice(0, 2)
   const extra = names.length - shown.length
   return (
-    <div className="channel-table-people" title={names.join(', ')}>
+    <div className={CH.tablePeople} title={names.join(', ')}>
       {shown.length ? (
         shown.map((name, index) => (
           <span
-            className="channel-table-avatar"
+            className={CH.tableAvatar}
             style={{ zIndex: shown.length - index }}
             key={`${name}-${index}`}
             title={name}
@@ -37,14 +38,10 @@ function CompactPeople({ names }: { names: string[] }) {
           </span>
         ))
       ) : (
-        <span className="channel-unassigned-label">
-          {t('Chưa có người phụ trách', 'No assignee')}
-        </span>
+        <span className={CH.unassignedLabel}>{t('Chưa có người phụ trách', 'No assignee')}</span>
       )}
-      {extra > 0 && <span className="channel-table-more">+{extra}</span>}
-      {names.length > 0 && (
-        <span className="channel-table-names">{names.slice(0, 2).join(', ')}</span>
-      )}
+      {extra > 0 && <span className={`ml-[9px] ${CH.tableMore}`}>+{extra}</span>}
+      {names.length > 0 && <span className={CH.tableNames}>{names.slice(0, 2).join(', ')}</span>}
     </div>
   )
 }
@@ -52,18 +49,18 @@ function CompactPeople({ names }: { names: string[] }) {
 function CompactCategories({ categories }: { categories: string[] }) {
   const { t } = useI18n()
   return categories.length ? (
-    <div className="channel-table-tags" title={categories.join(', ')}>
+    <div className={CH.tableTags} title={categories.join(', ')}>
       {categories.slice(0, 3).map((category) => (
         <span key={category}>{category}</span>
       ))}
       {categories.length > 3 && (
-        <span className="channel-table-more" title={categories.slice(3).join(', ')}>
+        <span className={CH.tableMore} title={categories.slice(3).join(', ')}>
           +{categories.length - 3}
         </span>
       )}
     </div>
   ) : (
-    <span className="channel-unassigned-label">{t('Chưa gán', 'Not assigned')}</span>
+    <span className={CH.unassignedLabel}>{t('Chưa gán', 'Not assigned')}</span>
   )
 }
 
@@ -87,12 +84,12 @@ export default function ChannelDistributionTable({
   const allSelected =
     isAdmin && connections.length > 0 && connections.every((item) => selectedIds.includes(item.id))
   return (
-    <div className="channel-table-wrap">
-      <table className={`channel-distribution-table ${isAdmin ? 'is-admin' : 'is-manager'}`}>
+    <div className={CH.tableWrap}>
+      <table className={CH.table}>
         <thead>
           <tr>
             {isAdmin && (
-              <th className="channel-select-cell">
+              <th className={CH.selectCell}>
                 <input
                   type="checkbox"
                   aria-label={t('Chọn tất cả trang này', 'Select all on this page')}
@@ -132,7 +129,7 @@ export default function ChannelDistributionTable({
                 ? managerConnection.saleIds.length > 0
                 : 'leaderIds' in connection && connection.leaderIds.length > 0)
             const status = managerConnection ? (
-              <span className="channel-table-status is-pending">
+              <span className={`${CH.tableStatus} ${CH.tableStatusPending}`}>
                 <MessageSquareText size={13} />
                 {t(
                   `${managerConnection.unassignedOpenCount} chờ gán`,
@@ -140,11 +137,11 @@ export default function ChannelDistributionTable({
                 )}
               </span>
             ) : configured ? (
-              <span className="channel-table-status is-configured">
+              <span className={`${CH.tableStatus} ${CH.tableStatusConfigured}`}>
                 <CheckCircle2 size={13} /> {t('Đã cấu hình', 'Configured')}
               </span>
             ) : (
-              <span className="channel-table-status needs-setup">
+              <span className={`${CH.tableStatus} ${CH.tableStatusPending}`}>
                 <CircleAlert size={13} />
                 {'leaderIds' in connection && !connection.leaderIds.length
                   ? t('Thiếu Lead', 'Lead needed')
@@ -163,7 +160,7 @@ export default function ChannelDistributionTable({
             return (
               <tr key={connection.id}>
                 {isAdmin && (
-                  <td className="channel-select-cell">
+                  <td className={CH.selectCell}>
                     <input
                       type="checkbox"
                       aria-label={t(
@@ -176,11 +173,11 @@ export default function ChannelDistributionTable({
                   </td>
                 )}
                 <td>
-                  <div className="channel-table-account">
-                    <span className={`channel-platform-icon channel-brand-${connection.channel}`}>
+                  <div className={CH.tableAccount}>
+                    <span className={channelBrandClass(connection.channel, 'sm')}>
                       <ChannelIcon channel={connection.channel} size={17} />
                     </span>
-                    <span>
+                    <span className={CH.tableAccountCopy}>
                       <strong title={connection.accountName}>{connection.accountName}</strong>
                       <small>{platformName(connection.channel, t)}</small>
                     </span>
@@ -190,7 +187,7 @@ export default function ChannelDistributionTable({
                   <CompactCategories categories={connection.categories} />
                 </td>
                 <td>
-                  <div className="channel-table-assignees">
+                  <div className={CH.tableAssignees}>
                     <CompactPeople names={names} />
                     {managerConnection && (
                       <small>
@@ -203,7 +200,7 @@ export default function ChannelDistributionTable({
                 <td>
                   <button
                     type="button"
-                    className="channel-table-action"
+                    className={CH.tableAction}
                     aria-label={
                       isAdmin
                         ? t(
@@ -227,7 +224,7 @@ export default function ChannelDistributionTable({
         </tbody>
       </table>
       {!connections.length && (
-        <p className="channel-table-empty">
+        <p className={CH.tableEmpty}>
           {t('Không có kênh trong trang này.', 'No channels on this page.')}
         </p>
       )}
