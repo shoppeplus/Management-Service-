@@ -5,7 +5,13 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { AppAccessContext, DEMO_ACCESS } from '../../lib/access'
 import { useCatalogCategoryTree } from '../../lib/useCatalogCategoryTree'
 import { createDemoCatalog } from '../../services/demoCatalogStore'
-import { filterProducts, groupVariants, consultationText, stockLevel } from './domain'
+import {
+  UNCATEGORIZED_CATEGORY_ID,
+  filterProducts,
+  groupVariants,
+  consultationText,
+  stockLevel,
+} from './domain'
 import { ProductCatalogTable } from './ui/ProductCatalogTable'
 import ProductsPage from './ui/ProductsPage'
 
@@ -22,6 +28,18 @@ it('lọc nhánh cha, con và tìm không dấu theo tên hoặc mã SKU', () =>
   const rows = filterProducts(products, categories, 'sub-camera', 'sku-dt')
   expect(rows.map((p) => p.id)).toEqual(['PROD-011'])
   expect(filterProducts(products, categories, 'cat-home', 'SKU-DT-011')).toEqual([])
+  const uncategorized = {
+    ...products[0],
+    id: 'UNCAT-1',
+    sku: 'UNCAT-SKU',
+    category: '',
+    subCategory: '',
+  }
+  expect(
+    filterProducts([...products, uncategorized], categories, UNCATEGORIZED_CATEGORY_ID, '').map(
+      (p) => p.id,
+    ),
+  ).toEqual(['UNCAT-1'])
 })
 it('hiển thị trạng thái rỗng trực quan thay vì để bảng trống một màu', () => {
   render(<ProductCatalogTable products={[]} showCost={false} onOpen={() => {}} />)

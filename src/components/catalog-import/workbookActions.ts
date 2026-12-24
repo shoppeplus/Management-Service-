@@ -8,8 +8,12 @@ export const catalogImportModes: {
   vi: string
   en: string
 }[] = [
-  { value: 'opening_stock', vi: 'Tạo danh mục + tồn đầu kỳ', en: 'Create catalog + opening stock' },
-  { value: 'update_catalog', vi: 'Cập nhật danh mục', en: 'Update catalog' },
+  {
+    value: 'opening_stock',
+    vi: 'Tạo sản phẩm mới + tồn đầu kỳ',
+    en: 'Create new products + opening stock',
+  },
+  { value: 'update_catalog', vi: 'Cập nhật thông tin sản phẩm', en: 'Update product details' },
   { value: 'reconcile_stock', vi: 'Kiểm kê và cân bằng tồn', en: 'Reconcile stock count' },
 ]
 

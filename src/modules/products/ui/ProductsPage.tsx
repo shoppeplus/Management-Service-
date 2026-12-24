@@ -20,7 +20,13 @@ import { useCatalogCategoryTree } from '../../../lib/useCatalogCategoryTree'
 import { APP_MODE } from '../../../services/inboxService'
 import { inventoryService } from '../../../services/inventory'
 import { loadMarketplaceReconciliation } from '../../../services/marketplaceInventory'
-import { filterProducts, stockLevel, modeLabels, englishModeLabels } from '../domain'
+import {
+  UNCATEGORIZED_CATEGORY_ID,
+  filterProducts,
+  stockLevel,
+  modeLabels,
+  englishModeLabels,
+} from '../domain'
 import type { Category } from '../types'
 import { CategoryTreeSidebar } from './CategoryTreeSidebar'
 import { CategoryEditor } from './CategoryEditor'
@@ -57,17 +63,21 @@ export default function ProductsPage() {
   const allowed = (permission: string) => access.permissions.includes(permission)
   const current = products.find((p) => p.id === detail)
   const editing = products.find((p) => p.id === editor)
-  const branch = categories
-    .flatMap((parent) => [parent, ...parent.children])
-    .find((node) => node.id === selected)
+  const isUncategorized = selected === UNCATEGORIZED_CATEGORY_ID
+  const branch = isUncategorized
+    ? undefined
+    : categories
+        .flatMap((parent) => [parent, ...parent.children])
+        .find((node) => node.id === selected)
+  const selectedCategoryKey = isUncategorized ? UNCATEGORIZED_CATEGORY_ID : (branch?.id ?? '')
   const [stock, setStock] = useState('all')
   const [sort, setSort] = useState('default')
   const [mode, setMode] = useState('')
   const modes = locale === 'vi' ? modeLabels : englishModeLabels
   const matches = useMemo(() => {
-    const found = filterProducts(products, categories, branch?.id ?? '', query)
+    const found = filterProducts(products, categories, selectedCategoryKey, query)
     return mode ? found.filter((p) => p.fulfillmentMode === mode) : found
-  }, [products, categories, branch?.id, query, mode])
+  }, [products, categories, selectedCategoryKey, query, mode])
   const filters = [
     {
       id: 'all',
@@ -98,7 +108,7 @@ export default function ProductsPage() {
       items: matches.filter((p) => stockLevel(p) === 'out'),
     },
   ]
-  const filtered = Boolean(branch || query || mode || stock !== 'all')
+  const filtered = Boolean(branch || isUncategorized || query || mode || stock !== 'all')
   const rows = filters.find((filter) => filter.id === stock)?.items.slice() ?? []
   if (sort === 'name') rows.sort((a, b) => a.name.localeCompare(b.name, locale, { numeric: true }))
   if (sort === 'stock') rows.sort((a, b) => a.available - b.available)
@@ -219,6 +229,7 @@ export default function ProductsPage() {
               categories={categories}
               products={products}
               branch={branch}
+              selectedId={selectedCategoryKey}
               select={select}
               onEdit={admin ? editCategory : undefined}
             />
@@ -300,6 +311,7 @@ export default function ProductsPage() {
                 <div className="flex items-center justify-between gap-2 px-[18px] pb-3 text-(--secondary-text) wrap-anywhere">
                   <span role="status">
                     {branch && <strong>{branch.name} · </strong>}
+                    {isUncategorized && <strong>{t('Chưa phân loại', 'Uncategorized')} · </strong>}
                     {rows.length} / {products.length} SKU
                   </span>
                   <button

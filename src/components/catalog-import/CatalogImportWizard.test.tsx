@@ -55,7 +55,6 @@ function openWizard(locale: 'vi' | 'en') {
       />
     </I18nContext.Provider>,
   )
-  fireEvent.click(screen.getByRole('button', { name: t('Chọn file', 'Choose file') }))
   const input = screen.getByLabelText(t('Chọn file .xlsx', 'Choose .xlsx file'))
   return {
     upload: (bytes: Uint8Array) =>
@@ -70,7 +69,7 @@ function openWizard(locale: 'vi' | 'en') {
           ],
         },
       }),
-    next: screen.getByRole('button', { name: t('Tiếp tục', 'Continue') }),
+    next: screen.getByRole('button', { name: t('Gửi duyệt nhập kho', 'Submit import') }),
   }
 }
 
@@ -114,4 +113,111 @@ it('never restores stale valid rows if the replacement fails before the first fi
   expect(screen.getByRole('alert')).toHaveTextContent(/cannot read/i)
   expect(screen.queryByText('QA-01')).toBeNull()
   expect(next).toBeDisabled()
+})
+
+it('allows skipping duplicate SKU errors or switching to update mode when eligible rows exist', async () => {
+  const t = (vi: string) => vi
+  const mixedWorkbook = createCatalogExportWorkbook({ warehouses, categories }, [
+    [
+      'DEMO-001',
+      'Sản phẩm cũ',
+      'Điện tử',
+      'Camera',
+      'stocked',
+      'piece',
+      500,
+      4,
+      100,
+      0,
+      10,
+      0,
+      'No',
+      0,
+      '',
+      '',
+    ],
+    [
+      'DEMO-003',
+      'Sản phẩm mới',
+      '',
+      '',
+      'stocked',
+      'piece',
+      500,
+      4,
+      100,
+      0,
+      10,
+      0,
+      'No',
+      0,
+      '',
+      '',
+    ],
+  ])
+  render(
+    <I18nContext.Provider value={{ locale: 'vi', t, label: (s) => s, setLocale: vi.fn() }}>
+      <CatalogImportWizard
+        warehouses={warehouses}
+        categories={categories}
+        existingSkus={[{ sku: 'DEMO-001' }]}
+        onClose={vi.fn()}
+      />
+    </I18nContext.Provider>,
+  )
+  const input = screen.getByLabelText('Chọn file .xlsx')
+  fireEvent.change(input, {
+    target: {
+      files: [
+        {
+          name: 'mixed.xlsx',
+          size: mixedWorkbook.length,
+          arrayBuffer: async () => mixedWorkbook.slice().buffer,
+        },
+      ],
+    },
+  })
+  await screen.findByText('DEMO-003')
+  const submitButton = screen.getByRole('button', { name: 'Gửi duyệt nhập kho' })
+  expect(submitButton).toBeDisabled()
+
+  fireEvent.click(screen.getByRole('checkbox'))
+  expect(submitButton).toBeEnabled()
+
+  const existingOnlyWorkbook = createCatalogExportWorkbook({ warehouses, categories }, [
+    [
+      'DEMO-001',
+      'Sản phẩm cũ',
+      'Điện tử',
+      'Camera',
+      'stocked',
+      'piece',
+      500,
+      4,
+      100,
+      0,
+      10,
+      0,
+      'No',
+      0,
+      '',
+      '',
+    ],
+  ])
+  fireEvent.change(input, {
+    target: {
+      files: [
+        {
+          name: 'existing-only.xlsx',
+          size: existingOnlyWorkbook.length,
+          arrayBuffer: async () => existingOnlyWorkbook.slice().buffer,
+        },
+      ],
+    },
+  })
+  await screen.findByRole('button', { name: 'Đổi sang Cập nhật danh mục' })
+  expect(submitButton).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi sang Cập nhật danh mục' }))
+  expect(submitButton).toBeEnabled()
+  expect(screen.queryByRole('checkbox')).toBeNull()
 })

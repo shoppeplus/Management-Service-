@@ -18,13 +18,25 @@ describe('catalog spreadsheet validation', () => {
     expect(parseVndInteger('-10').error).toMatch(/âm/i)
   })
 
-  it('marks invalid categories and missing opening-stock costs as errors', () => {
+  it('treats categories as fully optional while still blocking missing opening-stock costs', () => {
+    const categories = [
+      {
+        id: 'cat',
+        code: 'THIET_BI',
+        name: 'Thiết bị',
+        englishName: 'Equipment',
+        parentId: null,
+        sortOrder: 1,
+        active: true,
+        children: [],
+      },
+    ]
     const result = validateCatalogRows(
       [
         {
           sku: 'A-1',
-          name: 'Sản phẩm',
-          category: 'Sai danh mục',
+          name: 'Sản phẩm thiếu giá vốn',
+          category: 'Danh mục mới',
           subCategory: '',
           fulfillmentMode: 'stocked',
           unit: 'Cái',
@@ -32,25 +44,73 @@ describe('catalog spreadsheet validation', () => {
           quantity: 2,
           cost: undefined,
         },
-      ],
-      'opening_stock',
-      [
         {
-          id: 'cat',
-          code: 'THIET_BI',
-          name: 'Thiết bị',
-          englishName: 'Equipment',
-          parentId: null,
-          sortOrder: 1,
-          active: true,
-          children: [],
+          sku: 'A-2',
+          name: 'Sản phẩm chưa gắn danh mục',
+          category: '',
+          subCategory: '',
+          fulfillmentMode: 'stocked',
+          unit: 'Cái',
+          price: 100,
+          quantity: 2,
+          cost: 50,
+        },
+        {
+          sku: 'A-3',
+          name: 'Chỉ có danh mục con',
+          category: '',
+          subCategory: 'Con lạc loài',
+          fulfillmentMode: 'stocked',
+          unit: 'Cái',
+          price: 100,
+          quantity: 0,
+          cost: 50,
         },
       ],
+      'opening_stock',
+      categories,
       [],
     )
     expect(result.rows[0].severity).toBe('error')
-    expect(result.rows[0].issues.join(' ')).toMatch(/danh mục/i)
     expect(result.rows[0].issues.join(' ')).toMatch(/giá vốn/i)
+    expect(result.rows[0].data.category).toBe('')
+    expect(result.rows[1].severity).toBe('valid')
+    expect(result.rows[1].issues).toHaveLength(0)
+    expect(result.rows[1].warnings).toHaveLength(0)
+    expect(result.rows[2].severity).toBe('valid')
+    expect(result.rows[2].data.category).toBe('')
+    expect(result.rows[2].data.subCategory).toBe('')
+
+    const withDefault = validateCatalogRows(
+      [
+        {
+          sku: 'A-4',
+          name: 'Dùng danh mục mặc định',
+          category: '',
+          subCategory: '',
+          fulfillmentMode: 'stocked',
+          unit: 'Cái',
+          price: 100,
+          quantity: 1,
+          cost: 50,
+        },
+      ],
+      'opening_stock',
+      categories,
+      [],
+      { category: 'Thiết bị' },
+    )
+    expect(withDefault.rows[0].severity).toBe('valid')
+    expect(withDefault.rows[0].data.category).toBe('Thiết bị')
+
+    const reconcile = validateCatalogRows(
+      [{ sku: 'A-1', name: 'Kiểm kê nhanh', category: '', subCategory: '', quantity: 5 }],
+      'reconcile_stock',
+      categories,
+      [{ sku: 'A-1', cost: 50, onHand: 2 }],
+    )
+    expect(reconcile.errorCount).toBe(0)
+    expect(reconcile.rows[0].warnings.join(' ')).not.toMatch(/danh mục/i)
   })
 
   it('marks duplicate SKUs as errors and commercial price or stock limits as warnings', () => {

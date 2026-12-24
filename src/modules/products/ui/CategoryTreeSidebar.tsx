@@ -1,6 +1,7 @@
-import { FolderTree, ChevronRight, Plus, Pencil, Layers3 } from 'lucide-react'
+import { FolderTree, ChevronRight, Plus, Pencil, Layers3, Tag } from 'lucide-react'
 import { useId, useMemo, useRef, useState } from 'react'
 import type { Category, CategoryBranch, CatalogProduct } from '../types'
+import { UNCATEGORIZED_CATEGORY_ID } from '../domain'
 import { categoryOf } from '../../../lib/catalogBranches'
 import { useI18n } from '../../../i18n'
 import { PC } from './classes'
@@ -9,12 +10,21 @@ interface Props {
   categories: CategoryBranch[]
   products: CatalogProduct[]
   branch?: Category
+  selectedId?: string
   select: (id: string) => void
   onEdit?: (category: Category | null) => void
 }
-export function CategoryTreeSidebar({ categories, products, branch, select, onEdit }: Props) {
+export function CategoryTreeSidebar({
+  categories,
+  products,
+  branch,
+  selectedId,
+  select,
+  onEdit,
+}: Props) {
   const { t } = useI18n()
-  const selected = branch?.id
+  const selected = selectedId || branch?.id || ''
+  const isUncategorized = selected === UNCATEGORIZED_CATEGORY_ID
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const treeId = useId()
   const [showCategories, setShowCategories] = useState(false)
@@ -24,14 +34,19 @@ export function CategoryTreeSidebar({ categories, products, branch, select, onEd
     select(id)
     setShowCategories(false)
   }
-  const counts = useMemo(() => {
+  const { counts, uncategorizedCount } = useMemo(() => {
     const totals = new Map<string, number>()
+    let uncategorized = 0
     for (const p of products) {
       const path = categoryOf(categories, p)
-      for (const node of [path?.parent, path?.child])
+      if (!path) {
+        uncategorized++
+        continue
+      }
+      for (const node of [path.parent, path.child])
         if (node) totals.set(node.id, (totals.get(node.id) ?? 0) + 1)
     }
-    return totals
+    return { counts: totals, uncategorizedCount: uncategorized }
   }, [categories, products])
   function row(node: Category) {
     return (
@@ -71,7 +86,11 @@ export function CategoryTreeSidebar({ categories, products, branch, select, onEd
       >
         <FolderTree size={18} aria-hidden="true" />
         {t('Danh mục', 'Categories')}
-        <small className="truncate">{branch?.name ?? t('Tất cả', 'All')}</small>
+        <small className="truncate">
+          {isUncategorized
+            ? t('Chưa phân loại', 'Uncategorized')
+            : (branch?.name ?? t('Tất cả', 'All'))}
+        </small>
         <ChevronRight size={16} aria-hidden="true" />
       </button>
       <div id={treeId} className={PC.categoryTree}>
@@ -88,6 +107,17 @@ export function CategoryTreeSidebar({ categories, products, branch, select, onEd
           {t('Tất cả sản phẩm', 'All products')}
           <small>{products.length}</small>
         </button>
+        {(uncategorizedCount > 0 || isUncategorized) && (
+          <button
+            className={PC.all}
+            aria-current={isUncategorized ? 'true' : undefined}
+            onClick={() => choose(UNCATEGORIZED_CATEGORY_ID)}
+          >
+            <Tag size={16} />
+            {t('Chưa phân loại', 'Uncategorized')}
+            <small>{uncategorizedCount}</small>
+          </button>
+        )}
         <ul>
           {categories.map((root) => (
             <li key={root.id}>

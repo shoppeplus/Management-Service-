@@ -137,11 +137,13 @@ const boolFrom = (value: unknown, issues: string[]) => {
   return false
 }
 
-const matchesCategoryTree = (row: CatalogImportRow, categories: CategoryBranch[]): boolean => {
-  const parent = categories.find((item) => matchesLabel(item, row.category))
-  if (!parent || parent.parentId) return false
-  if (!row.subCategory) return true
-  return parent.children.some((item) => matchesLabel(item, row.subCategory))
+const resolveCategoryMatch = (row: CatalogImportRow, categories: CategoryBranch[]) => {
+  if (!row.category) return { matched: false, parent: undefined, child: undefined }
+  const parent = categories.find((item) => !item.parentId && matchesLabel(item, row.category))
+  if (!parent) return { matched: false, parent: undefined, child: undefined }
+  if (!row.subCategory) return { matched: true, parent, child: undefined }
+  const child = parent.children.find((item) => matchesLabel(item, row.subCategory))
+  return { matched: Boolean(child), parent, child }
 }
 
 function normalizeRow(raw: Record<string, unknown>, line: number): ValidatedCatalogRow {
@@ -184,21 +186,50 @@ function normalizeRow(raw: Record<string, unknown>, line: number): ValidatedCata
   return { line, data, severity: issues.length ? 'error' : 'valid', issues, warnings: [] }
 }
 
+export interface DefaultImportCategory {
+  category: string
+  subCategory?: string
+}
+
 export function validateCatalogRows(
   rawRows: Record<string, unknown>[],
   mode: CatalogImportMode,
   categories: CategoryBranch[],
   existingSkus: ExistingCatalogSku[],
+  defaultCategory?: DefaultImportCategory,
 ) {
   const seen = new Set<string>()
   const existing = new Map(existingSkus.map((item) => [foldCatalogText(item.sku), item]))
+  const fallbackCategory = defaultCategory?.category.trim() ?? ''
+  const fallbackSubCategory = fallbackCategory ? (defaultCategory?.subCategory?.trim() ?? '') : ''
   const rows = rawRows.map((raw, index) => {
     const result = normalizeRow(raw, index + 2)
+    if (
+      mode === 'opening_stock' &&
+      !result.data.category &&
+      !result.data.subCategory &&
+      fallbackCategory
+    ) {
+      result.data.category = fallbackCategory
+      result.data.subCategory = fallbackSubCategory
+    }
     const sku = foldCatalogText(result.data.sku)
     if (seen.has(sku)) result.issues.push('SKU bị lặp trong file.')
     seen.add(sku)
-    if (!matchesCategoryTree(result.data, categories))
-      result.issues.push('Danh mục cha/con không khớp cây danh mục hiện tại.')
+    if (mode !== 'reconcile_stock') {
+      if (!result.data.category) {
+        result.data.subCategory = ''
+      } else {
+        const match = resolveCategoryMatch(result.data, categories)
+        if (match.matched && match.parent) {
+          result.data.category = match.parent.name
+          result.data.subCategory = match.child?.name ?? ''
+        } else {
+          result.data.category = ''
+          result.data.subCategory = ''
+        }
+      }
+    }
     const found = existing.get(sku)
     if (mode === 'opening_stock' && found)
       result.issues.push('SKU đã tồn tại; không thể dùng chế độ tồn đầu kỳ.')

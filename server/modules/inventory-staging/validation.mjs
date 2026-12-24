@@ -6,19 +6,21 @@ import { DomainError } from '../../database.mjs'
 
 const aliases = (row) => categoryAliases(row)
 
-function categoryMatches(row, categories) {
+function resolveCategoryMatch(row, categories) {
+  if (!row.category) return { matched: false, parent: null, child: null }
   const parent = categories.find(
     (category) =>
       !category.parentId &&
       [...aliases(category)].some((alias) => alias === normalizeCategory(row.category)),
   )
-  if (!parent) return false
-  if (!row.subCategory) return true
-  return categories.some(
-    (child) =>
-      child.parentId === parent.id &&
-      [...aliases(child)].some((alias) => alias === normalizeCategory(row.subCategory)),
+  if (!parent) return { matched: false, parent: null, child: null }
+  if (!row.subCategory) return { matched: true, parent, child: null }
+  const child = categories.find(
+    (item) =>
+      item.parentId === parent.id &&
+      [...aliases(item)].some((alias) => alias === normalizeCategory(row.subCategory)),
   )
+  return { matched: Boolean(child), parent, child: child ?? null }
 }
 
 export async function validateBatchRows(db, actor, repository, batch) {
@@ -72,8 +74,23 @@ export async function validateBatchRows(db, actor, repository, batch) {
     }
     if (seen.has(normalizedSku)) errors.push(`Dòng ${rowNumber}: SKU bị trùng trong file.`)
     seen.add(normalizedSku)
-    if (!categoryMatches(row, categories))
-      errors.push(`Dòng ${rowNumber}: Danh mục cha/con không khớp cây danh mục hiện tại.`)
+    let resolvedCategory = row.category
+    let resolvedSubCategory = row.subCategory
+    if (batch.importMode !== 'reconcile_stock') {
+      if (!row.category) {
+        resolvedCategory = ''
+        resolvedSubCategory = ''
+      } else {
+        const match = resolveCategoryMatch(row, categories)
+        if (match.matched) {
+          resolvedCategory = match.parent.name
+          resolvedSubCategory = match.child?.name ?? ''
+        } else {
+          resolvedCategory = ''
+          resolvedSubCategory = ''
+        }
+      }
+    }
     if (batch.importMode === 'opening_stock') {
       if (existing) errors.push(`Dòng ${rowNumber}: SKU đã tồn tại, không thể nhập tồn đầu kỳ.`)
       if (row.quantity > 0 && row.cost == null)
@@ -102,7 +119,7 @@ export async function validateBatchRows(db, actor, repository, batch) {
     stagedRows.push({
       rowNumber,
       sku,
-      payload: { ...row, sku },
+      payload: { ...row, sku, category: resolvedCategory, subCategory: resolvedSubCategory },
       severity: warnings.length ? 'warning' : 'valid',
       warnings,
     })

@@ -82,12 +82,14 @@ async function updateCatalog(inventory, actor, rows, repository) {
   for (const row of rows) {
     const current = await repository.sku(row.sku)
     if (!current) fail('SKU_NOT_FOUND', `SKU ${row.sku} không còn tồn tại.`, 409)
+    const category = row.category ? row.category : current.category
+    const subCategory = row.category ? row.subCategory : current.sub_category
     const input = {
       id: current.id,
       sku: row.sku,
       name: row.name,
-      category: row.category,
-      subCategory: row.subCategory,
+      category,
+      subCategory,
       fulfillmentMode: row.fulfillmentMode,
       unit: row.unit,
       price: row.price ?? null,

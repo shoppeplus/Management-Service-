@@ -205,32 +205,90 @@ fixtureTest('rejecting a batch does not create products or move stock', async (t
   const context = await fixture(testContext)
   const { createInventoryStaging } = await import('./service.mjs')
   const staging = createInventoryStaging(context.db, context.inventory)
-  await expect(
-    staging.createBatch(context.actor, {
-      warehouseId: context.warehouse,
-      fileName: 'invalid.xlsx',
-      importMode: 'opening_stock',
-      note: '',
-      rows: [
-        {
-          sku: 'BAD-1',
-          name: 'Invalid category',
-          category: 'Not a category',
-          subCategory: '',
-          fulfillmentMode: 'stocked',
-          unit: 'Cái',
-          price: 100,
-          quantity: 0,
-          cost: 0,
-          serialTracked: false,
-          warrantyMonths: 0,
-          reorderPoint: 0,
-          maxStock: 10,
-          leadTimeDays: 0,
-        },
-      ],
-    }),
-  ).rejects.toThrow(/danh mục/i)
+  const uncategorizedBatch = await staging.createBatch(context.actor, {
+    warehouseId: context.warehouse,
+    fileName: 'uncategorized.xlsx',
+    importMode: 'opening_stock',
+    note: '',
+    rows: [
+      {
+        sku: 'UNCAT-1',
+        name: 'Uncategorized product',
+        category: '',
+        subCategory: 'Camera & An ninh',
+        fulfillmentMode: 'stocked',
+        unit: 'Cái',
+        price: 150,
+        quantity: 3,
+        cost: 80,
+        serialTracked: false,
+        warrantyMonths: 0,
+        reorderPoint: 0,
+        maxStock: 10,
+        leadTimeDays: 0,
+      },
+      {
+        sku: 'UNCAT-2',
+        name: 'Unknown category product',
+        category: 'Danh mục ngoài cây',
+        subCategory: '',
+        fulfillmentMode: 'stocked',
+        unit: 'Cái',
+        price: 150,
+        quantity: 1,
+        cost: 80,
+        serialTracked: false,
+        warrantyMonths: 0,
+        reorderPoint: 0,
+        maxStock: 10,
+        leadTimeDays: 0,
+      },
+    ],
+  })
+  expect(uncategorizedBatch.rows[0].severity).toBe('valid')
+  expect(uncategorizedBatch.rows[0].warnings).toHaveLength(0)
+  expect(uncategorizedBatch.rows[1].severity).toBe('valid')
+  await staging.approveBatch(context.actor, uncategorizedBatch.id, 'uncat-approve-key-1')
+  const createdUncat = context.db
+    .prepare('SELECT category,sub_category FROM inventory_skus WHERE tenant_id=? AND sku=?')
+    .get(context.actor.tenantId, 'UNCAT-1')
+  expect(createdUncat).toEqual({ category: '', sub_category: '' })
+  const createdUnknown = context.db
+    .prepare('SELECT category,sub_category FROM inventory_skus WHERE tenant_id=? AND sku=?')
+    .get(context.actor.tenantId, 'UNCAT-2')
+  expect(createdUnknown).toEqual({ category: '', sub_category: '' })
+
+  await context.command('sku.update', {
+    id: context.sku,
+    category: 'Điện tử',
+    subCategory: 'Camera & An ninh',
+  })
+  const keepCategoryUpdate = await staging.createBatch(context.actor, {
+    warehouseId: context.warehouse,
+    fileName: 'price-only.xlsx',
+    importMode: 'update_catalog',
+    note: '',
+    rows: [
+      {
+        sku: 'LUMI-HC',
+        name: 'Price updated only',
+        category: '',
+        subCategory: '',
+        price: 250,
+        quantity: 0,
+      },
+    ],
+  })
+  await staging.approveBatch(context.actor, keepCategoryUpdate.id, 'keep-cat-update-key-1')
+  const preserved = context.db
+    .prepare('SELECT category,sub_category,price FROM inventory_skus WHERE tenant_id=? AND id=?')
+    .get(context.actor.tenantId, context.sku)
+  expect(preserved).toEqual({
+    category: 'Điện tử',
+    sub_category: 'Camera & An ninh',
+    price: 250,
+  })
+
   const batch = await staging.createBatch(context.actor, {
     warehouseId: context.warehouse,
     fileName: 'reject.xlsx',

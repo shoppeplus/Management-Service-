@@ -24,7 +24,7 @@ export const batchRowSchema = z
   .strictObject({
     sku: z.string().trim().min(1).max(50),
     name: z.string().trim().min(1).max(200),
-    category: z.string().trim().min(1).max(200),
+    category: z.string().trim().max(200).default(''),
     subCategory: z.string().trim().max(200).default(''),
     fulfillmentMode: z.enum(['stocked', 'bundle', 'preorder', 'gift']).default('stocked'),
     unit: z.string().trim().min(1).max(100).default('Cái'),

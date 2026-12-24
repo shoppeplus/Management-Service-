@@ -8,7 +8,7 @@ import type {
 const rowInputSchema = z.strictObject({
   sku: z.string().min(1).max(50),
   name: z.string().min(1).max(200),
-  category: z.string().min(1).max(200),
+  category: z.string().max(200),
   subCategory: z.string().max(200),
   fulfillmentMode: z.enum(['stocked', 'bundle', 'preorder', 'gift']),
   unit: z.string().min(1).max(100),

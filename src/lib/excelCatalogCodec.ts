@@ -77,15 +77,13 @@ function makeWorkbookSheets(
     escapeFormulas?: boolean
   },
 ): StyledWorksheetInput[] {
-  const firstParent = input.categories[0]
-  const firstChild = firstParent?.children[0]
   const defaultDataRows: (string | number)[][] = [
     [...CATALOG_HEADERS],
     [
       'DEMO-001',
       'Sản phẩm mẫu 1',
-      firstParent?.name ?? 'Chọn danh mục',
-      firstChild?.name ?? '',
+      '',
+      '',
       'stocked',
       'Cái',
       250000,
@@ -102,8 +100,8 @@ function makeWorkbookSheets(
     [
       'DEMO-002',
       'Sản phẩm mẫu 2',
-      firstParent?.name ?? 'Chọn danh mục',
-      firstChild?.name ?? '',
+      '',
+      '',
       'preorder',
       'Cái',
       490000,
@@ -133,18 +131,18 @@ function makeWorkbookSheets(
     ['Chế độ nhập', 'Cách dùng', 'Lưu ý kiểm duyệt'],
     [
       'opening_stock',
-      'Tạo SKU mới và nhập tồn đầu kỳ',
-      'SKU chưa tồn tại; số lượng lớn hơn 0 bắt buộc có giá vốn.',
+      'Tạo sản phẩm mới và nhập tồn đầu kỳ',
+      'SKU chưa tồn tại; số lượng > 0 cần giá vốn. Cột danh mục có thể để trống (sẽ vào Chưa phân loại).',
     ],
     [
       'update_catalog',
-      'Cập nhật thông tin SKU đã có',
-      'Không làm thay đổi số dư tồn kho hiện tại.',
+      'Cập nhật thông tin sản phẩm đã có',
+      'Không đổi tồn kho. Để trống cột danh mục để giữ nguyên danh mục hiện tại.',
     ],
     [
       'reconcile_stock',
       'Đối chiếu tồn thực tế và điều chỉnh chênh lệch',
-      'Số lượng tồn là mục tiêu kiểm kê, không phải lượng cộng thêm.',
+      'Số lượng tồn là mục tiêu kiểm kê; không bắt buộc nhập cột danh mục.',
     ],
     ['Quy tắc tiền', 'Giá trị VND phải là số nguyên', 'Không nhập số âm hoặc số thập phân.'],
     ['Mức xanh', 'Dòng hợp lệ', 'Có thể gửi để chờ duyệt.'],

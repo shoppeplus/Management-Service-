@@ -147,7 +147,6 @@ export function ProductEditorModal({
               <input name="sku" required maxLength={50} defaultValue={p?.sku} />
             </label>
             <CatalogCategorySelect
-              required
               categories={categories}
               category={category}
               subCategory={subCategory}

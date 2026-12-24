@@ -2,6 +2,8 @@ import type { CatalogProduct, CategoryBranch } from './types'
 import { categoryOf, foldCatalogText } from '../../lib/catalogBranches'
 import { formatVndInteger } from '../../lib/productCategories'
 
+export const UNCATEGORIZED_CATEGORY_ID = '__uncategorized__'
+
 export function filterProducts(
   products: CatalogProduct[],
   categories: CategoryBranch[],
@@ -11,8 +13,13 @@ export function filterProducts(
   const search = foldCatalogText(query)
   return products.filter((product) => {
     const branch = selected ? categoryOf(categories, product) : undefined
+    const categoryMatch =
+      !selected ||
+      (selected === UNCATEGORIZED_CATEGORY_ID
+        ? !branch
+        : branch?.parent.id === selected || branch?.child?.id === selected)
     return (
-      (!selected || branch?.parent.id === selected || branch?.child?.id === selected) &&
+      categoryMatch &&
       (!search ||
         foldCatalogText([product.sku, product.name, product.productId].join(' ')).includes(search))
     )
