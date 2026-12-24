@@ -91,13 +91,15 @@ export function ConversationHeader({
             <span className={`${INBOX_HEADER.contactOnline} max-[480px]:hidden`}>
               {t('Khách hàng', 'Customer')}
             </span>
-            <span className={INBOX_HEADER.contactDot}>·</span>
-            <CustomerClassificationBadges
-              compact
-              firstInboundAt={customer.firstInboundAt}
-              potentialStatus={customer.potentialStatus}
-              windowDays={newCustomerWindowDays}
-            />
+            <span className={`${INBOX_HEADER.contactDot} max-[480px]:hidden`}>·</span>
+            <span className="min-w-0 max-[480px]:hidden">
+              <CustomerClassificationBadges
+                compact
+                firstInboundAt={customer.firstInboundAt}
+                potentialStatus={customer.potentialStatus}
+                windowDays={newCustomerWindowDays}
+              />
+            </span>
           </div>
         </div>
         <div className={INBOX_HEADER.actions}>

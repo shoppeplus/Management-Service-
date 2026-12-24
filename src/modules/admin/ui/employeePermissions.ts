@@ -252,6 +252,66 @@ export const permissionLabels: Record<
     vi: 'Quản lý yêu cầu chăm sóc khách hàng',
     en: 'Manage customer care requests',
   },
+  'team.read': {
+    group: 'other',
+    vi: 'Xem cơ cấu nhóm và phạm vi ngành hàng',
+    en: 'View team hierarchy and category scopes',
+  },
+  'team.manage': {
+    group: 'other',
+    vi: 'Quản lý phân nhóm F1/F2 và phạm vi ngành hàng',
+    en: 'Manage F1/F2 team assignments and category scopes',
+  },
+  'jobs.read': {
+    group: 'other',
+    vi: 'Xem danh sách công việc',
+    en: 'View work jobs',
+  },
+  'jobs.assign': {
+    group: 'other',
+    vi: 'Giao công việc toàn doanh nghiệp',
+    en: 'Assign tenant-wide jobs',
+  },
+  'jobs.assign_team': {
+    group: 'other',
+    vi: 'Giao công việc cho thành viên trong nhóm',
+    en: 'Assign jobs to team members',
+  },
+  'jobs.execute': {
+    group: 'other',
+    vi: 'Thực hiện và báo cáo tiến độ công việc',
+    en: 'Execute and report job progress',
+  },
+  'integrations.manage': {
+    group: 'other',
+    vi: 'Quản lý kết nối kênh và khóa tích hợp',
+    en: 'Manage channel connections and integration keys',
+  },
+  'catalog.manage': {
+    group: 'catalog',
+    vi: 'Quản lý cây danh mục sản phẩm',
+    en: 'Manage product category tree',
+  },
+  'marketIntelligence.read': {
+    group: 'other',
+    vi: 'Xem phân tích nghiên cứu thị trường AI',
+    en: 'View AI market intelligence reports',
+  },
+  'inboxAssistant.manage': {
+    group: 'business',
+    vi: 'Cấu hình trợ lý AI Hộp thư',
+    en: 'Configure AI Inbox assistant',
+  },
+  'settings.manage': {
+    group: 'other',
+    vi: 'Quản lý cài đặt hệ thống doanh nghiệp',
+    en: 'Manage organization settings',
+  },
+  'inventory.import.review': {
+    group: 'catalog',
+    vi: 'Kiểm duyệt lô nhập sản phẩm từ Excel',
+    en: 'Review Excel catalog import batches',
+  },
 }
 
 export const permissionLabel = (permission: string, t: (vi: string, en: string) => string) => {

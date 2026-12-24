@@ -1,5 +1,5 @@
 import { ChevronRight, FolderTree, Package, Search, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Conversation } from '../types/inbox'
 import { OPS } from './operationsClasses'
 import { CAT_DRAWER } from './navigationClasses'
@@ -52,6 +52,15 @@ export function InboxCategoryDrawer({
 
   const countForCategory = (categoryName: string) =>
     conversations.filter((conv) => matchesCategoryFilter(conv, categoryName, categoryTree)).length
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, onClose])
 
   if (!isOpen) return null
 

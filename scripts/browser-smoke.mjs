@@ -25,7 +25,6 @@ try {
     ['inbox', 'composer'],
     ['reports', 'dashboard-heading'],
     ['inventory', 'mx-auto my-10'],
-    ['accounting', 'mx-auto my-10'],
     ['admin/employees', 'mx-auto my-10'],
   ]) {
     for (const size of ['1440,900', '390,844']) {

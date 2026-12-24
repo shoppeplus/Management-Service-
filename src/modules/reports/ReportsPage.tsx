@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useI18n } from '../../i18n'
 import { canAccessModule, useAppAccess } from '../../lib/access'
+import { ACCOUNTING_ENABLED } from '../../lib/featureFlags'
 import { buildDashboard } from '../../lib/dashboardMetrics'
 import type { DashboardPeriod } from '../../lib/dashboardMetrics'
 import { useOperations } from '../../lib/operationsContext'
@@ -17,8 +18,8 @@ export default function ReportsPage() {
   const { inbox, data, refresh, busy } = useOperations()
   const { t, locale } = useI18n()
   const access = useAppAccess()
-  const canReadAccounting = access.permissions.includes('accounting.read')
-  const canOpenAccountingWorkspace = canAccessModule('Accounting', access)
+  const canReadAccounting = ACCOUNTING_ENABLED && access.permissions.includes('accounting.read')
+  const canOpenAccountingWorkspace = ACCOUNTING_ENABLED && canAccessModule('Accounting', access)
   const [days, setDays] = useState<DashboardPeriod>(30)
   const [now, setNow] = useState(() => new Date())
   const [updatedAt, setUpdatedAt] = useState(() => new Date())
@@ -149,20 +150,20 @@ export default function ReportsPage() {
         </>
       )}
 
-      <div
-        className={RPT.sectionSwitch}
-        role="tablist"
-        aria-label={t('Loại báo cáo', 'Report type')}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'sales'}
-          onClick={() => setSection('sales')}
+      {canReadAccounting && (
+        <div
+          className={RPT.sectionSwitch}
+          role="tablist"
+          aria-label={t('Loại báo cáo', 'Report type')}
         >
-          {t('Báo cáo bán hàng', 'Sales reports')}
-        </button>
-        {canReadAccounting && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === 'sales'}
+            onClick={() => setSection('sales')}
+          >
+            {t('Báo cáo bán hàng', 'Sales reports')}
+          </button>
           <button
             type="button"
             role="tab"
@@ -171,8 +172,8 @@ export default function ReportsPage() {
           >
             {t('Sổ kế toán', 'Accounting ledger')}
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className={RPT.content}>
         {section === 'sales' || !canReadAccounting ? (

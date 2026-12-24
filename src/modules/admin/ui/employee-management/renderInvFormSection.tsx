@@ -1,4 +1,5 @@
 import { RefreshCw, Shield } from 'lucide-react'
+import { ACCOUNTING_ENABLED } from '../../../../lib/featureFlags'
 import { permissionGroups, permissionLabel } from '../employeePermissions'
 import type { EmployeeManagementViewState } from './useEmployeeManagementModel'
 import { INV } from '../../../../components/inventoryShellClasses'
@@ -13,9 +14,17 @@ export function renderInvFormSection(model: EmployeeManagementViewState) {
     selectedPermissions,
     setSelectedPermissions,
     groupedPermissions,
-    selectedPermissionCount,
     updatePermissions,
   } = model
+  const visibleGroups = ACCOUNTING_ENABLED
+    ? permissionGroups
+    : permissionGroups.filter((group) => group.key !== 'accounting')
+  const visibleActions = ACCOUNTING_ENABLED
+    ? permissionActions
+    : permissionActions.filter((permission) => !permission.startsWith('accounting.'))
+  const visibleSelectedCount = visibleActions.filter((permission) =>
+    selectedPermissions.includes(permission),
+  ).length
   return (
     <form className={INV.permissionForm} onSubmit={(event) => void updatePermissions(event)}>
       <p className={`${INV.formNote} mb-3 flex-none`}>
@@ -28,7 +37,7 @@ export function renderInvFormSection(model: EmployeeManagementViewState) {
         <span>
           {t('Đang chọn', 'Selected')}{' '}
           <strong>
-            {selectedPermissionCount}/{permissionActions.length}
+            {visibleSelectedCount}/{visibleActions.length}
           </strong>{' '}
           {t('quyền', 'permissions')}
         </span>
@@ -51,7 +60,7 @@ export function renderInvFormSection(model: EmployeeManagementViewState) {
             )}
           </small>
         </legend>
-        {permissionGroups.map(({ key, vi, en }) => {
+        {visibleGroups.map(({ key, vi, en }) => {
           const permissions = groupedPermissions[key] ?? []
           if (!permissions.length) return null
           return (

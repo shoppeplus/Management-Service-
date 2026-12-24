@@ -1,6 +1,7 @@
 import { Activity, Ban, Check, KeyRound, MoreHorizontal, Pencil, Shield } from 'lucide-react'
 import { ADM } from '../../../../components/adminReportClasses'
 import { INV, invTagClass } from '../../../../components/inventoryShellClasses'
+import { ACCOUNTING_ENABLED } from '../../../../lib/featureFlags'
 import type { EmployeeManagementViewState } from './useEmployeeManagementModel'
 
 export function renderInvActions(model: EmployeeManagementViewState) {
@@ -32,7 +33,13 @@ export function renderInvActions(model: EmployeeManagementViewState) {
             <small>{roleDescription(user.role)}</small>
           </td>
           <td>
-            <strong>{user.permissions?.length ?? 0}</strong>
+            <strong>
+              {
+                (user.permissions ?? []).filter(
+                  (permission) => ACCOUNTING_ENABLED || !permission.startsWith('accounting.'),
+                ).length
+              }
+            </strong>
             <small>{t('quyền trong danh mục', 'catalog permissions')}</small>
           </td>
           <td>

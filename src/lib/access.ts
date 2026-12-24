@@ -138,7 +138,7 @@ const moduleRules: Record<string, { all?: string[]; any?: string[]; admin?: bool
   'Leader Plans': { all: ['jobs.read'] },
 }
 
-import { LEADER_PLANS_ENABLED } from './featureFlags'
+import { ACCOUNTING_ENABLED, LEADER_PLANS_ENABLED } from './featureFlags'
 
 export const isAdministrator = (access: AppAccess) => ['owner', 'admin'].includes(access.role)
 
@@ -163,6 +163,7 @@ export function canAccessModule(name: string, access: AppAccess) {
   }
   if (name === 'Dashboard' && !['owner', 'admin', 'manager'].includes(access.role)) return false
   if (name === 'Leader Plans' && (!LEADER_PLANS_ENABLED || access.role !== 'manager')) return false
+  if (name === 'Accounting' && !ACCOUNTING_ENABLED) return false
   const rule = moduleRules[name]
   if (!rule) return false
   if (rule.admin && !isAdministrator(access)) return false
