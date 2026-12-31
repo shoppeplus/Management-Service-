@@ -1,5 +1,5 @@
 import { Instagram, Mail, MessageCircle, MessageSquare, Phone, X } from 'lucide-react'
-import { useEffect, useRef, useId } from 'react'
+import { useEffect, useRef, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Channel, Customer } from '../types/inbox'
 import { CHANNELS, initials } from '../lib/inbox'
@@ -125,12 +125,14 @@ export function ChannelIcon({
     ) : (
       <MessageSquare size={size} />
     )
+  const badgeSizeClass =
+    size <= 10 ? 'h-[15px] w-[15px]' : size >= 13 ? 'h-[19px] w-[19px]' : 'h-[17px] w-[17px]'
   return (
     <span
-      className={`channel-icon relative inline-flex shrink-0 items-center justify-center ${
+      className={`channel-icon inline-flex shrink-0 items-center justify-center ${
         badge
-          ? 'channel-badge absolute -right-[3px] -bottom-0.5 h-[17px] w-[17px] rounded-full border-2 border-white bg-white'
-          : ''
+          ? `channel-badge absolute -right-[3px] -bottom-[2px] ${badgeSizeClass} rounded-full bg-white ring-2 ring-white shadow-[0_1px_3px_rgba(15,23,42,0.16)]`
+          : 'relative'
       } channel-${channel}`}
       style={{ color: info.color }}
       aria-label={label(info.label)}
@@ -148,19 +150,33 @@ export function Avatar({
   size?: 'small' | 'normal' | 'large'
   channel?: Channel
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const showImage = Boolean(customer.avatarUrl && failedUrl !== customer.avatarUrl)
   const sizeClass =
     size === 'small'
-      ? 'avatar-small h-[30px] w-[30px] text-[9px]'
+      ? 'avatar-small h-[30px] w-[30px] text-[10px]'
       : size === 'large'
         ? 'avatar-large h-12 w-12 text-[15px]'
         : 'avatar-normal h-9 w-9 text-[11px] max-[640px]:h-[41px] max-[640px]:w-[41px] max-[640px]:text-[12px]'
+  const badgeIconSize = size === 'small' ? 10 : size === 'large' ? 13 : 11
   return (
     <span
-      className={`avatar relative inline-flex shrink-0 items-center justify-center rounded-full font-semibold tracking-[-0.4px] text-[#6a6467] ${sizeClass}`}
+      className={`avatar relative inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold leading-none tracking-[-0.02em] text-slate-700 ring-1 ring-inset ring-black/[0.06] ${sizeClass}`}
       style={{ backgroundColor: customer.avatarColor }}
     >
-      {initials(customer.name)}
-      {channel && <ChannelIcon channel={channel} size={12} badge />}
+      {showImage ? (
+        <img
+          src={customer.avatarUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          onError={() => setFailedUrl(customer.avatarUrl ?? null)}
+          className="h-full w-full rounded-full object-cover"
+        />
+      ) : (
+        initials(customer.name)
+      )}
+      {channel && <ChannelIcon channel={channel} size={badgeIconSize} badge />}
     </span>
   )
 }

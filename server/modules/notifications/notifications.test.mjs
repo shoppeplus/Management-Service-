@@ -263,7 +263,7 @@ test('notifies on partial order imports without reporting a successful sync', as
 })
 
 test('auto-loaded HTTP routes require a session and reject malformed payloads and scope injection', async (t) => {
-  const { db, inventory } = await fixture(t)
+  const { db, inventory, actor } = await fixture(t)
   const token = randomUUID()
   db.prepare(
     'INSERT INTO access_tokens(token_hash,user_id,tenant_id,expires_at,created_at) VALUES(?,?,?,?,?)',
@@ -290,6 +290,27 @@ test('auto-loaded HTTP routes require a session and reject malformed payloads an
     expect((await send(path + '/read', 'PATCH', { isRead: true })).status).toBe(200)
     expect((await send('/read-all', 'POST', {})).status).toBe(200)
     expect((await send(path + '/hide', 'PATCH', {})).status).toBe(200)
+    await createNotificationService(db).notifyUsers({
+      ...event,
+      entityId: 'hide-all-1',
+      userIds: [staff.userId, actor.userId],
+    })
+    await createNotificationService(db).notifyUsers({
+      ...event,
+      entityId: 'hide-all-2',
+      userIds: [staff.userId],
+    })
+    expect((await (await send('?limit=30')).json()).items).toHaveLength(2)
+    expect((await send('/hide-all', 'POST', { extra: true })).status).toBe(400)
+    expect((await send('/hide-all', 'POST', {})).status).toBe(200)
+    const afterHideAll = await (await send('?limit=30')).json()
+    expect(afterHideAll.items).toEqual([])
+    expect(afterHideAll.unreadCount).toBe(0)
+    expect(
+      (await createNotificationService(db).list(actor)).items.some(
+        (row) => row.entityId === 'hide-all-1',
+      ),
+    ).toBe(true)
     expect((await send('/preferences', 'PUT', { preferences: { unknown: false } })).status).toBe(
       400,
     )

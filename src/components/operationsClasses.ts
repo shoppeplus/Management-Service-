@@ -11,14 +11,6 @@ export const OPS = {
   topModuleLinks:
     "ml-[7px] flex h-9 shrink-0 items-center gap-[18px] border-l border-[#e2e8f0] pl-[18px] max-[900px]:min-[641px]:ml-0 max-[900px]:min-[641px]:gap-2.5 max-[900px]:min-[641px]:pl-2.5 max-[640px]:hidden [&>a]:relative [&>a]:inline-flex [&>a]:min-h-[38px] [&>a]:items-center [&>a]:justify-center [&>a]:gap-1.5 [&>a]:px-0.5 [&>a]:text-[13px] [&>a]:font-[550] [&>a]:whitespace-nowrap [&>a]:text-(--secondary-text) [&>a]:transition-colors [&>a]:duration-150 [&>a:hover]:text-(--primary) [&>a.active]:text-(--primary) [&>a.active]:after:absolute [&>a.active]:after:inset-x-0 [&>a.active]:after:-bottom-px [&>a.active]:after:h-0.5 [&>a.active]:after:rounded-[2px] [&>a.active]:after:bg-(--primary) [&>a.active]:after:content-['']",
   topActions: 'flex shrink-0 items-center gap-3 max-[640px]:gap-1.5 [&_.language-switch]:order-1',
-  demoModeBase:
-    'ops-demo-mode flex items-center gap-[7px] rounded-full border px-[11px] py-[5px] text-xs font-[550] max-[640px]:px-1.5 max-[640px]:py-1 max-[640px]:text-[10px]',
-  demoModeDemo: 'border-[#fde68a] bg-[#fffbeb] text-[#80602d]',
-  demoModeLive: 'is-live border-[#a7f3d0] bg-[#ecfdf5] text-[#065f46]',
-  demoDotDemo: 'h-1.5 w-1.5 rounded-full bg-[#d97706]',
-  demoDotLive: 'h-1.5 w-1.5 rounded-full bg-[#10b981]',
-  modeFull: 'max-[1120px]:hidden',
-  modeShort: 'hidden max-[1120px]:inline',
   openInbox:
     'inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-[11px] py-1.5 text-[13px] font-[550] text-(--secondary-text) transition-colors duration-150 hover:border-[#cbd5e1] hover:bg-[#f8fafc] hover:text-(--primary) max-[1000px]:text-[9px] max-[900px]:hidden',
   mobileToggle:

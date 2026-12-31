@@ -9,6 +9,7 @@ export function createInboxSnapshot({
   conversationIsInScope,
   tenantClassificationSettings,
   customerView,
+  relatedCustomerIds,
 }) {
   const inboxCursor = async (actor) => {
     await requirePermission(actor, 'inbox.read')
@@ -166,9 +167,10 @@ export function createInboxSnapshot({
       )
         visibleConversations.push(conversation)
     }
-    const visibleCustomerIds = new Set(
-      visibleConversations.map((conversation) => conversation.customerId),
-    )
+    const visibleCustomerIds = new Set([
+      ...visibleConversations.map((conversation) => conversation.customerId),
+      ...(scope.isTenantWide ? [] : await relatedCustomerIds(actor, scope)),
+    ])
     const visibleCustomers = await Promise.all(
       customers
         .filter((customer) => scope.isTenantWide || visibleCustomerIds.has(customer.id))

@@ -266,11 +266,6 @@
       width: 100%;
     }
   }
-  @media (max-width: 390px) {
-    .ops-topbar:has(.nt-trigger) .ops-demo-mode {
-      display: none;
-    }
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,

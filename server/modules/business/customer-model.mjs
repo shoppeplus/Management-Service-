@@ -69,6 +69,7 @@ export function createCustomerModel({ get, stamp }) {
       membership: row.membership,
       location: row.location,
       avatarColor: row.avatar_color,
+      ...(row.avatar_url ? { avatarUrl: row.avatar_url } : {}),
       ...customerClassificationView(profile, newCustomerWindowDays, nowIso),
     }
   }

@@ -20,9 +20,9 @@ export async function recipientsAsync(asyncDb, tenantId, match, directUserId = n
   const users = await asyncDb
     .prepare(
       `SELECT id AS userId,role FROM users WHERE tenant_id=? AND active=1 AND status='active'
-       AND (role IN ('owner','admin','manager','approver') OR id=? OR EXISTS(
+       AND (role IN ('owner','admin','manager','approver','receiver') OR id=? OR EXISTS(
        SELECT 1 FROM user_permission_overrides o WHERE o.tenant_id=users.tenant_id AND o.user_id=users.id
-       AND o.permission='document.approve' AND o.granted=1))`,
+       AND o.permission IN ('document.approve','purchaseOrder.create','purchaseRequest.manage') AND o.granted=1))`,
     )
     .all(tenantId, directUserId)
   const matched = []

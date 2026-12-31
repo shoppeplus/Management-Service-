@@ -101,6 +101,10 @@ export function isCustomer(value: unknown): value is Customer {
     ]) &&
     Boolean(value.id) &&
     Boolean(value.name) &&
+    (value.avatarUrl === undefined ||
+      (typeof value.avatarUrl === 'string' &&
+        value.avatarUrl.length <= 2000 &&
+        /^https:\/\//i.test(value.avatarUrl))) &&
     ['Standard', 'Silver', 'Gold', 'Platinum'].includes(value.membership as string) &&
     (value.firstInboundAt === null || dateString(value.firstInboundAt)) &&
     ['new', 'existing', 'unknown'].includes(value.tenure as string) &&

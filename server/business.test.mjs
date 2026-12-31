@@ -1419,4 +1419,88 @@ describe('SQLite business data', () => {
     })
     expect(snapshot.customerProfiles).toEqual([])
   })
+
+  it('allows creating and delivering multiple orders for the same customer, SKU, and conversation', async () => {
+    const { db, actor, inventory, business, warehouseId, skuId } = await fixture()
+    const customer = await business.createCustomer(actor, {
+      name: 'Repeat Buyer',
+      phone: '+84 903 111 222',
+      email: 'repeat@example.com',
+      company: '',
+      membership: 'Standard',
+      location: '12 Cầu Giấy, Hà Nội',
+    })
+    const conversationId = randomUUID()
+    const now = new Date().toISOString()
+    db.prepare(
+      `INSERT INTO conversations(
+        id,tenant_id,customer_id,channel,status,priority,subject,last_message_at,due_at,
+        created_at,updated_at
+      ) VALUES(?,?,?,'zalo','open','normal','Mua lại sản phẩm',?,?,?,?)`,
+    ).run(conversationId, actor.tenantId, customer.id, now, now, now, now)
+
+    const payload = {
+      customerId: customer.id,
+      conversationId,
+      warehouseId,
+      items: [{ productId: skuId, quantity: 1 }],
+      discount: 0,
+      shippingFee: 0,
+      paymentMethod: 'cod',
+      shippingAddress: '12 Cầu Giấy, Hà Nội',
+      recipientName: customer.name,
+      recipientPhone: customer.phone,
+      note: '',
+    }
+
+    const first = await business.createOrder(actor, payload)
+    const firstOrderId = first.orders[0].id
+    await business.changeOrderStatus(actor, firstOrderId, { status: 'confirmed' })
+    await business.changeOrderStatus(actor, firstOrderId, { status: 'packing' })
+    const firstShipment = (
+      await business.createShipment(actor, { orderId: firstOrderId, carrierId: 'manual' })
+    ).shipments.find((item) => item.orderId === firstOrderId)
+    await business.advanceShipment(actor, firstShipment.id, { status: 'in_transit' })
+    await business.advanceShipment(actor, firstShipment.id, {
+      status: 'delivered',
+      actualDeliveredAt: now,
+    })
+
+    const second = await business.createOrder(actor, {
+      ...payload,
+      items: [{ productId: skuId, quantity: 2 }],
+    })
+    const secondOrderId = second.orders.find((order) => order.id !== firstOrderId).id
+    await business.changeOrderStatus(actor, secondOrderId, { status: 'confirmed' })
+    await business.changeOrderStatus(actor, secondOrderId, { status: 'packing' })
+    const secondShipment = (
+      await business.createShipment(actor, { orderId: secondOrderId, carrierId: 'manual' })
+    ).shipments.find((item) => item.orderId === secondOrderId)
+    await business.advanceShipment(actor, secondShipment.id, { status: 'in_transit' })
+    const finalOps = await business.advanceShipment(actor, secondShipment.id, {
+      status: 'delivered',
+      actualDeliveredAt: now,
+    })
+
+    const third = await inventory.command(
+      actor,
+      'salesOrder.create',
+      {
+        warehouseId,
+        customerReference: `${customer.name} (${customer.id})`,
+        reference: `conversation:${conversationId}`,
+        lines: [{ skuId, quantity: 1 }],
+      },
+      randomUUID(),
+    )
+    expect(finalOps.orders).toHaveLength(2)
+    expect(
+      finalOps.orders.every(
+        (order) => order.conversationId === conversationId && order.status === 'delivered',
+      ),
+    ).toBe(true)
+    expect(
+      third.salesOrders.filter((order) => order.reference === `conversation:${conversationId}`),
+    ).toHaveLength(3)
+  })
 })

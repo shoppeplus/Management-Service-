@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Conversation, Customer } from '../types/inbox'
 import CustomerDetails from './CustomerDetails'
+import { Avatar } from './shared'
 
 const customer: Customer = {
   id: 'CUS-001',
@@ -150,5 +151,27 @@ describe('Customer details quick actions', () => {
     expect((within(dialog).getByLabelText('Địa chỉ') as HTMLInputElement).value).toBe(
       'Đồng Hòa Đông Sơn Thanh Hóa',
     )
+  })
+
+  it('positions channel badge absolutely without relative conflict and falls back on broken avatar image', () => {
+    const { container } = render(
+      <Avatar
+        customer={{
+          ...customer,
+          name: 'Sỹ Hải',
+          avatarUrl: 'https://platform-lookaside.fbsbx.com/avatar.jpg',
+        }}
+        channel="messenger"
+      />,
+    )
+    const badge = container.querySelector('.channel-badge')
+    expect(badge).not.toBeNull()
+    expect(badge?.className).toContain('absolute')
+    expect(badge?.className).not.toContain('relative')
+    const img = container.querySelector('img')
+    expect(img?.getAttribute('src')).toBe('https://platform-lookaside.fbsbx.com/avatar.jpg')
+    fireEvent.error(img!)
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.textContent).toContain('SH')
   })
 })

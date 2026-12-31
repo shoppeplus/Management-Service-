@@ -534,3 +534,35 @@ it('fulfills a reserved serial-tracked order and shows its posted stock issue', 
   )
   expect(await screen.findByText(/PX-SO-101/)).toBeInTheDocument()
 })
+
+it('merges duplicate SKU lines for the same customer when creating a business order', async () => {
+  const value = snapshot()
+  const context = operationsContext()
+  const createOrder = vi.spyOn(context.service, 'createOrder')
+  vi.mocked(inventoryService.load).mockResolvedValue(value)
+  renderOrdersPage(['/orders'], context)
+
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Tạo đơn hàng' }))
+  const form = within(await screen.findByRole('dialog', { name: 'Tạo đơn hàng' }))
+  await user.selectOptions(form.getByRole('combobox', { name: 'Khách hàng' }), 'customer-a')
+  await user.selectOptions(form.getByRole('combobox', { name: 'Sản phẩm 1' }), 'sku-a')
+  await user.clear(form.getByRole('spinbutton', { name: 'Số lượng 1' }))
+  await user.type(form.getByRole('spinbutton', { name: 'Số lượng 1' }), '2')
+  await user.click(form.getByRole('button', { name: 'Thêm sản phẩm' }))
+  await user.selectOptions(form.getByRole('combobox', { name: 'Sản phẩm 2' }), 'sku-a')
+  await user.clear(form.getByRole('spinbutton', { name: 'Số lượng 2' }))
+  await user.type(form.getByRole('spinbutton', { name: 'Số lượng 2' }), '3')
+  expect(form.getByText(/Trùng mã hàng — sẽ tự động gộp số lượng/)).toBeInTheDocument()
+
+  await user.click(form.getByRole('button', { name: 'Tạo đơn nháp' }))
+  await waitFor(() =>
+    expect(createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customerId: 'customer-a',
+        warehouseId: 'warehouse-a',
+        items: [{ productId: 'sku-a', quantity: 5 }],
+      }),
+    ),
+  )
+})

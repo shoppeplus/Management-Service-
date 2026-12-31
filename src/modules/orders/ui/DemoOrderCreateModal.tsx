@@ -4,6 +4,9 @@ import { Plus, Trash2 } from 'lucide-react'
 import { Modal } from '../../../components/shared'
 import { useI18n } from '../../../i18n'
 import { money } from '../../../lib/operationDomain'
+import { duplicateLineIndexes, mergeOrderProductLines } from '../../../lib/orderLines'
+import { stockOptionSuffix } from '../../../lib/orderStockStatus'
+import { OrderStockBadge } from '../../../components/OrderStockBadge'
 import { operationsErrorMessage } from '../../../lib/operationErrors'
 import { useOperations } from '../../../lib/operationsContext'
 import type { CreateOrderInput } from '../../operations/types'
@@ -43,6 +46,10 @@ export default function DemoOrderCreateModal({
   const productMap = useMemo(
     () => new Map(products.map((product) => [product.id, product])),
     [products],
+  )
+  const duplicateIndexes = useMemo(
+    () => duplicateLineIndexes(lines.map((line) => line.productId)),
+    [lines],
   )
   const disabled = busy || submitting
 
@@ -84,6 +91,19 @@ export default function DemoOrderCreateModal({
       )
       return
     }
+    const merged = mergeOrderProductLines(
+      lines.map((line) => ({ productId: line.productId, quantity: Number(line.quantity) })),
+      999,
+    )
+    if (!merged.ok) {
+      setError(
+        t(
+          'Tổng số lượng của cùng một sản phẩm vượt giới hạn 999.',
+          'Combined quantity for a product exceeds the 999 limit.',
+        ),
+      )
+      return
+    }
     setSubmitting(true)
     try {
       const beforeIds = new Set(data.orders.map((order) => order.id))
@@ -92,10 +112,7 @@ export default function DemoOrderCreateModal({
         async () => {
           const next = await service.createOrder({
             customerId,
-            items: lines.map((line) => ({
-              productId: line.productId,
-              quantity: Number(line.quantity),
-            })),
+            items: merged.items,
             discount: Number.isSafeInteger(numericDiscount) ? numericDiscount : 0,
             shippingFee: Number.isSafeInteger(numericShippingFee) ? numericShippingFee : 0,
             paymentMethod,
@@ -163,6 +180,7 @@ export default function DemoOrderCreateModal({
                   {products.map((product) => (
                     <option key={product.id} value={product.id}>
                       {product.sku} · {product.name} · {money(product.price, locale)}
+                      {stockOptionSuffix(product.stock, t)}
                     </option>
                   ))}
                 </select>
@@ -186,6 +204,23 @@ export default function DemoOrderCreateModal({
                   }
                 />
               </label>
+              {(() => {
+                const selectedProduct = productMap.get(line.productId)
+                return selectedProduct ? (
+                  <OrderStockBadge
+                    available={selectedProduct.stock}
+                    requested={Number(line.quantity) || 1}
+                  />
+                ) : null
+              })()}
+              {duplicateIndexes.has(index) && (
+                <p className={OPS.formHint}>
+                  {t(
+                    'Trùng mã hàng — số lượng sẽ tự động gộp khi tạo đơn.',
+                    'Duplicate SKU — quantities will merge automatically.',
+                  )}
+                </p>
+              )}
               {lines.length > 1 && (
                 <button
                   type="button"

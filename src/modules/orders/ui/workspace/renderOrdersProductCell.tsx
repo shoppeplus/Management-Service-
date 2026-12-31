@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom'
 import { dateTime, money } from '../../../../lib/operationDomain'
+import { getWarehouseStockAvailability } from '../../../../lib/orderStockStatus'
+import { OrderStockBadge } from '../../../../components/OrderStockBadge'
 import type { LiveOrdersWorkspaceViewState } from './useLiveOrdersWorkspaceModel'
 import { opsBadgeClass } from '../../../../components/operationsClasses'
 
@@ -27,17 +29,53 @@ export function renderOrdersProductCell(model: LiveOrdersWorkspaceViewState) {
           <td>{order.customerReference}</td>
           <td>{warehouseName(order.warehouseId)}</td>
           <td className="[&>div+div]:mt-[7px]">
-            {order.lines.map((line) => (
-              <div key={line.id}>
-                <strong>{line.name}</strong>
-                <small>
-                  {line.sku} · {line.quantity} × {money(line.unitPrice, locale)}
-                  {line.returnedQuantity > 0
-                    ? ` · ${t('Đã trả', 'Returned')}: ${line.returnedQuantity}`
-                    : ''}
-                </small>
-              </div>
-            ))}
+            {order.lines.map((line) => {
+              const sku = data.skus.find((item) => item.id === line.skuId)
+              const stock = getWarehouseStockAvailability(
+                data.balances,
+                order.warehouseId,
+                line.skuId,
+                line.locationId,
+              )
+              const shortage = line.shortageQuantity ?? 0
+              return (
+                <div key={line.id}>
+                  <strong>{line.name}</strong>
+                  <small>
+                    {line.sku} · {line.quantity} × {money(line.unitPrice, locale)}
+                    {line.returnedQuantity > 0
+                      ? ` · ${t('Đã trả', 'Returned')}: ${line.returnedQuantity}`
+                      : ''}
+                  </small>
+                  {order.status === 'draft' && (
+                    <div>
+                      <OrderStockBadge
+                        available={stock.available}
+                        requested={line.quantity}
+                        reorderPoint={sku?.reorderPoint ?? 0}
+                        compact
+                      />
+                    </div>
+                  )}
+                  {order.status === 'confirmed' && shortage > 0 && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#f6c9a5] bg-[#fff4ea] px-2 py-[2px] text-[10.5px] leading-tight font-semibold text-[#a84909]">
+                        {t(
+                          `Đã giữ ${Math.max(0, line.quantity - shortage)} · Thiếu ${shortage} (đã báo kho nhập)`,
+                          `Reserved ${Math.max(0, line.quantity - shortage)} · Short ${shortage} (restock alerted)`,
+                        )}
+                      </span>
+                      <Link
+                        to="/inventory/purchasing"
+                        className="text-[11px] font-semibold text-brand-primary hover:underline"
+                      >
+                        {t('Nhập bổ sung →', 'Restock →')}
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </td>
           <td>
             {money(
@@ -66,6 +104,7 @@ export function renderOrdersProductCell(model: LiveOrdersWorkspaceViewState) {
               {order.status === 'confirmed' &&
                 linked.has(order.id) &&
                 linked.get(order.id) !== 'packing' &&
+                !order.lines.some((line) => (line.shortageQuantity ?? 0) > 0) &&
                 can('orders.manage') && (
                   <button
                     disabled={busy || model.operationsBusy || model.loading}

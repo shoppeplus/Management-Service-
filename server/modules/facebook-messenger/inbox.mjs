@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createAsyncDatabase } from '../../lib/async-database.mjs'
 import { pickNextAssigneeForConnectionAsync } from '../../lib/channel-distribution.mjs'
 import { recordFirstInboundAsync } from '../../lib/customer-classification.mjs'
+import { cleanAvatarUrl } from './profile.mjs'
 
 const fail = (status, code, message) => {
   const error = new Error(message)
@@ -45,6 +46,7 @@ export async function importFacebookMessengerMessages(
         typeof message.participantName === 'string' && message.participantName.trim()
           ? message.participantName.trim().slice(0, 200)
           : `Facebook customer ${participantId.slice(-6)}`,
+      participantAvatarUrl: cleanAvatarUrl(message.participantAvatarUrl),
       messageId,
       metadata: message.metadata,
       text: body,
@@ -87,17 +89,24 @@ export async function importFacebookMessengerMessages(
         .digest('hex')
         .slice(0, 32)}`
       const existingCustomer = await tx
-        .prepare('SELECT id,name FROM customers WHERE tenant_id=? AND id=?')
+        .prepare('SELECT id,name,avatar_url FROM customers WHERE tenant_id=? AND id=?')
         .get(tenantId, customerId)
       if (!existingCustomer) {
         await tx
           .prepare(
             `INSERT INTO customers(
             id,tenant_id,name,phone,phone_normalized,email,company,membership,location,
-            avatar_color,created_at,updated_at
-          ) VALUES(?,?,?,'','','','','Standard','','#d8e8df',?,?)`,
+            avatar_color,avatar_url,created_at,updated_at
+          ) VALUES(?,?,?,'','','','','Standard','','#d8e8df',?,?,?)`,
           )
-          .run(customerId, tenantId, message.participantName, syncAt, syncAt)
+          .run(
+            customerId,
+            tenantId,
+            message.participantName,
+            message.participantAvatarUrl,
+            syncAt,
+            syncAt,
+          )
         await tx
           .prepare(
             `INSERT INTO customer_profiles(
@@ -105,13 +114,26 @@ export async function importFacebookMessengerMessages(
           ) VALUES(?,?,'lead','facebook_messenger',?,?)`,
           )
           .run(tenantId, customerId, syncAt, syncAt)
-      } else if (
-        existingCustomer.name.startsWith('Facebook customer ') &&
-        !message.participantName.startsWith('Facebook customer ')
-      ) {
-        await tx
-          .prepare('UPDATE customers SET name=?,updated_at=? WHERE tenant_id=? AND id=?')
-          .run(message.participantName, syncAt, tenantId, customerId)
+      } else {
+        const upgradeName =
+          existingCustomer.name.startsWith('Facebook customer ') &&
+          !message.participantName.startsWith('Facebook customer ')
+        const upgradeAvatar =
+          Boolean(message.participantAvatarUrl) &&
+          message.participantAvatarUrl !== (existingCustomer.avatar_url || '')
+        if (upgradeName || upgradeAvatar) {
+          await tx
+            .prepare(
+              'UPDATE customers SET name=?,avatar_url=?,updated_at=? WHERE tenant_id=? AND id=?',
+            )
+            .run(
+              upgradeName ? message.participantName : existingCustomer.name,
+              upgradeAvatar ? message.participantAvatarUrl : existingCustomer.avatar_url || '',
+              syncAt,
+              tenantId,
+              customerId,
+            )
+        }
       }
 
       const externalConversationId = `${cleanPageId}:${message.participantId}`

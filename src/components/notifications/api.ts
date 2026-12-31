@@ -33,11 +33,13 @@ export const liveApi = {
     const result =
       action.kind === 'all'
         ? await request('/read-all', 'POST', {})
-        : await request(
-            '/' + encodeURIComponent(action.id) + '/' + action.kind,
-            'PATCH',
-            action.kind === 'hide' ? {} : { isRead: action.isRead },
-          )
+        : action.kind === 'hideAll'
+          ? await request('/hide-all', 'POST', {})
+          : await request(
+              '/' + encodeURIComponent(action.id) + '/' + action.kind,
+              'PATCH',
+              action.kind === 'hide' ? {} : { isRead: action.isRead },
+            )
     z.object({ ok: z.literal(true) }).parse(result)
   },
 }
@@ -136,6 +138,7 @@ export function createDemoApi() {
       if (action.kind === 'preference')
         nextPreferences = { ...preferences, [action.category]: action.enabled }
       else if (action.kind === 'hide') nextRows = rows.filter((row) => row.id !== action.id)
+      else if (action.kind === 'hideAll') nextRows = []
       else
         nextRows = rows.map((row) =>
           action.kind === 'all' || row.id === action.id

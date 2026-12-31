@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Building2, Mail, MapPin, Pencil, Phone, ShoppingBag, Sparkles } from 'lucide-react'
 import type { Customer } from '../types/inbox'
 import type { CustomerPotentialStatus } from '../lib/customerClassification'
@@ -36,6 +37,8 @@ export default function CustomerProfileSection({
   onEdit,
 }: ProfileProps) {
   const { t, label } = useI18n()
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null)
+  const showAvatarImage = Boolean(customer.avatarUrl && failedAvatarUrl !== customer.avatarUrl)
   return (
     <section className={CD.section}>
       <div className={CD.sectionHeading}>
@@ -53,8 +56,22 @@ export default function CustomerProfileSection({
       </div>
       <div className={CC.profileOverview}>
         <div className={CD.profile}>
-          <div className={CD.avatar} style={{ backgroundColor: customer.avatarColor }}>
-            {initials(customer.name)}
+          <div
+            className={`${CD.avatar} overflow-hidden ring-1 ring-inset ring-black/[0.06]`}
+            style={{ backgroundColor: customer.avatarColor }}
+          >
+            {showAvatarImage ? (
+              <img
+                src={customer.avatarUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                loading="lazy"
+                onError={() => setFailedAvatarUrl(customer.avatarUrl ?? null)}
+                className="h-full w-full rounded-full object-cover"
+              />
+            ) : (
+              initials(customer.name)
+            )}
           </div>
           <div>
             <strong>{customer.name}</strong>

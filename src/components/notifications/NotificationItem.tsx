@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { BellOff, EyeOff, Mail, MailOpen, MoreVertical } from 'lucide-react'
+import { BellOff, EyeOff, Mail, MailOpen, MoreVertical, Trash2 } from 'lucide-react'
 import { ChannelIcon } from '../shared'
 import { useI18n } from '../../i18n'
 import { labels, relativeTime, type Change, type Notice, type Category } from './model'
-import { ntIconClass, ntTagBaseClass, ntToolClass } from './classes'
+import { ntDeleteRowClass, ntIconClass, ntTagBaseClass, ntToolClass } from './classes'
 
 const tags: Record<Category, [string, string]> = {
   import_approval: ['Excel', 'Excel'],
@@ -120,7 +120,7 @@ export function NotificationItem({ item, busy, onChange, onOpen }: Props) {
       </button>
       <div
         ref={root}
-        className="pt-[9px]"
+        className="flex shrink-0 items-center pt-[9px]"
         onKeyDown={(e) => {
           if (menu && e.key === 'Escape') {
             e.stopPropagation()
@@ -129,6 +129,16 @@ export function NotificationItem({ item, busy, onChange, onOpen }: Props) {
           }
         }}
       >
+        <button
+          type="button"
+          disabled={busy}
+          className={ntDeleteRowClass}
+          aria-label={t('Xóa thông báo ', 'Delete notification ') + item.title}
+          title={t('Xóa thông báo', 'Delete notification')}
+          onClick={() => onChange({ kind: 'hide', id: item.id })}
+        >
+          <Trash2 size={15} />
+        </button>
         <button
           type="button"
           ref={more}

@@ -1,6 +1,6 @@
 import { clean, integer, keys, fail, safeAmount } from './helpers.mjs'
 import { createSalesOrderSchema, parseSalesPayload } from './schema.mjs'
-import { notifyOrderAsync } from '../notifications/service.mjs'
+import { notifyOrderAsync, notifyOrderShortageAsync } from '../notifications/service.mjs'
 
 export function createSalesOrderCommands(context) {
   const { repo, executeInventory, tenant, order, warehouse, stamp, newId } = context
@@ -103,11 +103,45 @@ export function createSalesOrderCommands(context) {
         line.customerWarrantyMonths > 0 ? 'pending_delivery' : 'not_applicable',
       )
     await notifyOrderAsync(context.db, actor, id, number, normalized)
+    const createdShortages = []
+    for (const line of normalized) {
+      if (line.product.fulfillment_mode === 'bundle') continue
+      const stock = await get(
+        `SELECT on_hand,reserved,damaged,warranty FROM balances
+          WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=?`,
+        tenantId,
+        warehouseRow.id,
+        line.locationId,
+        line.product.id,
+      )
+      const available = Math.max(
+        0,
+        (stock?.on_hand ?? 0) -
+          (stock?.reserved ?? 0) -
+          (stock?.damaged ?? 0) -
+          (stock?.warranty ?? 0),
+      )
+      if (line.quantity > available)
+        createdShortages.push({
+          product: line.product,
+          ordered: line.quantity,
+          available,
+          shortage: line.quantity - available,
+        })
+    }
+    if (createdShortages.length)
+      await notifyOrderShortageAsync(context.db, actor, {
+        id,
+        number,
+        stage: 'created',
+        lines: createdShortages,
+      })
     return { id, number }
   }
 
   async function confirm(actor, input) {
-    keys(input, ['id'])
+    keys(input, ['id', 'allowPartialShortage'])
+    const allowPartialShortage = Boolean(input.allowPartialShortage)
     const current = await order(actor, clean(input.id, 'ID đơn bán', 1, 200))
     if (current.status !== 'draft')
       fail('INVALID_TRANSITION', 'Chỉ đơn nháp mới được xác nhận.', 409)
@@ -117,9 +151,11 @@ export function createSalesOrderCommands(context) {
       current.id,
     )
     const shortages = new Map()
+    const shortageNotices = []
+    let hasPreorderShortage = false
     for (const line of lines) {
       const product = await get(
-        'SELECT fulfillment_mode,sku,name FROM inventory_skus WHERE tenant_id=? AND id=?',
+        'SELECT fulfillment_mode,sku,name,category,sub_category FROM inventory_skus WHERE tenant_id=? AND id=?',
         current.tenant_id,
         line.sku_id,
       )
@@ -143,6 +179,9 @@ export function createSalesOrderCommands(context) {
       if (!components.length)
         fail('BUNDLE_COMPONENTS_REQUIRED', `Combo ${product.sku} chưa có định mức thành phần.`)
 
+      const partialAllowed =
+        product.fulfillment_mode === 'preorder' ||
+        (allowPartialShortage && product.fulfillment_mode !== 'bundle')
       let shortage = 0
       for (const component of components) {
         const required = safeAmount(BigInt(line.quantity) * BigInt(component.quantity))
@@ -161,9 +200,8 @@ export function createSalesOrderCommands(context) {
             (stock?.damaged ?? 0) -
             (stock?.warranty ?? 0),
         )
-        const reservedQuantity =
-          product.fulfillment_mode === 'preorder' ? Math.min(required, available) : required
-        if (reservedQuantity < required && product.fulfillment_mode !== 'preorder')
+        const reservedQuantity = partialAllowed ? Math.min(required, available) : required
+        if (reservedQuantity < required && !partialAllowed)
           fail(
             'INSUFFICIENT_COMPONENT_STOCK',
             `Không đủ tồn khả dụng cho SKU thành phần ${component.sku} (${component.name}).`,
@@ -188,11 +226,17 @@ export function createSalesOrderCommands(context) {
           )
         }
         shortage += required - reservedQuantity
-        if (product.fulfillment_mode === 'preorder' && required > reservedQuantity)
-          shortages.set(
-            component.skuId,
-            (shortages.get(component.skuId) ?? 0) + required - reservedQuantity,
-          )
+        if (partialAllowed && required > reservedQuantity) {
+          if (product.fulfillment_mode === 'preorder') hasPreorderShortage = true
+          const missing = required - reservedQuantity
+          shortages.set(component.skuId, (shortages.get(component.skuId) ?? 0) + missing)
+          shortageNotices.push({
+            product,
+            ordered: required,
+            available: reservedQuantity,
+            shortage: missing,
+          })
+        }
       }
       if (shortage > 0)
         await run(
@@ -213,7 +257,9 @@ export function createSalesOrderCommands(context) {
         number,
         current.warehouse_id,
         current.number,
-        `Tự động tạo từ đơn pre-order ${current.number}`,
+        hasPreorderShortage
+          ? `Tự động tạo từ đơn pre-order ${current.number}`
+          : `Tự động tạo do đơn ${current.number} thiếu tồn kho cần nhập bổ sung`,
         actor.userId,
         createdAt,
       )
@@ -227,6 +273,13 @@ export function createSalesOrderCommands(context) {
           index + 1,
           requestedQuantity,
         )
+      await notifyOrderShortageAsync(context.db, actor, {
+        id: current.id,
+        number: current.number,
+        stage: 'confirmed',
+        restockNumber: number,
+        lines: shortageNotices,
+      })
     }
     const confirmedAt = stamp()
     await run(

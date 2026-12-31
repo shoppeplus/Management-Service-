@@ -28,7 +28,16 @@ export function StockAndDocumentsPanels({
     setQualityChange,
     setSelectedDocument,
     execute,
+    run,
   } = controller
+  const approveAndPost = async (id: string) => {
+    try {
+      await run('document.approve', { id })
+      await run('document.post', { id })
+    } catch {
+      // Lỗi đã được controller hiển thị rõ trên thanh thông báo.
+    }
+  }
   const { balances, warehouseName, locationName, empty, documents, statusName, typeName } = derived
   const can = (action: string) => Boolean(data?.permissions.includes(action))
   const [params, setParams] = useSearchParams()
@@ -82,6 +91,21 @@ export function StockAndDocumentsPanels({
                     <td>{balance.onHand}</td>
                     <td>
                       <strong className={low ? INV.warningText : ''}>{balance.available}</strong>
+                      <small
+                        className={
+                          balance.available <= 0
+                            ? 'font-semibold text-[#a82b3e]'
+                            : low
+                              ? 'font-semibold text-[#946208]'
+                              : 'text-[#226e45]'
+                        }
+                      >
+                        {balance.available <= 0
+                          ? t('Hết hàng', 'Out of stock')
+                          : low
+                            ? t('Sắp hết', 'Low stock')
+                            : t('Còn hàng', 'In stock')}
+                      </small>
                     </td>
                     <td>{balance.reserved}</td>
                     <td>
@@ -195,6 +219,17 @@ export function StockAndDocumentsPanels({
                 <td>{dateTime(document.createdAt, locale)}</td>
                 <td>
                   <div className={INV.actions}>
+                    {document.status === 'draft' &&
+                      can('document.approve') &&
+                      can('document.post') && (
+                        <button
+                          className="button button-primary"
+                          disabled={busy || loading || !inventoryEnabled}
+                          onClick={() => void approveAndPost(document.id)}
+                        >
+                          {t('Duyệt & ghi sổ', 'Approve & post')}
+                        </button>
+                      )}
                     {document.status === 'draft' && can('document.approve') && (
                       <button
                         className="button button-secondary"

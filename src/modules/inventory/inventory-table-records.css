@@ -4,11 +4,6 @@
     display: none;
   }
 }
-@media (max-width: 640px) {
-  .ops-shell:has(.inventory-page) .ops-demo-mode {
-    display: none;
-  }
-}
 .inv-table-scroll[data-records] {
   container-type: inline-size;
 }

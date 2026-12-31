@@ -179,16 +179,24 @@ export function createFacebookWebhookHandler({
               .map((message) => message.participantId),
           ),
         ].slice(0, 20)
-        const names = await Promise.all(
-          participants.map(async (participantId) => [
-            participantId,
-            await facebook.participantNameForWebhook(page.pageId, participantId),
-          ]),
+        const profiles = await Promise.all(
+          participants.map(async (participantId) => {
+            if (typeof facebook.participantProfileForWebhook === 'function')
+              return [
+                participantId,
+                await facebook.participantProfileForWebhook(page.pageId, participantId),
+              ]
+            const name = await facebook.participantNameForWebhook(page.pageId, participantId)
+            return [participantId, name ? { name, avatarUrl: '' } : null]
+          }),
         )
-        const nameByParticipant = new Map(names)
+        const profileByParticipant = new Map(profiles)
         for (const message of messages)
-          if (message.direction === 'incoming')
-            message.participantName = nameByParticipant.get(message.participantId) || ''
+          if (message.direction === 'incoming') {
+            const profile = profileByParticipant.get(message.participantId)
+            message.participantName = profile?.name || ''
+            if (profile?.avatarUrl) message.participantAvatarUrl = profile.avatarUrl
+          }
         await importFacebookMessengerMessages(db, { ...page, messages })
       }
       if (retryMessages) return respond(response, 503, 'TEMPORARY_ROUTING_FAILURE')

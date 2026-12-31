@@ -1,15 +1,21 @@
 import { useEffect, useState } from 'react'
 import { useI18n } from '../../i18n'
+import { OrderStockBadge } from '../../components/OrderStockBadge'
+import { getWarehouseStockAvailability } from '../../lib/orderStockStatus'
 import { workspaceService, type WorkspaceData } from '../inventory/service'
 
 export function OrderAvailability({
   inventory,
   productId,
   warehouseId,
+  requestedQuantity = 1,
+  fallbackAvailable,
 }: {
   inventory: WorkspaceData
   productId: string
   warehouseId: string
+  requestedQuantity?: number
+  fallbackAvailable?: number
 }) {
   const { t } = useI18n()
   const [value, setValue] = useState<number | string | null>(null)
@@ -34,8 +40,35 @@ export function OrderAvailability({
       active = false
     }
   }, [inventory, missing, productId, warehouseId, t])
-  if (missing) return value ?? '...'
-  return inventory.balances
-    .filter((b) => b.warehouseId === warehouseId && b.skuId === productId)
-    .reduce((sum, b) => sum + b.available, 0)
+  const sku = inventory.skus.find((item) => item.id === productId)
+  if (missing) {
+    if (typeof value === 'number')
+      return (
+        <OrderStockBadge
+          available={value}
+          requested={requestedQuantity}
+          reorderPoint={sku?.reorderPoint ?? 0}
+        />
+      )
+    if (typeof value === 'string') return <span>{value}</span>
+    if (typeof fallbackAvailable === 'number')
+      return (
+        <OrderStockBadge
+          available={fallbackAvailable}
+          requested={requestedQuantity}
+          reorderPoint={sku?.reorderPoint ?? 0}
+        />
+      )
+    return <span>...</span>
+  }
+  const stock = getWarehouseStockAvailability(inventory.balances, warehouseId, productId)
+  return (
+    <OrderStockBadge
+      available={stock.available}
+      onHand={stock.onHand}
+      reserved={stock.reserved}
+      requested={requestedQuantity}
+      reorderPoint={sku?.reorderPoint ?? 0}
+    />
+  )
 }

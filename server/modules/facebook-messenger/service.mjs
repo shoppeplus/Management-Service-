@@ -4,6 +4,7 @@ import { createFacebookMessengerRepository } from './repository.mjs'
 import { cleanId, cleanText, createFacebookVault, fail } from './crypto-vault.mjs'
 import { createFacebookGraphApi } from './graph-api.mjs'
 import { createFacebookOAuthSync } from './oauth-sync.mjs'
+import { cleanAvatarUrl } from './profile.mjs'
 import { verifyFacebookWebhookSignature } from './webhook-signature.mjs'
 
 export function createFacebookMessenger(
@@ -94,7 +95,7 @@ export function createFacebookMessenger(
         ? { tenantId: row.tenant_id, pageId: row.page_id, accountName: row.account_name }
         : null
     },
-    async participantNameForWebhook(pageId, participantId) {
+    async participantProfileForWebhook(pageId, participantId) {
       const page = cleanId(pageId, 'Facebook Page ID')
       const participant = cleanId(participantId, 'Facebook PSID')
       const webhookPage = await this.pageForWebhook(page)
@@ -106,39 +107,58 @@ export function createFacebookMessenger(
         .digest('hex')
         .slice(0, 32)}`
       const existing = await repository.findCustomerName(webhookPage.tenantId, customerId)
-      if (existing && !existing.name.startsWith('Facebook customer ')) return existing.name
+      const hasRealName = Boolean(existing && !existing.name.startsWith('Facebook customer '))
+      const existingAvatar = typeof existing?.avatar_url === 'string' ? existing.avatar_url : ''
+      if (hasRealName && existingAvatar) return { name: existing.name, avatarUrl: existingAvatar }
       const credentials = vault.decrypt(
         `${webhookPage.tenantId}:facebook:${page}`,
         row,
         'FACEBOOK_CREDENTIALS_UNREADABLE',
         'Không thể giải mã quyền truy cập Facebook đã lưu.',
       )
-      if (!credentials.pageAccessToken) return null
+      if (!credentials.pageAccessToken)
+        return hasRealName ? { name: existing.name, avatarUrl: existingAvatar } : null
       let profile
       try {
         profile = await graphApi.requestGraph(participant, credentials.pageAccessToken, {
-          params: { fields: 'first_name,last_name' },
+          params: { fields: 'first_name,last_name,profile_pic' },
           timeoutMs: 5000,
         })
       } catch (error) {
         if (!(error instanceof DomainError)) throw error
-        console.warn('Facebook Messenger profile lookup failed:', error.code || 'UNKNOWN')
-        return null
+        try {
+          profile = await graphApi.requestGraph(participant, credentials.pageAccessToken, {
+            params: { fields: 'first_name,last_name' },
+            timeoutMs: 5000,
+          })
+        } catch (fallbackError) {
+          if (!(fallbackError instanceof DomainError)) throw fallbackError
+          console.warn('Facebook Messenger profile lookup failed:', fallbackError.code || 'UNKNOWN')
+          return hasRealName ? { name: existing.name, avatarUrl: existingAvatar } : null
+        }
       }
-      const name = [profile?.first_name, profile?.last_name]
+      const rawName = [profile?.first_name, profile?.last_name]
         .filter((part) => typeof part === 'string')
         .join(' ')
         .trim()
-      if (
-        !name ||
-        name.length > 200 ||
-        [...name].some((character) => {
+      const validName =
+        rawName &&
+        rawName.length <= 200 &&
+        ![...rawName].some((character) => {
           const code = character.charCodeAt(0)
           return (code < 32 && ![9, 10, 13].includes(code)) || code === 127
         })
-      )
-        return null
-      return name
+          ? rawName
+          : hasRealName
+            ? existing.name
+            : null
+      const avatarUrl = cleanAvatarUrl(profile?.profile_pic) || existingAvatar
+      if (!validName && !avatarUrl) return null
+      return { name: validName, avatarUrl }
+    },
+    async participantNameForWebhook(pageId, participantId) {
+      const profile = await this.participantProfileForWebhook(pageId, participantId)
+      return profile?.name ?? null
     },
     verifyWebhookSignature(rawBody, signature, secret = appSecret) {
       return verifyFacebookWebhookSignature(rawBody, signature, secret)

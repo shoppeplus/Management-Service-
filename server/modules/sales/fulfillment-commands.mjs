@@ -40,7 +40,7 @@ export function createSalesFulfillmentCommands(context) {
       fail('INVALID_INPUT', 'Có serial được gửi cho dòng không thuộc đơn hàng.')
 
     for (const line of lines) {
-      if (line.fulfillment_mode !== 'preorder' || line.shortage_quantity < 1) continue
+      if (line.fulfillment_mode === 'bundle' || line.shortage_quantity < 1) continue
       const currentBalance = await get(
         `SELECT on_hand,reserved,damaged,warranty FROM balances
           WHERE tenant_id=? AND warehouse_id=? AND location_id=? AND sku_id=?`,

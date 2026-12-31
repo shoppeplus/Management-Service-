@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useId, useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useI18n } from '../../i18n'
 import { canAccessInventoryPage, INVENTORY_PAGES } from '../../lib/inventoryNavigation'
 import { NAV } from '../navigationClasses'
@@ -32,15 +32,6 @@ const icons = {
   settings: Settings2,
 }
 
-const groups = [
-  { vi: 'Vận hành', en: 'Operations', id: 'operations' },
-  {
-    vi: 'Kiểm soát & thiết lập',
-    en: 'Control & settings',
-    id: 'control',
-  },
-]
-
 export function InventorySidebarSubmenu({
   expanded,
   active,
@@ -57,6 +48,7 @@ export function InventorySidebarSubmenu({
   warrantyBadge: number | null
 }) {
   const { t, label } = useI18n()
+  const { pathname } = useLocation()
   const [open, setOpen] = useState(active)
   const menuId = useId()
   const visible = expanded && open
@@ -65,6 +57,11 @@ export function InventorySidebarSubmenu({
   const pages = INVENTORY_PAGES.filter((page) => page.id !== 'overview').filter((page) =>
     canAccessInventoryPage(page.id, permissions),
   )
+  const corePages = pages.filter((page) => page.group === 'operations')
+  const advancedPages = pages.filter((page) => page.group === 'control')
+  const onAdvancedRoute = advancedPages.some((page) => pathname.startsWith(page.path))
+  const [showAdvanced, setShowAdvanced] = useState(onAdvancedRoute)
+  const advancedVisible = showAdvanced || onAdvancedRoute
   return (
     <div className={`${NAV.moduleLinkWrapper} flex-col items-center`}>
       <button
@@ -127,34 +124,56 @@ export function InventorySidebarSubmenu({
           <LayoutDashboard size={15} strokeWidth={1.7} aria-hidden="true" />
           {t('Tổng quan kho', 'Inventory overview')}
         </NavLink>
-        {groups.map((group) => {
-          const items = pages.filter((page) => group.id === page.group)
-          if (!items.length) return null
-          const headingId = menuId + '-' + group.id
-          return (
-            <div
-              key={group.id}
-              className="mt-1.5 [&+&]:border-t [&+&]:border-surface-border [&+&]:pt-1.5"
+        {corePages.length > 0 && (
+          <ul
+            className="m-0 mt-0.5 grid list-none gap-[2px] p-0"
+            aria-label={t('Vận hành', 'Operations')}
+          >
+            {corePages.map((page) => {
+              const PageIcon = icons[page.id]
+              return (
+                <li key={page.id}>
+                  <NavLink to={page.path} end className={subLinkClass}>
+                    <PageIcon size={15} strokeWidth={1.7} aria-hidden="true" />
+                    {t(page.vi, page.en)}
+                  </NavLink>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {advancedPages.length > 0 && (
+          <div className="mt-1.5 border-t border-surface-border pt-1.5">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between rounded-[6px] px-2 py-1 text-[11px] font-semibold text-[#62697a] hover:bg-brand-primary-light hover:text-brand-primary"
+              aria-expanded={advancedVisible}
+              onClick={() => setShowAdvanced((value) => !value)}
             >
-              <div className="px-2 pb-1 text-[11px] font-semibold text-[#62697a]" id={headingId}>
-                {t(group.vi, group.en)}
-              </div>
-              <ul className="m-0 grid list-none gap-[2px] p-0" aria-labelledby={headingId}>
-                {items.map((page) => {
-                  const Icon = icons[page.id]
+              <span>{t('Nâng cao', 'Advanced')}</span>
+              <ChevronDown
+                size={13}
+                className={advancedVisible ? '' : '-rotate-90'}
+                aria-hidden="true"
+              />
+            </button>
+            {advancedVisible && (
+              <ul className="m-0 mt-1 grid list-none gap-[2px] p-0">
+                {advancedPages.map((page) => {
+                  const PageIcon = icons[page.id]
                   return (
                     <li key={page.id}>
                       <NavLink to={page.path} end className={subLinkClass}>
-                        <Icon size={15} strokeWidth={1.7} aria-hidden="true" />
+                        <PageIcon size={15} strokeWidth={1.7} aria-hidden="true" />
                         {t(page.vi, page.en)}
                       </NavLink>
                     </li>
                   )
                 })}
               </ul>
-            </div>
-          )
-        })}
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

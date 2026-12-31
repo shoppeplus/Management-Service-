@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createAsyncDatabase } from '../../lib/async-database.mjs'
 import { createFacebookMessengerRepository } from './repository.mjs'
+import { attachParticipantAvatars } from './profile.mjs'
 import {
   cleanId,
   cleanOpenerOrigin,
@@ -337,6 +338,7 @@ export function createFacebookOAuthSync({
         .update(`${actor.tenantId}:${page}`)
         .digest('hex')
         .slice(0, 32)}`
+      await attachParticipantAvatars(graphApi, credentials.pageAccessToken, messages)
       await repository.updateLastSync({
         timestamp: syncAt,
         detail: 'Facebook Page Messenger · đồng bộ lịch sử',

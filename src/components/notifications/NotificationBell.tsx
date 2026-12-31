@@ -1,13 +1,22 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { AlertCircle, ArrowLeft, Bell, BellOff, CheckCheck, Settings, X } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  Bell,
+  BellOff,
+  CheckCheck,
+  Settings,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { APP_MODE } from '../../services/inboxService'
 import { categories, labels, type Notice } from './model'
 import { NotificationItem } from './NotificationItem'
 import { useNotifications } from './useNotifications'
-import { ntBadgeClass, ntReadAllClass, ntToolClass } from './classes'
+import { ntBadgeClass, ntClearAllClass, ntReadAllClass, ntToolClass } from './classes'
 
 type Props = { mode?: 'live' | 'demo' }
 
@@ -20,13 +29,58 @@ function BellPanel({ mode = APP_MODE }: Props) {
   const { feed, load, change, error, busy } = useNotifications(mode)
   const [open, setOpen] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [bursting, setBursting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
+  const bellIcon = useRef<SVGSVGElement>(null)
   const panel = useRef<HTMLElement>(null)
+  const previousCount = useRef<number | null>(null)
   const id = useId()
   const count = feed?.unreadCount ?? 0
+  const ringing = count > 0 && !open
+  useEffect(() => {
+    const prev = previousCount.current
+    previousCount.current = count
+    if (prev !== null && count > prev && !open) {
+      setBursting(true)
+      const timer = setTimeout(() => setBursting(false), 1800)
+      return () => clearTimeout(timer)
+    }
+  }, [count, open])
+  useEffect(() => {
+    const element = bellIcon.current
+    if (!ringing || !element || typeof element.animate !== 'function') return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const keyframes = bursting
+      ? [
+          { transform: 'rotate(0deg) scale(1)' },
+          { transform: 'rotate(20deg) scale(1.08)', offset: 0.18 },
+          { transform: 'rotate(-18deg) scale(1.08)', offset: 0.36 },
+          { transform: 'rotate(13deg) scale(1.04)', offset: 0.54 },
+          { transform: 'rotate(-9deg) scale(1.02)', offset: 0.72 },
+          { transform: 'rotate(0deg) scale(1)' },
+        ]
+      : [
+          { transform: 'rotate(0deg)' },
+          { transform: 'rotate(15deg)', offset: 0.08 },
+          { transform: 'rotate(-13deg)', offset: 0.16 },
+          { transform: 'rotate(9deg)', offset: 0.24 },
+          { transform: 'rotate(-6deg)', offset: 0.32 },
+          { transform: 'rotate(3deg)', offset: 0.4 },
+          { transform: 'rotate(0deg)', offset: 0.48 },
+          { transform: 'rotate(0deg)' },
+        ]
+    const animation = element.animate(keyframes, {
+      duration: bursting ? 850 : 2600,
+      easing: 'ease-in-out',
+      iterations: bursting ? 2 : Infinity,
+    })
+    return () => animation.cancel()
+  }, [ringing, bursting])
   const title = t('Thông báo', 'Notifications')
   const settingsTitle = t('Cài đặt thông báo', 'Notification settings')
   const markAll = t('Đánh dấu tất cả đã đọc', 'Mark all as read')
+  const clearAll = t('Xóa tất cả', 'Clear all')
+  const hasItems = Boolean(feed?.items.length)
   useLayoutEffect(() => {
     if (!open) return
     function place() {
@@ -93,7 +147,9 @@ function BellPanel({ mode = APP_MODE }: Props) {
   const button = (
     <button
       type="button"
-      className="nt-trigger grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[10px] text-ink-secondary hover:bg-brand-primary-light hover:text-brand-primary aria-[expanded=true]:bg-brand-primary-light aria-[expanded=true]:text-brand-primary focus-visible:outline-2 focus-visible:outline-brand-primary focus-visible:-outline-offset-2"
+      className={`nt-trigger grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[10px] hover:bg-brand-primary-light hover:text-brand-primary aria-[expanded=true]:bg-brand-primary-light aria-[expanded=true]:text-brand-primary focus-visible:outline-2 focus-visible:outline-brand-primary focus-visible:-outline-offset-2 ${
+        ringing ? 'text-brand-primary' : 'text-ink-secondary'
+      }`}
       ref={trigger}
       aria-haspopup="dialog"
       aria-expanded={open}
@@ -103,9 +159,24 @@ function BellPanel({ mode = APP_MODE }: Props) {
       onClick={() => toggle(!open)}
     >
       <i className="relative inline-flex">
-        <Bell size={19} aria-hidden="true" />
+        <Bell
+          ref={bellIcon}
+          size={19}
+          aria-hidden="true"
+          className={`origin-[50%_14%] ${
+            ringing ? (bursting ? 'nt-bell-ring-burst' : 'nt-bell-ring') : ''
+          }`}
+        />
         {count > 0 ? (
-          <b className={ntBadgeClass}>{count > 99 ? '99+' : count}</b>
+          <>
+            {!open && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-[10px] left-[10px] h-4 min-w-[18px] rounded-[20px] bg-[#dc304d] opacity-60 motion-safe:animate-ping"
+              />
+            )}
+            <b className={ntBadgeClass}>{count > 99 ? '99+' : count}</b>
+          </>
         ) : error ? (
           <b className={ntBadgeClass}>!</b>
         ) : null}
@@ -136,33 +207,25 @@ function BellPanel({ mode = APP_MODE }: Props) {
                   <ArrowLeft size={18} />
                 </button>
               )}
-              <h2 className="mr-auto text-[17px] font-bold tracking-[-0.025em]">
-                {settings ? settingsTitle : title}
+              <h2 className="mr-auto flex items-center gap-2 text-[17px] font-bold tracking-[-0.025em]">
+                <span>{settings ? settingsTitle : title}</span>
+                {!settings && count > 0 && (
+                  <span className="rounded-full bg-brand-primary-light px-2 py-0.5 text-[11px] font-semibold text-brand-primary">
+                    {count > 99 ? '99+' : count} {t('chưa đọc', 'unread')}
+                  </span>
+                )}
               </h2>
               {!settings && (
-                <>
-                  <button
-                    type="button"
-                    className={ntReadAllClass}
-                    aria-label={markAll}
-                    title={markAll}
-                    disabled={!count || busy}
-                    onClick={() => void change({ kind: 'all' })}
-                  >
-                    <CheckCheck size={17} />
-                    <span>{markAll}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={ntToolClass}
-                    disabled={!feed}
-                    aria-label={settingsTitle}
-                    title={settingsTitle}
-                    onClick={() => setSettings(true)}
-                  >
-                    <Settings size={18} />
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className={ntToolClass}
+                  disabled={!feed}
+                  aria-label={settingsTitle}
+                  title={settingsTitle}
+                  onClick={() => setSettings(true)}
+                >
+                  <Settings size={18} />
+                </button>
               )}
               <button
                 type="button"
@@ -173,6 +236,32 @@ function BellPanel({ mode = APP_MODE }: Props) {
                 <X size={18} />
               </button>
             </header>
+            {!settings && (
+              <div className="flex items-center justify-between gap-2 border-b border-surface-border bg-slate-50/75 px-3 py-1.5">
+                <button
+                  type="button"
+                  className={ntReadAllClass}
+                  aria-label={markAll}
+                  title={markAll}
+                  disabled={!count || busy}
+                  onClick={() => void change({ kind: 'all' })}
+                >
+                  <CheckCheck size={15} />
+                  <span>{markAll}</span>
+                </button>
+                <button
+                  type="button"
+                  className={ntClearAllClass}
+                  aria-label={clearAll}
+                  title={clearAll}
+                  disabled={!hasItems || busy}
+                  onClick={() => void change({ kind: 'hideAll' })}
+                >
+                  <Trash2 size={15} />
+                  <span>{clearAll}</span>
+                </button>
+              </div>
+            )}
             {error && (
               <div
                 className="flex items-center gap-[10px] bg-[#fff4f5] p-[15px] text-[#952d42] [&_svg]:shrink-0"

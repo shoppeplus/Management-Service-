@@ -138,9 +138,6 @@ export const CH_BAR = {
     `absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border-2 border-white max-[640px]:-right-px max-[640px]:-bottom-px max-[640px]:h-1.5 max-[640px]:w-1.5 max-[640px]:border-[1.5px] ${
       unverified ? 'bg-[#c4c6cf]' : 'bg-[#43b98d]'
     }`,
-  envPill:
-    'flex items-center gap-[7px] whitespace-nowrap rounded-md border border-[#eee9dd] bg-[#fffcf6] px-2.5 py-[7px] text-[11px] font-[550] text-[#785322] max-[1279px]:text-[9px] max-[1023px]:px-1.5 max-[1023px]:py-[5px] max-[1023px]:text-[7px] max-[767px]:hidden',
-  envDot: 'inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#d5a44d]',
 } as const
 
 export const INBOX_SB = {

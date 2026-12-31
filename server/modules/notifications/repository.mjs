@@ -65,10 +65,18 @@ export function repository(db, { tenantId, userId }) {
       return changed(
         await asyncDb
           .prepare(
-            'UPDATE user_notifications SET is_hidden=1 WHERE tenant_id=? AND user_id=? AND id=? AND is_hidden=0',
+            'UPDATE user_notifications SET is_hidden=1,is_read=1,read_at=COALESCE(read_at,?) WHERE tenant_id=? AND user_id=? AND id=? AND is_hidden=0',
           )
-          .run(...keys, id),
+          .run(new Date().toISOString(), ...keys, id),
       )
+    },
+    async hideAll() {
+      await asyncDb
+        .prepare(
+          'UPDATE user_notifications SET is_hidden=1,is_read=1,read_at=COALESCE(read_at,?) WHERE tenant_id=? AND user_id=? AND is_hidden=0',
+        )
+        .run(new Date().toISOString(), ...keys)
+      return { ok: true }
     },
     async readAll() {
       await asyncDb

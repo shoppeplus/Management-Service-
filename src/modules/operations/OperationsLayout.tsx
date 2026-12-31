@@ -178,12 +178,7 @@ export default function OperationsLayout() {
               </nav>
             )}
           </div>
-          <OperationsTopActions
-            inventoryRoute={inventoryRoute}
-            marketRoute={marketRoute}
-            accountingRoute={accountingRoute}
-            showInbox={canAccessModule('Inbox', access)}
-          />
+          <OperationsTopActions showInbox={canAccessModule('Inbox', access)} />
         </header>
         {menu && (
           <>

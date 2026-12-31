@@ -118,12 +118,6 @@ export function ChannelBar({
         )}
       </div>
       <div className="col-start-2 row-start-1 inline-flex shrink-0 items-center gap-2 lg:gap-3">
-        <div className={CH_BAR.envPill}>
-          <span className={CH_BAR.envDot} />
-          {mode === 'demo'
-            ? t('Không gian Demo', 'Demo workspace')
-            : t('Không gian trực tiếp', 'Live workspace')}
-        </div>
         <NotificationBell mode={mode} />
         <div
           className="language-switch"

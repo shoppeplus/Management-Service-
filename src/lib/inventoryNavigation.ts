@@ -11,8 +11,8 @@ export const INVENTORY_PAGES = [
     id: 'stock',
     group: 'operations',
     path: '/inventory/stock',
-    vi: 'Tồn kho & vị trí kệ',
-    en: 'Stock & Shelves',
+    vi: 'Tồn kho',
+    en: 'Stock',
     permissions: [
       'document.create',
       'document.approve',
@@ -26,8 +26,8 @@ export const INVENTORY_PAGES = [
     id: 'documents',
     group: 'operations',
     path: '/inventory/documents',
-    vi: 'Phiếu kho',
-    en: 'Stock Documents',
+    vi: 'Nhập / Xuất kho',
+    en: 'Stock In / Out',
     permissions: [
       'document.create',
       'document.approve',
@@ -37,19 +37,11 @@ export const INVENTORY_PAGES = [
     ],
   },
   {
-    id: 'fulfillment',
-    group: 'operations',
-    path: '/inventory/fulfillment',
-    vi: 'Đóng gói & hàng hoàn',
-    en: 'Fulfillment & Returns',
-    permissions: ['salesOrder.fulfill', 'salesOrder.return'],
-  },
-  {
     id: 'purchasing',
     group: 'operations',
     path: '/inventory/purchasing',
-    vi: 'Mua hàng',
-    en: 'Purchasing',
+    vi: 'Nhập hàng & Bổ sung',
+    en: 'Restock & Purchasing',
     permissions: [
       'purchaseRequest.read',
       'purchaseRequest.create',
@@ -63,8 +55,8 @@ export const INVENTORY_PAGES = [
     id: 'audit',
     group: 'control',
     path: '/inventory/audit',
-    vi: 'Kiểm kê & sổ cái',
-    en: 'Audit & Ledger',
+    vi: 'Kiểm kê & lịch sử',
+    en: 'Counts & History',
     permissions: [
       'reservation.create',
       'reservation.release',
@@ -75,6 +67,14 @@ export const INVENTORY_PAGES = [
       'warranty.transition',
       'document.post',
     ],
+  },
+  {
+    id: 'fulfillment',
+    group: 'control',
+    path: '/inventory/fulfillment',
+    vi: 'Đóng gói & hoàn hàng',
+    en: 'Fulfillment & Returns',
+    permissions: ['salesOrder.fulfill', 'salesOrder.return'],
   },
   {
     id: 'channels',
@@ -88,7 +88,7 @@ export const INVENTORY_PAGES = [
     id: 'settings',
     group: 'control',
     path: '/inventory/settings',
-    vi: 'Thiết lập kho',
+    vi: 'Cài đặt kho',
     en: 'Warehouse Settings',
     permissions: [
       'warehouse.create',

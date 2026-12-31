@@ -60,6 +60,7 @@ export type Notice = Feed['items'][number]
 export type Change =
   | { kind: 'read'; id: string; isRead: boolean }
   | { kind: 'hide'; id: string }
+  | { kind: 'hideAll' }
   | { kind: 'all' }
   | { kind: 'preference'; category: Category; enabled: boolean }
 

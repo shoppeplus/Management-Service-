@@ -82,6 +82,80 @@ export async function notifyOrderAsync(db, actor, id, number, lines) {
   await notifyUsersAsync(asyncDb, orderPayload(tenantId, userIds, id, number))
 }
 
+const warehouseStockPermissions = [
+  'purchaseOrder.create',
+  'purchaseRequest.manage',
+  'document.approve',
+]
+
+const matchWarehouseRestockRecipient =
+  (lines) =>
+  ({ admin, manager, product, permissions }, user) => {
+    if (admin) return true
+    const hasStockRole =
+      user.role === 'receiver' ||
+      user.role === 'approver' ||
+      warehouseStockPermissions.some((permission) => permissions.includes(permission))
+    if (!hasStockRole) return false
+    if (!manager) return true
+    return lines.some((line) => product(line.product))
+  }
+
+export async function notifyOrderShortageAsync(
+  db,
+  actor,
+  { id, number, stage = 'created', restockNumber = null, lines = [] },
+) {
+  if (!db || !lines.length) return
+  const asyncDb = createAsyncDatabase(db)
+  const { tenantId } = actor
+  const userIds = await recipientsAsync(
+    asyncDb,
+    tenantId,
+    matchWarehouseRestockRecipient(lines),
+    actor.userId,
+  )
+  if (!userIds.length) return
+  const summaryVi = lines
+    .slice(0, 3)
+    .map(
+      (line) =>
+        `${line.product.sku} (đặt ${line.ordered}, còn ${line.available}, thiếu ${line.shortage})`,
+    )
+    .join('; ')
+  const summaryEn = lines
+    .slice(0, 3)
+    .map(
+      (line) =>
+        `${line.product.sku} (ordered ${line.ordered}, avail ${line.available}, short ${line.shortage})`,
+    )
+    .join('; ')
+  const moreVi = lines.length > 3 ? ` và ${lines.length - 3} mã khác` : ''
+  const moreEn = lines.length > 3 ? ` and ${lines.length - 3} more` : ''
+  const restockVi = restockNumber ? ` · Phiếu yêu cầu nhập ${restockNumber}` : ''
+  const restockEn = restockNumber ? ` · Restock request ${restockNumber}` : ''
+  const prefixVi =
+    stage === 'confirmed'
+      ? 'Đã giữ phần tồn kho hiện có, cần nhập bổ sung: '
+      : 'Đơn mới phát sinh thiếu tồn kho, cần quản kho nhập thêm: '
+  const prefixEn =
+    stage === 'confirmed'
+      ? 'Reserved available stock; replenishment needed: '
+      : 'New order exceeds available stock; replenishment needed: '
+  await notifyUsersAsync(asyncDb, {
+    tenantId,
+    userIds,
+    category: 'inventory_alert',
+    priority: 'important',
+    title: `Thiếu hàng · ${number}`,
+    body: `${prefixVi}${summaryVi}${moreVi}${restockVi}.`,
+    bodyEn: `${prefixEn}${summaryEn}${moreEn}${restockEn}.`,
+    entityType: `order.shortage.${stage}`,
+    entityId: id,
+    targetUrl: '/inventory/purchasing',
+  })
+}
+
 export async function trackSync(db, actor, provider, shopId, work) {
   let result
   try {

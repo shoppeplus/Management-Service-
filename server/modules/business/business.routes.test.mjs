@@ -62,6 +62,26 @@ describe('business API routes', () => {
     expect(createCustomerCalls).toEqual([])
   })
 
+  it.each([['2026-12-20'], ['2026-12-20T03:00:00.000Z'], [null]])(
+    'forwards the actual delivery date %s to the shipment service',
+    async (actualDeliveredAt) => {
+      const advanceShipment = vi.fn(() => ({}))
+      const body = { status: 'delivered', description: 'Đã giao', actualDeliveredAt }
+
+      await handleRoute({
+        request: { method: 'POST' },
+        url: new URL('http://localhost/api/v1/operations/shipments/shipment-1/events'),
+        actor: { tenantId: 'tenant-1', userId: 'user-1', role: 'owner' },
+        business: { advanceShipment },
+        readJson: async () => body,
+        send: vi.fn(),
+        pathId: (value) => value,
+      })
+
+      expect(advanceShipment.mock.calls[0]).toContainEqual(body)
+    },
+  )
+
   it.each([
     ['/api/v1/customers/customer-1', 'PATCH', { name: 1 }],
     ['/api/v1/conversations/conversation-1', 'PATCH', { status: 'invalid' }],
@@ -74,6 +94,11 @@ describe('business API routes', () => {
     ['/api/v1/operations/orders/order-1/payment', 'POST', { status: 'invalid' }],
     ['/api/v1/operations/shipments', 'POST', {}],
     ['/api/v1/operations/shipments/shipment-1/events', 'POST', { status: 'invalid' }],
+    [
+      '/api/v1/operations/shipments/shipment-1/events',
+      'POST',
+      { status: 'delivered', actualDeliveredAt: 20261220 },
+    ],
     ['/api/v1/operations/tickets', 'POST', {}],
     ['/api/v1/operations/tickets/ticket-1', 'PATCH', { priority: 'invalid' }],
     ['/api/v1/operations/tickets/ticket-1/comments', 'POST', { text: '' }],

@@ -2,6 +2,7 @@ import { createDependencies } from './dependencies.mjs'
 import { createCustomerModel } from './customer-model.mjs'
 import { createScopeLookups } from './scope-lookups.mjs'
 import { createInboxSnapshot } from './inbox-snapshot.mjs'
+import { createRelatedCustomers } from './related-customers.mjs'
 import { createOperationsSnapshot } from './operations-snapshot.mjs'
 import { createTeamSnapshot } from './team-snapshot.mjs'
 import { createCustomerCommands } from './customer-commands.mjs'
@@ -62,6 +63,7 @@ export function createBusinessComponents(db, { inventory, now = () => new Date()
     conversationIsInScope,
     tenantClassificationSettings,
     customerView,
+    relatedCustomerIds: createRelatedCustomers({ all, visibleOrderIds }),
   })
   const { operationsSnapshot } = createOperationsSnapshot({
     asyncDb,

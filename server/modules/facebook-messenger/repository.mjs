@@ -81,7 +81,7 @@ export function createFacebookMessengerRepository(db) {
     },
     findCustomerName(tenantId, customerId) {
       return asyncDb
-        .prepare('SELECT name FROM customers WHERE tenant_id=? AND id=?')
+        .prepare('SELECT name,avatar_url FROM customers WHERE tenant_id=? AND id=?')
         .get(tenantId, customerId)
     },
   }

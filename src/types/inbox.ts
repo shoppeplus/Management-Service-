@@ -46,6 +46,7 @@ export interface Customer {
   membership: 'Standard' | 'Silver' | 'Gold' | 'Platinum'
   location: string
   avatarColor: string
+  avatarUrl?: string
   firstInboundAt: string | null
   tenure: CustomerTenure
   daysSinceFirstInbound: number | null
@@ -118,9 +119,12 @@ type CustomerClassificationFields =
   | 'potentialUpdatedBy'
   | 'potentialUpdatedAt'
 export type CustomerPatch = Partial<
-  Omit<Customer, 'id' | 'avatarColor' | CustomerClassificationFields>
+  Omit<Customer, 'id' | 'avatarColor' | 'avatarUrl' | CustomerClassificationFields>
 >
-export type CustomerInput = Omit<Customer, 'id' | 'avatarColor' | CustomerClassificationFields>
+export type CustomerInput = Omit<
+  Customer,
+  'id' | 'avatarColor' | 'avatarUrl' | CustomerClassificationFields
+>
 export interface SendMessageInput {
   requestId?: string
   text: string

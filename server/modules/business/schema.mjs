@@ -192,6 +192,11 @@ export const shipmentEventSchema = z
   .object({
     status: z.enum(['in_transit', 'delivered', 'exception', 'returned', 'cancelled']),
     description: text(1, 2000, 'Diễn giải không hợp lệ.').optional(),
+    actualDeliveredAt: z
+      .string({ message: 'Ngày giao thực tế không hợp lệ.' })
+      .max(30, 'Ngày giao thực tế không hợp lệ.')
+      .nullable()
+      .optional(),
   })
   .strict()
 

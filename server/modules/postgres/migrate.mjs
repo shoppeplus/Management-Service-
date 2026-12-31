@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 
 const migrations = new URL('../../migrations/postgres/', import.meta.url)
-const ledgerMigration = '010_reservation_ledger.sql'
+const preSnapshotMigrations = new Set(['010_reservation_ledger.sql', '014_customer_avatar_url.sql'])
 const migrationSql = (name) =>
   readFileSync(new URL(name, migrations), 'utf8').replaceAll('\r\n', '\n')
 export async function migrate(client, snapshot) {
@@ -37,11 +37,21 @@ export async function migrate(client, snapshot) {
         continue
       }
       if (snapshot && name === '006_references.sql') {
-        // SQLite already has reservation columns. Copy before FKs, then validate references.
-        await client.query(migrationSql(ledgerMigration))
+        // SQLite already has later-added columns. Copy before FKs, then validate references.
+        for (const preMigration of preSnapshotMigrations)
+          await client.query(migrationSql(preMigration))
         await copySnapshot(client, snapshot)
       }
-      if (!snapshot || name !== ledgerMigration) await client.query(sql)
+      if (!snapshot || !preSnapshotMigrations.has(name)) {
+        const statement =
+          snapshot && name === '007_indexes.sql'
+            ? sql.replace(
+                "CREATE UNIQUE INDEX sales_order_external_reference ON sales_orders(tenant_id,reference) WHERE reference<>'';",
+                '',
+              )
+            : sql
+        await client.query(statement)
+      }
       await client.query('INSERT INTO schema_migrations VALUES ($1,$2,$3)', [
         name,
         checksum,

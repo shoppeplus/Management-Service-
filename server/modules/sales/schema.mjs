@@ -61,7 +61,13 @@ const orderLineIdSchema = z
   .strict()
 
 export const salesCommandSchemas = new Map([
-  ['salesOrder.confirm', z.strictObject({ id: orderIdSchema })],
+  [
+    'salesOrder.confirm',
+    z.strictObject({
+      id: orderIdSchema,
+      allowPartialShortage: z.boolean().optional(),
+    }),
+  ],
   [
     'salesOrder.cancel',
     z.strictObject({ id: orderIdSchema, reason: cleanText('Lý do hủy', 3, 2000) }),

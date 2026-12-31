@@ -255,22 +255,22 @@ export function createOperationsSnapshot({
       isProductInScope(scope, product, linkedProducts.get(product.id) ?? new Set()),
     )
     const conversationIds = new Set(inbox.conversations.map((conversation) => conversation.id))
-    const ownedCustomerIds = new Set(
-      profiles
-        .filter((profile) => profile.ownerId && scope.userIds.has(profile.ownerId))
-        .map((profile) => profile.customerId),
-    )
     const visibleOrders = await visibleOrderIds(actor, orders, scope)
-    const scopedOrders = orders.filter((order) => visibleOrders.has(order.id))
+    const scopedOrders = orders
+      .filter((order) => visibleOrders.has(order.id))
+      .map(({ conversationId, ...order }) =>
+        conversationIds.has(conversationId) ? { ...order, conversationId } : order,
+      )
     const orderIds = new Set(scopedOrders.map((order) => order.id))
-    const customerIds = new Set([
-      ...inbox.customers.map((customer) => customer.id),
-      ...ownedCustomerIds,
-      ...scopedOrders.map((order) => order.customerId),
-    ])
-    const scopedTickets = tickets.filter((ticket) =>
-      ticketIsInScope(scope, ticket, orderIds, conversationIds),
-    )
+    // Client từ chối toàn bộ snapshot nếu có khách nằm ngoài inbox, nên chỉ dùng một tập khách.
+    const customerIds = new Set(inbox.customers.map((customer) => customer.id))
+    const scopedTickets = tickets
+      .filter((ticket) => ticketIsInScope(scope, ticket, orderIds, conversationIds))
+      .map((ticket) => ({
+        ...ticket,
+        orderId: orderIds.has(ticket.orderId) ? ticket.orderId : null,
+        conversationId: conversationIds.has(ticket.conversationId) ? ticket.conversationId : null,
+      }))
     const scopedShipments = shipments.filter((shipment) => orderIds.has(shipment.orderId))
     const shipmentIds = new Set(scopedShipments.map((shipment) => shipment.id))
     const scopedTicketIds = new Set(scopedTickets.map((ticket) => ticket.id))

@@ -3,7 +3,12 @@ import { createAsyncDatabase } from '../../lib/async-database.mjs'
 import { actorSchema, readSchema, listQuery, id, preferencesSchema, parse } from './schema.mjs'
 import { atomicNotificationAsync, repository, notifyUsersAsync } from './repository.mjs'
 import { refreshAlerts } from './alerts.mjs'
-export { notifyImportAsync, notifyOrderAsync, trackSync } from './events.mjs'
+export {
+  notifyImportAsync,
+  notifyOrderAsync,
+  notifyOrderShortageAsync,
+  trackSync,
+} from './events.mjs'
 export { recordExpiryAsync } from './expiry.mjs'
 
 export function createNotificationService(db) {
@@ -34,6 +39,9 @@ export function createNotificationService(db) {
     },
     async hide(actor, key) {
       return (await forUser(actor)).hide(parse(id, key))
+    },
+    async hideAll(actor) {
+      return (await forUser(actor)).hideAll()
     },
     async readAll(actor) {
       return (await forUser(actor)).readAll()

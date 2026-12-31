@@ -4,6 +4,10 @@ import { Plus, Trash2 } from 'lucide-react'
 import { Modal } from './shared'
 import { useI18n } from '../i18n'
 import { money } from '../lib/operationDomain'
+import { duplicateLineIndexes, mergeSalesOrderLines } from '../lib/orderLines'
+import { getWarehouseStockAvailability, stockOptionSuffix } from '../lib/orderStockStatus'
+import { OrderStockBadge } from './OrderStockBadge'
+import { notifyInboxUpdated } from './notifications/inboxEvents'
 import type { RunCommand } from '../types/inventory'
 
 import type { InventorySnapshot } from '../types/inventory'
@@ -66,6 +70,7 @@ export function SalesOrderCreateForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pricedSkus = data.skus.filter((item) => item.active && item.priceKnown)
+  const duplicateIndexes = duplicateLineIndexes(lines.map((line) => line.skuId))
   const available = (skuId: string, locationId: string) =>
     data.balances
       .filter(
@@ -98,18 +103,33 @@ export function SalesOrderCreateForm({
             'Select priced products and valid quantities.',
           ),
         )
-      const next = await run('salesOrder.create', {
-        warehouseId: warehouse,
-        customerReference: String(fields.get('customerReference') ?? '').trim(),
-        reference: String(fields.get('reference') ?? '').trim(),
-        note: String(fields.get('note') ?? '').trim(),
-        lines: lines.map((line) => ({
+      const merged = mergeSalesOrderLines(
+        lines.map((line) => ({
           skuId: line.skuId,
           quantity: Number(line.quantity),
           ...(line.locationId ? { locationId: line.locationId } : {}),
           customerWarrantyMonths:
             line.customerWarrantyMonths === '' ? null : Number(line.customerWarrantyMonths),
         })),
+      )
+      if (!merged.ok)
+        throw new Error(
+          merged.reason === 'conflict'
+            ? t(
+                'Cùng một SKU cần dùng chung vị trí kho và thời hạn bảo hành để tự gộp dòng.',
+                'Duplicate SKUs must share the same warehouse location and warranty months to merge.',
+              )
+            : t(
+                'Tổng số lượng của cùng một SKU vượt giới hạn cho phép.',
+                'Combined quantity for a SKU exceeds the allowed limit.',
+              ),
+        )
+      const next = await run('salesOrder.create', {
+        warehouseId: warehouse,
+        customerReference: String(fields.get('customerReference') ?? '').trim(),
+        reference: String(fields.get('reference') ?? '').trim(),
+        note: String(fields.get('note') ?? '').trim(),
+        lines: merged.lines,
       })
       if (!next.result?.id)
         throw new Error(
@@ -118,6 +138,7 @@ export function SalesOrderCreateForm({
             'The API did not return a sales order ID. Reload to verify before retrying.',
           ),
         )
+      notifyInboxUpdated()
       onCreated?.(next.result.id)
       onClose()
     } catch (cause) {
@@ -240,6 +261,7 @@ export function SalesOrderCreateForm({
                       {pricedSkus.map((item) => (
                         <option value={item.id} key={item.id}>
                           {item.sku} · {item.name} · {money(item.price ?? 0, locale)}
+                          {stockOptionSuffix(available(item.id, line.locationId), t)}
                         </option>
                       ))}
                     </select>
@@ -291,38 +313,43 @@ export function SalesOrderCreateForm({
                       }
                     />
                   </label>
-                  <p className={SALES.orderDocNote}>
-                    {line.skuId
-                      ? t(
-                          `Giá bán: ${money(data.skus.find((sku) => sku.id === line.skuId)?.price ?? 0, locale)} · Khả dụng: ${available(line.skuId, line.locationId)}`,
-                          `Price: ${money(data.skus.find((sku) => sku.id === line.skuId)?.price ?? 0, locale)} · Available: ${available(line.skuId, line.locationId)}`,
-                        )
-                      : t(
-                          'Giá bán được lấy từ danh mục sản phẩm.',
-                          'The selling price is taken from the product catalog.',
-                        )}
-                    {line.skuId && <br />}
-                    {line.skuId &&
-                      (() => {
-                        const sku = data.skus.find((item) => item.id === line.skuId)
-                        const balance = data.balances
-                          .filter(
-                            (item) =>
-                              item.skuId === line.skuId &&
-                              item.warehouseId === warehouse &&
-                              (!line.locationId || item.locationId === line.locationId),
+                  <div className={SALES.orderDocNote}>
+                    {line.skuId ? (
+                      <>
+                        <span>
+                          {t(
+                            `Giá bán: ${money(data.skus.find((sku) => sku.id === line.skuId)?.price ?? 0, locale)}`,
+                            `Price: ${money(data.skus.find((sku) => sku.id === line.skuId)?.price ?? 0, locale)}`,
+                          )}
+                          {duplicateIndexes.has(index) &&
+                            ` · ${t('Trùng mã hàng — sẽ tự động gộp số lượng', 'Duplicate SKU — quantities will merge')}`}
+                        </span>
+                        {(() => {
+                          const sku = data.skus.find((item) => item.id === line.skuId)
+                          const stock = getWarehouseStockAvailability(
+                            data.balances,
+                            warehouse,
+                            line.skuId,
+                            line.locationId,
                           )
-                          .map((item) => item.nearestWarrantyEndsAt)
-                          .filter((value): value is string => Boolean(value))
-                          .sort()[0]
-                        if (!sku?.warrantyMonths || !balance) return null
-                        const days = Math.ceil((Date.parse(balance) - Date.now()) / 86400000)
-                        return t(
-                          `BH còn ~${days} ngày (lô sắp xuất)`,
-                          `~${days} warranty days remaining (next issuing lot)`,
-                        )
-                      })()}
-                  </p>
+                          return (
+                            <OrderStockBadge
+                              available={stock.available}
+                              onHand={stock.onHand}
+                              reserved={stock.reserved}
+                              requested={Number(line.quantity) || 1}
+                              reorderPoint={sku?.reorderPoint ?? 0}
+                            />
+                          )
+                        })()}
+                      </>
+                    ) : (
+                      t(
+                        'Giá bán được lấy từ danh mục sản phẩm.',
+                        'The selling price is taken from the product catalog.',
+                      )
+                    )}
+                  </div>
                   {lines.length > 1 && (
                     <button
                       type="button"

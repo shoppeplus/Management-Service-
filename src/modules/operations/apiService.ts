@@ -5,9 +5,25 @@ import {
 } from '../../services/inboxService'
 import { notifyAuthenticationExpired } from '../../services/authSession'
 import type { InboxData, InboxService } from '../../types/inbox'
-import { assertOperationsData } from './validation'
+import { assertOperationsData, isRecord } from './validation'
 import { reject } from '../../lib/operationErrors'
+import { translateMessage } from '../../i18n'
 import type { OperationsSnapshot, OperationsService } from './types'
+
+async function rejectResponse(response: Response, vi: string, enSource: string, enNote = '') {
+  if (response.status === 401) notifyAuthenticationExpired()
+  let reason = ''
+  try {
+    const body: unknown = await response.json()
+    if (isRecord(body) && isRecord(body.error) && typeof body.error.message === 'string')
+      reason = body.error.message.trim()
+  } catch {
+    // Giữ mã HTTP khi server không trả JSON.
+  }
+  return reason
+    ? reject(reason, `${enSource} returned ${response.status}: ${translateMessage(reason, 'en')}`)
+    : reject(vi, `${enSource} returned ${response.status}.${enNote}`)
+}
 
 export function createApiOperationsService(
   baseUrl: string,
@@ -40,13 +56,13 @@ export function createApiOperationsService(
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
-      if (!response.ok) {
-        if (response.status === 401) notifyAuthenticationExpired()
-        reject(
+      if (!response.ok)
+        await rejectResponse(
+          response,
           `API vận hành trả về lỗi ${response.status}. Thay đổi chưa được xác nhận.`,
-          `Operations API returned ${response.status}. Changes have not been confirmed.`,
+          'Operations API',
+          ' Changes have not been confirmed.',
         )
-      }
       let data: unknown
       try {
         data = await response.json()
@@ -152,13 +168,12 @@ export function createApiTeamOperationsSnapshotLoader(baseUrl: string) {
         signal: controller.signal,
         headers: { Accept: 'application/json' },
       })
-      if (!response.ok) {
-        if (response.status === 401) notifyAuthenticationExpired()
-        reject(
+      if (!response.ok)
+        await rejectResponse(
+          response,
           `API dữ liệu nhóm trả về lỗi ${response.status}.`,
-          `Team operations API returned ${response.status}.`,
+          'Team operations API',
         )
-      }
       let result: unknown
       try {
         result = await response.json()

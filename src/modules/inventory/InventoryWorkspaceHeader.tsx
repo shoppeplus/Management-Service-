@@ -7,13 +7,13 @@ type Controller = ReturnType<typeof useInventoryPageController>
 
 const titles: Record<InventoryPageId, [string, string]> = {
   overview: ['Tổng quan kho', 'Inventory overview'],
-  stock: ['Tồn kho & vị trí kệ', 'Stock & shelf locations'],
-  fulfillment: ['Đóng gói & hàng hoàn', 'Fulfillment & returns'],
-  documents: ['Phiếu kho', 'Stock documents'],
-  purchasing: ['Mua hàng', 'Purchasing'],
+  stock: ['Tồn kho', 'Stock'],
+  fulfillment: ['Đóng gói & hoàn hàng', 'Fulfillment & returns'],
+  documents: ['Nhập / Xuất kho', 'Stock in / out'],
+  purchasing: ['Nhập hàng & Bổ sung', 'Restock & purchasing'],
   channels: ['Đồng bộ tồn sàn', 'Marketplace stock sync'],
-  audit: ['Kiểm kê & sổ cái', 'Counts & ledger'],
-  settings: ['Thiết lập kho', 'Warehouse settings'],
+  audit: ['Kiểm kê & lịch sử', 'Counts & history'],
+  settings: ['Cài đặt kho', 'Warehouse settings'],
 }
 
 export function InventoryWorkspaceHeader({
@@ -65,7 +65,7 @@ export function InventoryWorkspaceHeader({
             <FileUp size={15} aria-hidden="true" /> {t('Nhập từ Excel', 'Import from Excel')}
           </button>
         )}
-        {page === 'documents' && can('document.create') && (
+        {(page === 'documents' || page === 'stock') && can('document.create') && (
           <button
             type="button"
             className="button button-primary"

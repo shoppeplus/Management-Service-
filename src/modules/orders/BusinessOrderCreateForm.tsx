@@ -1,17 +1,15 @@
 import { useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
 import { Modal } from '../../components/shared'
 import { useI18n } from '../../i18n'
 import type { Customer, InboxData } from '../../types/inbox'
-import { money } from '../../lib/operationDomain'
+import { duplicateLineIndexes, mergeOrderProductLines } from '../../lib/orderLines'
+import { notifyInboxUpdated } from '../../components/notifications/inboxEvents'
 import type { CreateOrderInput, OperationsData } from '../operations/types'
 import { APP_MODE } from '../../services/inboxService'
 import type { InventorySnapshot } from '../inventory/types'
-import { OrderAvailability } from './OrderAvailability'
+import { BusinessOrderLinesSection, type OrderLineInput } from './BusinessOrderLinesSection'
 import { OPS } from '../../components/operationsClasses'
-
-type OrderLineInput = { key: number; productId: string; quantity: string }
 
 export default function BusinessOrderCreateForm({
   inventory,
@@ -30,7 +28,7 @@ export default function BusinessOrderCreateForm({
   onClose: () => void
   onCreate: (input: CreateOrderInput) => Promise<OperationsData>
 }) {
-  const { locale, t } = useI18n()
+  const { t } = useI18n()
   const activeWarehouses = inventory.warehouses.filter((item) => item.active)
   const initialCustomer = inbox.customers.find((item) => item.id === initialCustomerId)
   const [customerId, setCustomerId] = useState(initialCustomerId || '')
@@ -50,6 +48,10 @@ export default function BusinessOrderCreateForm({
   const productById = useMemo(
     () => new Map(products.map((product) => [product.id, product])),
     [products],
+  )
+  const duplicateIndexes = useMemo(
+    () => duplicateLineIndexes(lines.map((line) => line.productId)),
+    [lines],
   )
   const lineTotal = lines.reduce((sum, line) => {
     const price = productById.get(line.productId)?.price ?? 0
@@ -103,13 +105,21 @@ export default function BusinessOrderCreateForm({
       return setError(
         t('Nhập đủ thông tin người nhận và địa chỉ.', 'Complete recipient and address details.'),
       )
+    const merged = mergeOrderProductLines(
+      lines.map((line) => ({ productId: line.productId, quantity: Number(line.quantity) })),
+      999,
+    )
+    if (!merged.ok)
+      return setError(
+        t(
+          'Tổng số lượng của cùng một sản phẩm vượt giới hạn 999.',
+          'Combined quantity for a product exceeds the 999 limit.',
+        ),
+      )
     const input: CreateOrderInput = {
       customerId,
       ...(APP_MODE === 'live' ? { warehouseId } : {}),
-      items: lines.map((line) => ({
-        productId: line.productId,
-        quantity: Number(line.quantity),
-      })),
+      items: merged.items,
       discount: numericDiscount,
       shippingFee: numericShippingFee,
       paymentMethod,
@@ -133,6 +143,7 @@ export default function BusinessOrderCreateForm({
           ),
         )
       idempotency.current = null
+      notifyInboxUpdated()
       onClose()
     } catch (cause) {
       setError(
@@ -191,84 +202,26 @@ export default function BusinessOrderCreateForm({
               ))}
             </select>
           </label>
-          {lines.map((line, index) => {
-            const product = productById.get(line.productId)
-            return (
-              <section className={OPS.formSection} key={line.key}>
-                <label className={OPS.field}>
-                  {t(`Sản phẩm ${index + 1}`, `Product ${index + 1}`)}
-                  <select
-                    required
-                    value={line.productId}
-                    disabled={busy}
-                    onChange={(event) => updateLine(line.key, { productId: event.target.value })}
-                  >
-                    <option value="">{t('Chọn sản phẩm', 'Select a product')}</option>
-                    {products.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.sku} · {item.name} · {money(item.price, locale)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className={OPS.field}>
-                  {t(`Số lượng ${index + 1}`, `Quantity ${index + 1}`)}
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    max="999"
-                    step="1"
-                    value={line.quantity}
-                    disabled={busy}
-                    onChange={(event) => updateLine(line.key, { quantity: event.target.value })}
-                  />
-                </label>
-                {product && (
-                  <p className={OPS.formHint}>
-                    {money(product.price, locale)} ·{' '}
-                    {t('Khả dụng tại kho', 'Available at warehouse')}:{' '}
-                    <OrderAvailability
-                      key={JSON.stringify([product.id, warehouseId])}
-                      inventory={inventory}
-                      productId={product.id}
-                      warehouseId={warehouseId}
-                    />
-                  </p>
-                )}
-                {lines.length > 1 && (
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      setLines((current) => current.filter((item) => item.key !== line.key))
-                    }
-                  >
-                    <Trash2 size={14} />
-                    {t('Xóa dòng', 'Remove line')}
-                  </button>
-                )}
-              </section>
-            )
-          })}
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={busy || lines.length >= 50}
-            onClick={() =>
+          <BusinessOrderLinesSection
+            lines={lines}
+            products={products}
+            productById={productById}
+            duplicateIndexes={duplicateIndexes}
+            inventory={inventory}
+            warehouseId={warehouseId}
+            lineTotal={lineTotal}
+            busy={busy}
+            onUpdateLine={updateLine}
+            onRemoveLine={(key) =>
+              setLines((current) => current.filter((item) => item.key !== key))
+            }
+            onAddLine={() =>
               setLines((current) => [
                 ...current,
                 { key: nextKey.current++, productId: '', quantity: '1' },
               ])
             }
-          >
-            <Plus size={14} />
-            {t('Thêm sản phẩm', 'Add product')}
-          </button>
-          <p className={OPS.formHint}>
-            {t('Tạm tính', 'Subtotal')}: {money(lineTotal, locale)}
-          </p>
+          />
           <div className={`${OPS.fieldGrid} my-3.5`}>
             <label className={OPS.fieldInGrid}>
               {t('Giảm giá (₫)', 'Discount (VND)')}

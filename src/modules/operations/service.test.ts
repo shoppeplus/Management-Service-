@@ -592,6 +592,61 @@ describe('Operations API adapter', () => {
     await expect(service.reset()).rejects.toThrow(/trực tiếp/)
   })
 
+  it('shows the reason returned by the server when an operation is rejected', async () => {
+    const message = 'Địa chỉ giao hàng phải có từ 5 đến 500 ký tự.'
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ error: { code: 'INVALID_INPUT', message } }, { status: 400 }),
+        ),
+    )
+    const service = createApiOperationsService(
+      'https://api.example.com/api/v1',
+      createDemoInboxService(),
+    )
+
+    const error: unknown = await service.createOrder(input()).catch((cause: unknown) => cause)
+
+    expect(operationsErrorMessage(error, 'vi')).toBe(message)
+    expect(operationsErrorMessage(error, 'en')).toBe(`Operations API returned 400: ${message}`)
+  })
+
+  it('shows the reason returned by the server when the Leader snapshot is rejected', async () => {
+    const message = 'Chỉ Leader được truy cập dữ liệu vận hành theo nhóm.'
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ error: { code: 'FORBIDDEN', message } }, { status: 403 }),
+        ),
+    )
+    const loadSnapshot = createApiTeamOperationsSnapshotLoader('https://api.example.com/api/v1')
+
+    const error: unknown = await loadSnapshot().catch((cause: unknown) => cause)
+
+    expect(operationsErrorMessage(error, 'vi')).toBe(message)
+    expect(operationsErrorMessage(error, 'en')).toBe(`Team operations API returned 403: ${message}`)
+  })
+
+  it.each([
+    ['an HTML page', () => new Response('<html>Bad gateway</html>', { status: 502 })],
+    ['a blank message', () => Response.json({ error: { message: '  ' } }, { status: 502 })],
+    ['a non-text message', () => Response.json({ error: { message: 5 } }, { status: 502 })],
+  ])('keeps the HTTP status when the failed response has %s', async (_case, response) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response()))
+    const service = createApiOperationsService(
+      'https://api.example.com/api/v1',
+      createDemoInboxService(),
+    )
+
+    await expect(service.createOrder(input())).rejects.toThrow(
+      'API vận hành trả về lỗi 502. Thay đổi chưa được xác nhận.',
+    )
+  })
+
   it('accepts existing Telegram customer attribution in Live snapshots', async () => {
     const inboxService = createDemoInboxService()
     const data = createOperationsDemoData(await inboxService.load())

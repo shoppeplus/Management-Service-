@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { DomainError } from '../../database.mjs'
+import { isUniqueConstraintError } from '../../lib/db-errors.mjs'
 import { allowed, text, fail, integer } from './helpers.mjs'
 
 export function createOrderCreate({
@@ -145,47 +147,56 @@ export function createOrderCreate({
       warehouseId,
     )
     if (!warehouse) fail(404, 'NOT_FOUND', 'Kho không tồn tại hoặc đã ngừng hoạt động.')
-    await runTransaction(async (tx) => {
-      const result = await inventory.executeInTransaction(actor, 'salesOrder.create', {
-        warehouseId,
-        customerReference: `${customer.name} (${customer.id})`,
-        reference: conversationId ? `conversation:${conversationId}` : '',
-        note,
-        lines: items,
-      })
-      const id = result.id
-      await tx.run(
-        `INSERT INTO sales_order_contexts(
+    try {
+      await runTransaction(async (tx) => {
+        const result = await inventory.executeInTransaction(actor, 'salesOrder.create', {
+          warehouseId,
+          customerReference: `${customer.name} (${customer.id})`,
+          reference: conversationId ? `conversation:${conversationId}` : '',
+          note,
+          lines: items,
+        })
+        const id = result.id
+        await tx.run(
+          `INSERT INTO sales_order_contexts(
           tenant_id,sales_order_id,customer_id,conversation_id,client_request_id,
           client_request_hash,payment_method,payment_status,fulfillment_status,discount,
           shipping_fee,recipient_name,recipient_phone,shipping_address,created_at,updated_at
         ) VALUES(?,?,?,?,?,?,?,'unpaid','draft',?,?,?,?,?,?,?)`,
-        actor.tenantId,
-        id,
-        customer.id,
-        conversationId,
-        clientRequestId,
-        clientRequestId ? requestHash : null,
-        input.paymentMethod,
-        discount,
-        shippingFee,
-        recipientName,
-        recipientPhone,
-        shippingAddress,
-        stamp(),
-        stamp(),
-      )
-      if (sourceShopId)
-        await tx.run(
-          `INSERT INTO sales_order_shop_sources(tenant_id,sales_order_id,shop_id,created_at)
-           VALUES(?,?,?,?)`,
           actor.tenantId,
           id,
-          sourceShopId,
+          customer.id,
+          conversationId,
+          clientRequestId,
+          clientRequestId ? requestHash : null,
+          input.paymentMethod,
+          discount,
+          shippingFee,
+          recipientName,
+          recipientPhone,
+          shippingAddress,
+          stamp(),
           stamp(),
         )
-      await tx.audit(actor, 'order.created', id, { description: `Tạo bản nháp ${result.number}.` })
-    }, actor.tenantId)
+        if (sourceShopId)
+          await tx.run(
+            `INSERT INTO sales_order_shop_sources(tenant_id,sales_order_id,shop_id,created_at)
+           VALUES(?,?,?,?)`,
+            actor.tenantId,
+            id,
+            sourceShopId,
+            stamp(),
+          )
+        await tx.audit(actor, 'order.created', id, {
+          description: `Tạo bản nháp ${result.number}.`,
+        })
+      }, actor.tenantId)
+    } catch (error) {
+      if (error instanceof DomainError) throw error
+      if (isUniqueConstraintError(error))
+        fail(409, 'DUPLICATE_RECORD', 'Mã hoặc thông tin đơn hàng đã tồn tại trong doanh nghiệp.')
+      throw error
+    }
     return operationsSnapshot(actor)
   }
   return { createOrder }

@@ -9,6 +9,8 @@ import { InventoryApiError } from '../../../services/inventory'
 import type { InventorySnapshot } from '../../../types/inventory'
 import type { InventorySalesOrder } from '../../../types/inventorySales'
 import { RestockRequestCreateForm } from '../../../components/RestockRequestCreateForm'
+import { OrderStockBadge } from '../../../components/OrderStockBadge'
+import { notifyInboxUpdated } from '../../../components/notifications/inboxEvents'
 import { INV } from '../../../components/inventoryShellClasses'
 export function SalesActionForm({
   data,
@@ -40,6 +42,7 @@ export function SalesActionForm({
       .reduce((total, balance) => total + balance.available, 0)
     return available < requestedQuantity ? [{ skuId, requestedQuantity }] : []
   })
+  const hasShortage = kind === 'confirm' && restockLines.length > 0
   const title = {
     confirm: t('Xác nhận & giữ hàng', 'Confirm & reserve'),
     cancel: t('Hủy đơn bán', 'Cancel sales order'),
@@ -74,11 +77,13 @@ export function SalesActionForm({
         )
       await run(`salesOrder.${kind}`, {
         id: order.id,
+        ...(hasShortage ? { allowPartialShortage: true } : {}),
         ...(['cancel', 'return'].includes(kind)
           ? { reason: String(fields.get('reason') ?? '').trim() }
           : {}),
         ...(['fulfill', 'return'].includes(kind) ? { lines: lineInputs } : {}),
       })
+      notifyInboxUpdated()
       onClose()
     } catch (cause) {
       setError(
@@ -91,7 +96,7 @@ export function SalesActionForm({
           data.permissions.includes('purchaseRequest.create') &&
           restockLines.length > 0 &&
           cause instanceof InventoryApiError &&
-          cause.code === 'INSUFFICIENT_STOCK',
+          (cause.code === 'INSUFFICIENT_STOCK' || cause.code === 'INSUFFICIENT_COMPONENT_STOCK'),
       )
     } finally {
       setBusy(false)
@@ -127,10 +132,15 @@ export function SalesActionForm({
         <fieldset disabled={busy}>
           <p>
             {kind === 'confirm'
-              ? t(
-                  'Máy chủ sẽ giữ đủ toàn bộ các dòng hàng. Nếu một dòng thiếu hàng, toàn bộ xác nhận sẽ bị hủy.',
-                  'The server reserves every line together. If any line is short, the entire confirmation is rolled back.',
-                )
+              ? hasShortage
+                ? t(
+                    'Một số sản phẩm không đủ tồn kho. Xác nhận sẽ giữ ngay phần tồn hiện có, tự động tạo phiếu yêu cầu nhập bổ sung và thông báo cho người quản kho.',
+                    'Some items are short of stock. Confirming will reserve available stock now, create a replenishment request, and notify the warehouse manager.',
+                  )
+                : t(
+                    'Máy chủ sẽ giữ đủ toàn bộ các dòng hàng. Nếu một dòng thiếu hàng, toàn bộ xác nhận sẽ bị hủy.',
+                    'The server reserves every line together. If any line is short, the entire confirmation is rolled back.',
+                  )
               : kind === 'fulfill'
                 ? t(
                     'Lệnh này tạo, duyệt và ghi sổ phiếu xuất bằng lượng đã giữ của đơn bán.',
@@ -146,6 +156,23 @@ export function SalesActionForm({
                       'Cancelling releases the stock still reserved.',
                     )}
           </p>
+          {kind === 'confirm' &&
+            order.lines.map((line) => {
+              const available = data.balances
+                .filter(
+                  (balance) =>
+                    balance.warehouseId === order.warehouseId && balance.skuId === line.skuId,
+                )
+                .reduce((total, balance) => total + balance.available, 0)
+              return (
+                <section className={INV.documentLine} key={line.id}>
+                  <strong>
+                    {line.sku} · {line.name} ({t('Đặt', 'Qty')}: {line.quantity})
+                  </strong>
+                  <OrderStockBadge available={available} requested={line.quantity} />
+                </section>
+              )
+            })}
           {['fulfill', 'return'].includes(kind) &&
             order.lines.map((line) => {
               const tracked = Boolean(data.skus.find((sku) => sku.id === line.skuId)?.serialTracked)

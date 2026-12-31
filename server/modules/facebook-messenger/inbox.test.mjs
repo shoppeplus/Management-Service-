@@ -68,4 +68,64 @@ describe('Facebook Messenger customer history', () => {
         .first_inbound_at,
     ).toBe('2026-02-02T00:00:00.000Z')
   })
+
+  it('stores and refreshes valid HTTPS customer avatar URLs while ignoring unsafe schemes', async () => {
+    const db = openDatabase()
+    databases.push(db)
+    db.prepare('INSERT INTO tenants(id,name,created_at) VALUES(?,?,?)').run(
+      'tenant-a',
+      'Tenant A',
+      '2026-01-01T00:00:00.000Z',
+    )
+    db.prepare('INSERT INTO users(id,tenant_id,name,role) VALUES(?,?,?,?)').run(
+      'owner-a',
+      'tenant-a',
+      'Owner',
+      'owner',
+    )
+    db.prepare(
+      `INSERT INTO facebook_pages(
+        tenant_id,page_id,account_name,ciphertext,nonce,auth_tag,created_at,updated_at
+      ) VALUES('tenant-a','1234','Page','cipher','nonce','tag',
+        '2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')`,
+    ).run()
+
+    await importFacebookMessengerMessages(db, {
+      tenantId: 'tenant-a',
+      pageId: '1234',
+      messages: [
+        {
+          participantId: '99999',
+          participantName: 'Lê Hải',
+          participantAvatarUrl: 'javascript:alert(1)',
+          messageId: 'm-1',
+          text: 'Xin chào',
+          sentAt: '2026-02-01T00:00:00.000Z',
+          direction: 'incoming',
+        },
+      ],
+    })
+    expect(
+      db.prepare('SELECT avatar_url FROM customers WHERE tenant_id=?').get('tenant-a').avatar_url,
+    ).toBe('')
+
+    await importFacebookMessengerMessages(db, {
+      tenantId: 'tenant-a',
+      pageId: '1234',
+      messages: [
+        {
+          participantId: '99999',
+          participantName: 'Lê Hải',
+          participantAvatarUrl: 'https://platform-lookaside.fbsbx.com/platform/profilepic/?asid=1',
+          messageId: 'm-2',
+          text: 'Shop ơi',
+          sentAt: '2026-02-02T00:00:00.000Z',
+          direction: 'incoming',
+        },
+      ],
+    })
+    expect(
+      db.prepare('SELECT avatar_url FROM customers WHERE tenant_id=?').get('tenant-a').avatar_url,
+    ).toBe('https://platform-lookaside.fbsbx.com/platform/profilepic/?asid=1')
+  })
 })

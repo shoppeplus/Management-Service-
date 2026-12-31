@@ -226,7 +226,7 @@ describe('MainSidebar', () => {
     expect(within(navigation).getByRole('button', { name: 'Inventory' })).not.toHaveAttribute(
       'aria-current',
     )
-    expect(within(navigation).getByRole('link', { name: 'Stock & Shelves' })).toHaveAttribute(
+    expect(within(navigation).getByRole('link', { name: 'Stock' })).toHaveAttribute(
       'aria-current',
       'page',
     )
@@ -234,9 +234,7 @@ describe('MainSidebar', () => {
     inventoryPages.focus()
     await user.keyboard('{Enter}')
     expect(inventoryPages).toHaveAttribute('aria-expanded', 'false')
-    expect(
-      within(navigation).queryByRole('link', { name: 'Stock & Shelves' }),
-    ).not.toBeInTheDocument()
+    expect(within(navigation).queryByRole('link', { name: 'Stock' })).not.toBeInTheDocument()
   })
 
   it('opens inventory from another module and lists destinations allowed by the workspace', async () => {
@@ -249,9 +247,9 @@ describe('MainSidebar', () => {
     expect(
       within(navigation).queryByRole('link', { name: 'Warehouse Settings' }),
     ).not.toBeInTheDocument()
-    const stock = within(navigation).getByRole('link', { name: 'Stock & Shelves' })
+    const stock = within(navigation).getByRole('link', { name: 'Stock' })
     await user.click(stock)
-    expect(within(navigation).getByRole('link', { name: 'Stock & Shelves' })).toHaveAttribute(
+    expect(within(navigation).getByRole('link', { name: 'Stock' })).toHaveAttribute(
       'aria-current',
       'page',
     )

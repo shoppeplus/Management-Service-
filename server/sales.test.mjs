@@ -515,3 +515,146 @@ test('sales orders use the tenant inventory price and reject missing or tampered
     assert.equal((await sales.snapshot(actor)).salesOrders.length, 1)
   })
 })
+
+test('allows multiple orders for the same conversation and SKU while keeping external references unique', async () => {
+  await withFixture({}, async ({ actor, inventory, warehouseId, skuId }) => {
+    const first = await inventory.command(
+      actor,
+      'salesOrder.create',
+      {
+        warehouseId,
+        customerReference: 'Khách A (cust-1)',
+        reference: 'conversation:conv-1',
+        lines: [{ skuId, quantity: 1 }],
+      },
+      randomUUID(),
+    )
+    const second = await inventory.command(
+      actor,
+      'salesOrder.create',
+      {
+        warehouseId,
+        customerReference: 'Khách A (cust-1)',
+        reference: 'conversation:conv-1',
+        lines: [{ skuId, quantity: 2 }],
+      },
+      randomUUID(),
+    )
+    assert.notEqual(first.result.id, second.result.id)
+    assert.equal(
+      second.salesOrders.filter((order) => order.reference === 'conversation:conv-1').length,
+      2,
+    )
+
+    await inventory.command(
+      actor,
+      'salesOrder.create',
+      {
+        warehouseId,
+        customerReference: 'Khách A (cust-1)',
+        reference: 'EXT-ORDER-1',
+        lines: [{ skuId, quantity: 1 }],
+      },
+      randomUUID(),
+    )
+    await assert.rejects(
+      () =>
+        inventory.command(
+          actor,
+          'salesOrder.create',
+          {
+            warehouseId,
+            customerReference: 'Khách A (cust-1)',
+            reference: 'EXT-ORDER-1',
+            lines: [{ skuId, quantity: 1 }],
+          },
+          randomUUID(),
+        ),
+      (error) => error.code === 'DUPLICATE_RECORD',
+    )
+  })
+})
+
+test('reserves available stock (10 of 20), alerts warehouse staff to restock shortage, and fulfills after replenishment', async () => {
+  await withFixture({ stock: 10 }, async ({ db, actor, inventory, warehouseId, skuId }) => {
+    const receiverId = randomUUID()
+    db.prepare(
+      "INSERT INTO users(id,tenant_id,name,role,active,status) VALUES(?,?,?,'receiver',1,'active')",
+    ).run(receiverId, actor.tenantId, 'Quản kho nhập hàng')
+
+    const created = await inventory.command(
+      actor,
+      'salesOrder.create',
+      {
+        warehouseId,
+        customerReference: 'Khách đặt 20 cái',
+        lines: [{ skuId, quantity: 20 }],
+      },
+      randomUUID(),
+    )
+    const createAlert = db
+      .prepare(
+        "SELECT title,body,category,priority,target_url FROM user_notifications WHERE tenant_id=? AND user_id=? AND entity_type='order.shortage.created' AND entity_id=?",
+      )
+      .get(actor.tenantId, receiverId, created.result.id)
+    assert.ok(createAlert)
+    assert.equal(createAlert.category, 'inventory_alert')
+    assert.equal(createAlert.priority, 'important')
+    assert.match(createAlert.body, /đặt 20, còn 10, thiếu 10/)
+    assert.equal(createAlert.target_url, '/inventory/purchasing')
+
+    const confirmed = await inventory.command(
+      actor,
+      'salesOrder.confirm',
+      { id: created.result.id, allowPartialShortage: true },
+      randomUUID(),
+    )
+    const order = confirmed.salesOrders.find((row) => row.id === created.result.id)
+    assert.equal(order.status, 'confirmed')
+    assert.equal(order.lines[0].shortageQuantity, 10)
+    assert.equal(confirmed.balances.find((balance) => balance.skuId === skuId)?.reserved, 10)
+    const restock = db
+      .prepare(
+        `SELECT r.number,l.requested_quantity FROM stock_restock_requests r
+         JOIN stock_restock_request_lines l ON l.tenant_id=r.tenant_id AND l.request_id=r.id
+         WHERE r.tenant_id=? AND r.source_reference=?`,
+      )
+      .get(actor.tenantId, order.number)
+    assert.equal(restock.requested_quantity, 10)
+
+    const confirmAlert = db
+      .prepare(
+        "SELECT body FROM user_notifications WHERE tenant_id=? AND user_id=? AND entity_type='order.shortage.confirmed' AND entity_id=?",
+      )
+      .get(actor.tenantId, receiverId, created.result.id)
+    assert.ok(confirmAlert)
+    assert.match(confirmAlert.body, new RegExp(restock.number))
+
+    const receipt = await inventory.command(
+      actor,
+      'document.create',
+      {
+        type: 'receipt',
+        warehouseId,
+        lines: [{ skuId, quantity: 10, unitCost: 50 }],
+      },
+      randomUUID(),
+    )
+    await inventory.command(actor, 'document.approve', { id: receipt.result.id }, randomUUID())
+    await inventory.command(actor, 'document.post', { id: receipt.result.id }, randomUUID())
+
+    const fulfilled = await inventory.command(
+      actor,
+      'salesOrder.fulfill',
+      { id: created.result.id },
+      randomUUID(),
+    )
+    assert.equal(
+      fulfilled.salesOrders.find((row) => row.id === created.result.id)?.status,
+      'fulfilled',
+    )
+    const balanceAfter = fulfilled.balances.find((balance) => balance.skuId === skuId)
+    assert.equal(balanceAfter.onHand, 0)
+    assert.equal(balanceAfter.reserved, 0)
+  })
+})

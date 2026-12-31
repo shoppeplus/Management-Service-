@@ -10,7 +10,7 @@ function verifySource(source) {
   const versions = source
     .prepare('SELECT version,checksum FROM schema_migrations ORDER BY version')
     .all()
-  if (files.at(-1) !== '055_unique_external_channel_ids.sql' || files.length !== versions.length)
+  if (files.at(-1) !== '057_customer_avatar_url.sql' || files.length !== versions.length)
     throw new Error('Source version mismatch')
   for (const [index, file] of files.entries()) {
     const sql = readFileSync(new URL(file, directory), 'utf8').replaceAll('\r\n', '\n')

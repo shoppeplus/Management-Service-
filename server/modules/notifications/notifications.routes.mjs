@@ -34,6 +34,9 @@ export async function handleRoute({ request, url, db, actor, readJson, send, pat
   else if (path === prefix + '/read-all' && method === 'POST') {
     await noBody()
     send(200, await service.readAll(actor))
+  } else if (path === prefix + '/hide-all' && method === 'POST') {
+    await noBody()
+    send(200, await service.hideAll(actor))
   } else {
     const match = path.slice(prefix.length).match(/^\/([^/]+)\/(read|hide)$/)
     if (!match || method !== 'PATCH') return false

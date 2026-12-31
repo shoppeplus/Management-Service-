@@ -165,3 +165,60 @@ it('sends only the toggled preference in Live mode', async () => {
     body: JSON.stringify({ preferences: { team_task: false } }),
   })
 })
+
+it('animates the bell icon when unread notifications exist and stops while open', async () => {
+  const user = userEvent.setup()
+  const fetcher = vi.fn().mockResolvedValueOnce(response(0)).mockResolvedValueOnce(response(1))
+  vi.stubGlobal('fetch', fetcher)
+  await act(async () => show('live'))
+  expect(button('Thông báo').querySelector('.nt-bell-ring, .nt-bell-ring-burst')).toBeNull()
+  await act(async () => {
+    window.dispatchEvent(new Event('ommi:inbox-updated'))
+  })
+  expect(button(/1 chưa đọc/).querySelector('.nt-bell-ring-burst')).not.toBeNull()
+  await user.click(button(/1 chưa đọc/))
+  expect(button(/1 chưa đọc/).querySelector('.nt-bell-ring, .nt-bell-ring-burst')).toBeNull()
+})
+
+it('deletes a single notification in one click and clears all notifications in Demo mode', async () => {
+  const user = userEvent.setup()
+  show()
+  const trigger = await screen.findByRole('button', { name: 'Thông báo, 3 chưa đọc' })
+  await user.click(trigger)
+  await user.click(button(/Xóa thông báo DEMO-001/))
+  expect(screen.queryByText('DEMO-001')).toBeNull()
+  expect(trigger).toHaveAccessibleName('Thông báo, 2 chưa đọc')
+  await user.click(button('Xóa tất cả'))
+  expect(screen.getByText('Không có thông báo')).toBeVisible()
+  expect(trigger).toHaveAccessibleName('Thông báo')
+  expect(button('Xóa tất cả')).toBeDisabled()
+  expect(button('Đánh dấu tất cả đã đọc')).toBeDisabled()
+  const restored = await createDemoApi().load()
+  expect(restored.items).toEqual([])
+  expect(restored.unreadCount).toBe(0)
+})
+
+it('calls POST /hide-all when clearing all notifications in Live mode', async () => {
+  const user = userEvent.setup()
+  const item = {
+    id: 'n-1',
+    priority: 'important' as const,
+    category: 'inventory_alert' as const,
+    title: 'DEMO-003',
+    body: 'Đã hết hàng.',
+    isRead: false,
+    createdAt: new Date().toISOString(),
+  }
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ items: [item], unreadCount: 1, preferences: prefs }))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+    .mockResolvedValueOnce(response(0))
+  vi.stubGlobal('fetch', fetcher)
+  show('live')
+  await user.click(await screen.findByRole('button', { name: /1 chưa đọc/ }))
+  await user.click(button('Xóa tất cả'))
+  await waitFor(() => expect(screen.getByText('Không có thông báo')).toBeVisible())
+  expect(fetcher.mock.calls[1][0]).toContain('/api/v1/notifications/hide-all')
+  expect(fetcher.mock.calls[1][1]).toMatchObject({ method: 'POST', body: '{}' })
+})

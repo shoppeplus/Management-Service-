@@ -1,11 +1,13 @@
 import {
   AlertTriangle,
   ArrowRight,
+  Boxes,
   CheckCircle2,
   ClipboardCheck,
   FileSpreadsheet,
   FileText,
   PackageCheck,
+  Plus,
   RefreshCw,
   ShieldAlert,
   ShoppingCart,
@@ -60,7 +62,16 @@ export function InventoryWorkspaceOverview({
     },
   ]
   const counts = data.workspace?.counts
+  const openRestockCount = data.purchaseRequests.filter((req) => req.status === 'open').length
+  const can = (permission: string) => data.permissions.includes(permission)
   const tasks = [
+    {
+      title: t('Yêu cầu nhập bổ sung (đơn thiếu hàng)', 'Open restock requests (shortages)'),
+      href: '/inventory/purchasing',
+      icon: ShoppingCart,
+      count: openRestockCount,
+      visible: canAccessInventoryPage('purchasing', data.permissions),
+    },
     {
       title: t('Đơn chờ đóng gói', 'Orders awaiting packing'),
       href: '/inventory/fulfillment',
@@ -132,6 +143,94 @@ export function InventoryWorkspaceOverview({
 
   return (
     <div className={INV_WS.overview}>
+      <section
+        className="col-span-full grid grid-cols-4 gap-3 max-[1000px]:grid-cols-2 max-[520px]:grid-cols-1"
+        aria-label={t('Thao tác nhanh kho', 'Quick inventory actions')}
+      >
+        <Link
+          to="/inventory/stock"
+          className="flex items-center gap-3 rounded-[10px] border border-[#e7eaf2] bg-white px-4 py-3.5 text-left shadow-[0_2px_4px_#30344305] transition hover:border-[#cfc7ed] hover:bg-[#fbf9ff]"
+        >
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] bg-[#f0edfc] text-brand-primary">
+            <Boxes size={18} aria-hidden="true" />
+          </span>
+          <span className="min-w-0">
+            <strong className="block text-[13px] text-ink-primary">
+              {t('Xem tồn kho', 'View stock')}
+            </strong>
+            <small className="block text-[11.5px] text-ink-muted">
+              {t('Kiểm tra số lượng từng mã hàng', 'Check quantities by SKU')}
+            </small>
+          </span>
+        </Link>
+        {can('document.create') && (
+          <button
+            type="button"
+            disabled={controller.busy || controller.loading || !controller.inventoryEnabled}
+            onClick={() => controller.setForm('document')}
+            className="flex items-center gap-3 rounded-[10px] border border-[#e7eaf2] bg-white px-4 py-3.5 text-left shadow-[0_2px_4px_#30344305] transition hover:border-[#cfc7ed] hover:bg-[#fbf9ff]"
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] bg-[#eefaf2] text-[#226e45]">
+              <Plus size={18} aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <strong className="block text-[13px] text-ink-primary">
+                {t('Nhập / Xuất kho', 'Stock in / out')}
+              </strong>
+              <small className="block text-[11.5px] text-ink-muted">
+                {t('Lập phiếu nhập, xuất, chuyển kho', 'Create receipt, issue or transfer')}
+              </small>
+            </span>
+          </button>
+        )}
+        {canAccessInventoryPage('purchasing', data.permissions) && (
+          <Link
+            to="/inventory/purchasing"
+            className="flex items-center gap-3 rounded-[10px] border border-[#e7eaf2] bg-white px-4 py-3.5 text-left shadow-[0_2px_4px_#30344305] transition hover:border-[#cfc7ed] hover:bg-[#fbf9ff]"
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] bg-[#fff4ea] text-[#a84909]">
+              <ShoppingCart size={18} aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <strong className="block text-[13px] text-ink-primary">
+                {t('Nhập hàng & Bổ sung', 'Restock & purchasing')}
+              </strong>
+              <small className="block text-[11.5px] text-ink-muted">
+                {openRestockCount > 0
+                  ? t(
+                      `${openRestockCount} yêu cầu đang chờ nhập`,
+                      `${openRestockCount} open requests`,
+                    )
+                  : t('Đơn mua và hàng thiếu từ đơn khách', 'Purchase orders & shortages')}
+              </small>
+            </span>
+          </Link>
+        )}
+        {(can('sku.import') || can('document.create')) && (
+          <button
+            type="button"
+            disabled={
+              controller.busy ||
+              controller.loading ||
+              !data.warehouses.some((warehouse) => warehouse.active)
+            }
+            onClick={() => controller.setProductImportOpen(true)}
+            className="flex items-center gap-3 rounded-[10px] border border-[#e7eaf2] bg-white px-4 py-3.5 text-left shadow-[0_2px_4px_#30344305] transition hover:border-[#cfc7ed] hover:bg-[#fbf9ff]"
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] bg-[#eef3fc] text-[#355ca8]">
+              <FileSpreadsheet size={18} aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <strong className="block text-[13px] text-ink-primary">
+                {t('Nhập từ Excel', 'Import Excel')}
+              </strong>
+              <small className="block text-[11.5px] text-ink-muted">
+                {t('Tải file tạo nhanh sản phẩm & tồn', 'Bulk upload SKUs & stock')}
+              </small>
+            </span>
+          </button>
+        )}
+      </section>
       <section className={INV_WS.overviewCard} aria-labelledby="inv-stock-summary-title">
         <div className={INV_WS.overviewHead}>
           <h2 id="inv-stock-summary-title">{t('Tồn kho hiện tại', 'Current stock')}</h2>
