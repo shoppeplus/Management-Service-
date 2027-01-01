@@ -41,22 +41,39 @@ function createHub(db, dbPath = defaultDbPath()) {
     }
   }
 
+  const schedulePostgresRetry = () => {
+    if (totalListeners > 0 && !bridgeRetryTimer) {
+      bridgeRetryTimer = setTimeout(() => {
+        bridgeRetryTimer = null
+        void startPostgresBridge()
+      }, 5000)
+      bridgeRetryTimer.unref?.()
+    }
+  }
+
   const startPostgresBridge = async () => {
     if (bridgeStarting || stopBridge || totalListeners === 0) return
     bridgeStarting = true
     try {
-      const unlisten = await db.listen(REALTIME_CHANNEL, (raw) => {
-        try {
-          const parsed = JSON.parse(raw)
-          if (typeof parsed?.tenantId === 'string' && parsed.tenantId) {
-            emitLocal(parsed.tenantId, typeof parsed.topic === 'string' ? parsed.topic : 'inbox')
-            return
+      const unlisten = await db.listen(
+        REALTIME_CHANNEL,
+        (raw) => {
+          try {
+            const parsed = JSON.parse(raw)
+            if (typeof parsed?.tenantId === 'string' && parsed.tenantId) {
+              emitLocal(parsed.tenantId, typeof parsed.topic === 'string' ? parsed.topic : 'inbox')
+              return
+            }
+          } catch {
+            // Fall through to broadcast if payload is plain text.
           }
-        } catch {
-          // Fall through to broadcast if payload is plain text.
-        }
-        emitAll('inbox')
-      })
+          emitAll('inbox')
+        },
+        () => {
+          stopBridge = null
+          schedulePostgresRetry()
+        },
+      )
       if (totalListeners === 0) {
         await unlisten()
       } else {
@@ -65,13 +82,7 @@ function createHub(db, dbPath = defaultDbPath()) {
         }
       }
     } catch {
-      if (totalListeners > 0 && !bridgeRetryTimer) {
-        bridgeRetryTimer = setTimeout(() => {
-          bridgeRetryTimer = null
-          void startPostgresBridge()
-        }, 5000)
-        bridgeRetryTimer.unref?.()
-      }
+      schedulePostgresRetry()
     } finally {
       bridgeStarting = false
     }

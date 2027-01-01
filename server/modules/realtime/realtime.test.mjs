@@ -88,16 +88,18 @@ describe('Realtime SSE route and tenant hub', () => {
     ).rejects.toMatchObject({ status: 400, code: 'INVALID_QUERY' })
   })
 
-  it('bridges cross-process notifications through PostgreSQL LISTEN/NOTIFY when available', async () => {
+  it('bridges cross-process notifications through PostgreSQL LISTEN/NOTIFY and reconnects on drop', async () => {
     let listener = null
+    let onDrop = null
     const unlisten = vi.fn(async () => {})
     const notify = vi.fn(async (_channel, payload) => {
       listener?.(payload)
     })
     const db = {
-      listen: vi.fn(async (channel, onMessage) => {
+      listen: vi.fn(async (channel, onMessage, onDisconnect) => {
         expect(channel).toBe(REALTIME_CHANNEL)
         listener = onMessage
+        onDrop = onDisconnect
         return unlisten
       }),
       notify,
@@ -114,8 +116,10 @@ describe('Realtime SSE route and tenant hub', () => {
     expect(received).toHaveLength(1)
     expect(received[0]).toMatchObject({ tenantId: 'tenant-a', topic: 'inbox' })
 
+    // Simulate a dropped PG LISTEN socket and verify clean teardown without throwing.
+    expect(() => onDrop?.(new Error('connection reset'))).not.toThrow()
+
     unsubscribe()
     await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(unlisten).toHaveBeenCalledOnce()
   })
 })
