@@ -39,6 +39,23 @@ function isUnchanged(result: InboxPollResult): result is InboxUnchanged {
   return 'unchanged' in result && result.unchanged
 }
 
+function realtimeStreamUrl() {
+  const base =
+    import.meta.env.VITE_API_BASE_URL ||
+    (typeof window === 'undefined' ? '' : `${window.location.origin}/api/v1`)
+  return base ? `${base.replace(/\/$/, '')}/realtime/events` : ''
+}
+
+function parseEventCursor(event: Event): string | null {
+  if (!('data' in event) || typeof event.data !== 'string') return null
+  try {
+    const parsed = JSON.parse(event.data) as { cursor?: unknown }
+    return typeof parsed?.cursor === 'string' ? parsed.cursor : null
+  } catch {
+    return null
+  }
+}
+
 export function useInboxPolling({
   data,
   loading,
@@ -59,19 +76,38 @@ export function useInboxPolling({
     if (APP_MODE !== 'live' || loading) return
     let active = true
     let inFlight = false
+    let queuedRefresh = false
     let timer: ReturnType<typeof setTimeout> | null = null
+    let source: EventSource | null = null
     let failureCount = 0
-    const schedule = (delay: number) => {
+    let reconnectAttempt = 0
+    const streamUrl = realtimeStreamUrl()
+    const supportsSse = typeof EventSource === 'function' && Boolean(streamUrl)
+
+    const clearTimer = () => {
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+      }
+    }
+
+    const scheduleFallback = (delay: number) => {
+      clearTimer()
       if (active && !document.hidden) timer = setTimeout(() => void refresh(), delay)
     }
+
     const refresh = async () => {
-      if (!active || inFlight) return
+      if (!active) return
+      if (inFlight) {
+        queuedRefresh = true
+        return
+      }
       if (document.hidden) {
-        schedule(30000)
+        if (!supportsSse) scheduleFallback(30000)
         return
       }
       if (pendingMutation.current) {
-        schedule(1000)
+        scheduleFallback(1000)
         return
       }
       inFlight = true
@@ -117,22 +153,82 @@ export function useInboxPolling({
           )
       } finally {
         inFlight = false
-        schedule(Math.min(3000 * 2 ** failureCount, 60000))
+        if (queuedRefresh && active) {
+          queuedRefresh = false
+          void refresh()
+        } else if (!supportsSse) {
+          scheduleFallback(Math.min(3000 * 2 ** failureCount, 60000))
+        }
       }
     }
+
+    const closeStream = () => {
+      if (source) {
+        source.close()
+        source = null
+      }
+    }
+
+    const connectStream = () => {
+      if (!supportsSse || !active || document.hidden || source) return
+      clearTimer()
+      const next = new EventSource(streamUrl, { withCredentials: true })
+      source = next
+      const onStreamEvent = (event: Event) => {
+        if (!active || source !== next) return
+        reconnectAttempt = 0
+        const incomingCursor = parseEventCursor(event)
+        if (!incomingCursor || incomingCursor !== cursor.current) void refresh()
+      }
+      next.addEventListener('ready', onStreamEvent)
+      next.addEventListener('inbox.updated', onStreamEvent)
+      next.onerror = () => {
+        if (!active || source !== next) return
+        closeStream()
+        reconnectAttempt = Math.min(reconnectAttempt + 1, 5)
+        const delay = Math.min(1000 * 2 ** (reconnectAttempt - 1), 30000)
+        clearTimer()
+        if (!document.hidden) timer = setTimeout(connectStream, delay)
+      }
+    }
+
     const onVisibilityChange = () => {
-      if (document.hidden && timer) clearTimeout(timer)
-      if (!document.hidden && active && !inFlight) {
-        if (timer) clearTimeout(timer)
-        schedule(0)
+      if (document.hidden) {
+        clearTimer()
+        closeStream()
+        return
+      }
+      if (!active) return
+      if (supportsSse) {
+        reconnectAttempt = 0
+        connectStream()
+      } else if (!inFlight) {
+        scheduleFallback(0)
       }
     }
-    schedule(3000)
+
+    const onOnline = () => {
+      if (!active || document.hidden) return
+      if (supportsSse) {
+        reconnectAttempt = 0
+        closeStream()
+        connectStream()
+      } else if (!inFlight) {
+        scheduleFallback(0)
+      }
+    }
+
+    if (supportsSse) connectStream()
+    else scheduleFallback(3000)
+
     document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('online', onOnline)
     return () => {
       active = false
-      if (timer) clearTimeout(timer)
+      clearTimer()
+      closeStream()
       document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('online', onOnline)
     }
   }, [loading, notify, pendingMutation, selectedId, setData, setError, snapshotRevision])
 }

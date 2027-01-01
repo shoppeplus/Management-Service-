@@ -1,3 +1,4 @@
+import { notifyRealtimeChange } from '../realtime/service.mjs'
 import {
   customerClassificationSettingsSchema,
   customerInputSchema,
@@ -19,7 +20,7 @@ import {
   ticketPatchSchema,
 } from './schema.mjs'
 
-export async function handleRoute({ request, url, actor, business, readJson, send, pathId }) {
+export async function handleRoute({ request, url, actor, db, business, readJson, send, pathId }) {
   const { method } = request
 
   if (url.pathname === '/api/v1/inbox' && method === 'GET') {
@@ -58,13 +59,17 @@ export async function handleRoute({ request, url, actor, business, readJson, sen
   const conversationMatch = url.pathname.match(/^\/api\/v1\/conversations\/([^/]+)$/)
   if (conversationMatch && method === 'PATCH') {
     const body = parseBusinessPayload(conversationPatchSchema, await readJson())
-    send(200, await business.updateConversation(actor, pathId(conversationMatch[1]), body))
+    const updated = await business.updateConversation(actor, pathId(conversationMatch[1]), body)
+    if (db) await notifyRealtimeChange(db, actor.tenantId, 'inbox')
+    send(200, updated)
     return true
   }
   const messageMatch = url.pathname.match(/^\/api\/v1\/conversations\/([^/]+)\/messages$/)
   if (messageMatch && method === 'POST') {
     const body = parseBusinessPayload(messageInputSchema, await readJson())
-    send(201, await business.sendMessage(actor, pathId(messageMatch[1]), body))
+    const updated = await business.sendMessage(actor, pathId(messageMatch[1]), body)
+    if (db) await notifyRealtimeChange(db, actor.tenantId, 'inbox')
+    send(201, updated)
     return true
   }
   if (url.pathname === '/api/v1/integrations/channels' && method === 'GET') {
@@ -81,7 +86,9 @@ export async function handleRoute({ request, url, actor, business, readJson, sen
   const syncMatch = url.pathname.match(/^\/api\/v1\/integrations\/channels\/([^/]+)\/sync$/)
   if (syncMatch && method === 'POST') {
     const body = parseBusinessPayload(connectionSyncSchema, await readJson())
-    send(200, await business.syncConnection(actor, pathId(syncMatch[1]), body.requestId))
+    const result = await business.syncConnection(actor, pathId(syncMatch[1]), body.requestId)
+    if (db) await notifyRealtimeChange(db, actor.tenantId, 'inbox')
+    send(200, result)
     return true
   }
   if (url.pathname === '/api/v1/operations/customers' && method === 'GET') {

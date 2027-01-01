@@ -59,6 +59,7 @@ export function createApiInboxService(baseUrl: string): InboxService {
       const response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
         method,
         credentials: 'include',
+        cache: 'no-store',
         signal: controller.signal,
         headers: {
           Accept: 'application/json',

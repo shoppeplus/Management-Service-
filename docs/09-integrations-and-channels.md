@@ -79,12 +79,21 @@ Các bản ghi và dữ liệu hội thoại Telegram được lưu từ phiên 
 | `POST`            | `/api/v1/integrations/settings/tiktokshop/accounts/:shopId/orders/sync`                         | Đồng bộ đơn hàng TikTok Shop về kho được chọn (idempotent)                                    |
 | `PUT/POST/DELETE` | `/api/v1/integrations/settings/tiktokshop/accounts/:shopId/(products\|categories\|assignments)` | Gán sản phẩm, danh mục và nhân sự phụ trách từng shop                                         |
 
-## 5. Facebook Messenger: nhận tin và cập nhật Inbox
+## 5. Facebook Messenger: nhận tin, SSE Realtime và đồng bộ Dev/Prod
 
-- Chạy webhook riêng bằng `node --env-file-if-exists=.env --experimental-sqlite server/facebook-webhook.mjs`; mặc định lắng nghe cổng `3003`, path `/webhooks/facebook`. Tiến trình API và webhook phải cùng trỏ tới một SQLite database.
-- Cấu hình Meta Webhooks bằng URL HTTPS công khai, verify token và app secret tương ứng; đăng ký `messages` và `messaging_postbacks`. Nếu API đang chạy cổng `3002`, cần reverse proxy/tunnel đưa path webhook tới đúng tiến trình cổng `3003`.
-- Khi Inbox ở Live Mode và tab đang hiển thị, giao diện poll mỗi 3 giây bằng `knownCursor`; nếu cursor không đổi, backend trả `{ unchanged: true, cursor }` mà không tải lại snapshot hội thoại/tin nhắn. Poll tạm ngừng khi tab ẩn hoặc đang gửi mutation và tự giãn thời gian thử lại nếu API lỗi.
-- Webhook tra tên hồ sơ Messenger bằng Page token khi khách chưa có tên thật đã lưu. Nếu Graph API không trả tên, tin nhắn vẫn được nhập với tên dự phòng `Facebook customer ...`.
+- Chạy webhook riêng bằng `npm run server:facebook-webhook` (`server/facebook-webhook.mjs`, cổng `3003`, path `/webhooks/facebook` và `/health`). Tiến trình API (`3002`) và webhook (`3003`) phải dùng chung một cơ sở dữ liệu (`var/inventory.sqlite` ở local, `DATABASE_URL` PostgreSQL ở staging/production).
+- **SSE Realtime (`GET /api/v1/realtime/events`):**
+  - Giao diện Inbox ở Live Mode mở kết nối SSE (EventSource, dùng chung cookie phiên `inventory_session`) thay vì poll liên tục mỗi 3 giây.
+  - Trên **PostgreSQL (Production)**, `server/facebook-webhook.mjs` phát `pg_notify('smartsales_realtime', ...)` sau khi ghi tin nhắn mới; tiến trình API lắng nghe `LISTEN smartsales_realtime` và đẩy sự kiện `inbox.updated` tới trình duyệt cùng tenant.
+  - Trên **SQLite (Local Dev)**, hub theo dõi thay đổi file WAL qua `fs.watch` (debounce 120ms) và đẩy `inbox.updated` ngay khi `server/facebook-webhook.mjs` ghi tin mới.
+  - Trình duyệt tự reconnect theo exponential backoff (`1s -> 30s`) khi mất kết nối, tự đồng bộ lại cursor khi nhận `ready` hoặc khi quay lại tab, và cập nhật đồng thời chuông thông báo (`ommi:inbox-updated`).
+- **Webhook Relay cho Local Dev (`FACEBOOK_WEBHOOK_RELAY_URLS`):**
+  - Vì 1 Meta App chỉ có duy nhất 1 Webhook URL (đặt tại `https://app.ommi-x.com/webhooks/facebook`), máy chủ production có thể tùy chọn cấu hình `FACEBOOK_WEBHOOK_RELAY_URLS=https://<dev-tunnel>/webhooks/facebook` để chuyển tiếp bản sao bất đồng bộ (không chặn `200 EVENT_RECEIVED` của Meta, giữ nguyên `rawBody` và chữ ký `X-Hub-Signature-256`, có header chống lặp `X-SmartSales-Webhook-Relay: 1`) về môi trường local dev độc lập.
+- **Cấu hình Reverse Proxy mẫu (Nginx cho `app.ommi-x.com`):**
+  - `/api/v1/realtime/events` → `http://127.0.0.1:3002` với `proxy_buffering off; proxy_cache off; proxy_read_timeout 3600s; proxy_http_version 1.1; proxy_set_header Connection "";`
+  - `/api/v1/` → `http://127.0.0.1:3002`
+  - `/webhooks/facebook` → `http://127.0.0.1:3003`
+- Webhook tra tên và ảnh đại diện hồ sơ Messenger bằng Page token khi khách chưa có tên thật/ảnh đã lưu. Nếu Graph API không trả về, tin nhắn vẫn được nhập với tên dự phòng `Facebook customer ...`.
 
 ## 6. Quy tắc bảo mật & toàn vẹn cốt lõi
 

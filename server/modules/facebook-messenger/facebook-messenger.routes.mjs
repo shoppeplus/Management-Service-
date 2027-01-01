@@ -1,6 +1,7 @@
 import { parseMessengerInput } from './schema.mjs'
 import { randomBytes } from 'node:crypto'
 import { trackSync } from '../notifications/service.mjs'
+import { notifyRealtimeChange } from '../realtime/service.mjs'
 import { importFacebookMessengerMessages } from './inbox.mjs'
 import { getFacebookMessengerService } from './service.mjs'
 
@@ -109,6 +110,7 @@ export async function handleRoute(ctx) {
         accountName: page.accountName,
         messages: page.messages,
       })
+      if (imported.importedMessages > 0) await notifyRealtimeChange(db, actor.tenantId, 'inbox')
       return { pageId: page.pageId, importedMessages: imported.importedMessages }
     })
     send(200, result)
@@ -120,16 +122,15 @@ export async function handleRoute(ctx) {
   )
   if (messageMatch && method === 'POST') {
     if (!business) throw fail(503, 'SERVICE_UNAVAILABLE', 'Dịch vụ Inbox chưa sẵn sàng.')
-    send(
-      201,
-      await business.sendMessage(
-        actor,
-        pathId(messageMatch[1]),
-        parseMessengerInput(await readJson()),
-        'human',
-        serviceForRequest(),
-      ),
+    const conversation = await business.sendMessage(
+      actor,
+      pathId(messageMatch[1]),
+      parseMessengerInput(await readJson()),
+      'human',
+      serviceForRequest(),
     )
+    await notifyRealtimeChange(db, actor.tenantId, 'inbox')
+    send(201, conversation)
     return true
   }
 

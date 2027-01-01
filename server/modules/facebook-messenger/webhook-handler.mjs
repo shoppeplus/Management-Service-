@@ -1,8 +1,10 @@
 import { pageWebhook } from './schema.mjs'
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { notifyRealtimeChange } from '../realtime/service.mjs'
 import { fail } from './crypto-vault.mjs'
 import { handleRoute } from './facebook-messenger.routes.mjs'
 import { importFacebookMessengerMessages } from './inbox.mjs'
+import { RELAY_HEADER, relayFacebookWebhook } from './webhook-relay.mjs'
 
 const respond = (response, status, body, contentType = 'text/plain; charset=utf-8') => {
   response.writeHead(status, {
@@ -75,6 +77,8 @@ export function createFacebookWebhookHandler({
   appSecret,
   verifyToken,
   maxBytes = 1024 * 1024,
+  relayUrls = [],
+  relayFetch = globalThis.fetch,
 }) {
   const tokenMatches = (candidate) => {
     if (typeof candidate !== 'string') return false
@@ -90,6 +94,15 @@ export function createFacebookWebhookHandler({
         url = new URL(request.url || '/', 'http://localhost')
       } catch {
         respond(response, 400, 'Invalid request')
+        return
+      }
+      if (request.method === 'GET' && url.pathname === '/health') {
+        respond(
+          response,
+          200,
+          JSON.stringify({ status: 'ok', service: 'facebook-webhook' }),
+          'application/json; charset=utf-8',
+        )
         return
       }
       // The public tunnel may serve both Meta webhooks and the OAuth redirect.
@@ -148,6 +161,15 @@ export function createFacebookWebhookHandler({
         return
       }
 
+      if (relayUrls.length && request.headers?.[RELAY_HEADER] !== '1') {
+        void relayFacebookWebhook({
+          rawBody,
+          signature: request.headers?.['x-hub-signature-256'] || '',
+          relayUrls,
+          fetchImpl: relayFetch,
+        })
+      }
+
       let hasAmbiguousTenant = false
       let retryMessages = false
       for (const entry of parsed.data.entry) {
@@ -168,7 +190,10 @@ export function createFacebookWebhookHandler({
           console.warn('Facebook webhook unresolved', error.code, reference)
           continue
         }
-        if (!page) continue
+        if (!page) {
+          console.warn('Facebook webhook ignored: page not connected', entry.id)
+          continue
+        }
         const events = entry.messaging ?? []
         const messages = events.map((event) => normaliseEvent(page.pageId, event)).filter(Boolean)
         if (!messages.length) continue
@@ -197,7 +222,8 @@ export function createFacebookWebhookHandler({
             message.participantName = profile?.name || ''
             if (profile?.avatarUrl) message.participantAvatarUrl = profile.avatarUrl
           }
-        await importFacebookMessengerMessages(db, { ...page, messages })
+        const imported = await importFacebookMessengerMessages(db, { ...page, messages })
+        if (imported.importedMessages > 0) await notifyRealtimeChange(db, page.tenantId, 'inbox')
       }
       if (retryMessages) return respond(response, 503, 'TEMPORARY_ROUTING_FAILURE')
       respond(

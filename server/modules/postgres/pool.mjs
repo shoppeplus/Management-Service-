@@ -198,6 +198,35 @@ export async function openPostgresPool(
         waitingCount: pool.waitingCount ?? 0,
       }
     },
+    async notify(channel, payload = '') {
+      assertOpen()
+      if (!/^[a-z][a-z0-9_]{0,62}$/.test(channel))
+        throw new Error('Invalid PostgreSQL notification channel')
+      await pool.query('SELECT pg_notify($1, $2)', [channel, String(payload).slice(0, 7500)])
+    },
+    async listen(channel, onMessage) {
+      assertOpen()
+      if (!/^[a-z][a-z0-9_]{0,62}$/.test(channel))
+        throw new Error('Invalid PostgreSQL notification channel')
+      const client = await pool.connect()
+      const handle = (message) => {
+        if (message?.channel === channel) onMessage(message.payload ?? '')
+      }
+      client.on('notification', handle)
+      await client.query(`LISTEN ${channel}`)
+      let released = false
+      return async () => {
+        if (released) return
+        released = true
+        client.off('notification', handle)
+        try {
+          await client.query(`UNLISTEN ${channel}`)
+          client.release()
+        } catch (error) {
+          client.release(error)
+        }
+      }
+    },
     async close() {
       if (closed) return
       closed = true

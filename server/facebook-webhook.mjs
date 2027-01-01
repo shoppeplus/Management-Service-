@@ -3,11 +3,13 @@ import { resolve } from 'node:path'
 import { openDatabaseAsync } from './database.mjs'
 import { createFacebookMessenger } from './modules/facebook-messenger/service.mjs'
 import { createFacebookWebhookHandler } from './modules/facebook-messenger/webhook-handler.mjs'
+import { parseRelayUrls } from './modules/facebook-messenger/webhook-relay.mjs'
 
 const port = Number(process.env.FACEBOOK_WEBHOOK_PORT || 3003)
 const host = process.env.FACEBOOK_WEBHOOK_HOST || '127.0.0.1'
 const verifyToken = process.env.FACEBOOK_WEBHOOK_VERIFY_TOKEN || ''
 const appSecret = process.env.FACEBOOK_APP_SECRET || ''
+const relayUrls = parseRelayUrls(process.env.FACEBOOK_WEBHOOK_RELAY_URLS)
 const dbPath = resolve(process.env.INVENTORY_DB_PATH || 'var/inventory.sqlite')
 
 if (!Number.isInteger(port) || port < 1 || port > 65535)
@@ -17,7 +19,9 @@ if (!verifyToken || !appSecret)
 
 const db = await openDatabaseAsync(dbPath)
 const facebook = createFacebookMessenger(db, { appSecret })
-const server = createServer(createFacebookWebhookHandler({ db, facebook, appSecret, verifyToken }))
+const server = createServer(
+  createFacebookWebhookHandler({ db, facebook, appSecret, verifyToken, relayUrls }),
+)
 server.on('clientError', (_error, socket) => {
   console.warn('Facebook webhook request rejected: MALFORMED_REQUEST')
   if (socket.writable)
